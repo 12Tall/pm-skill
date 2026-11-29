@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateBatch, validateProject } from "../src/project-validation.js";
+import { prepareSqliteCli } from "../src/sqlite-cli.js";
 
 function scriptError(code, message) {
   const error = new Error(message);
@@ -49,6 +50,7 @@ function loadExample() {
 export async function run(argv) {
   const projectDir = parseArguments(argv);
   const example = loadExample();
+  prepareSqliteCli();
   const { ProjectStore } = await import("../src/project-store.js");
   ProjectStore.initialize(projectDir, example.project);
   const store = new ProjectStore(projectDir);

@@ -16,7 +16,7 @@
 - `pm_project_*` 与 `pm_runtime_*` 表可在同一个数据库共存；两者的 schema/revision/审计各自独立，不能把项目 revision 当成运行配置 revision。
 - 必须确认目标项目的 Git 忽略规则排除了 `.pm/`。本仓库已排除；CLI 不会替其他项目自动修改 `.gitignore`。真实数据库、变更文件、会话和日志不要提交。
 
-Node.js 声明下限为 22.13，实际验证环境见验收报告；无外部运行时依赖。
+Node.js声明下限为22.13.0；Linux x64的22.13.0/26.13.1均已通过107项回归，见[T-004验收](reports/004-node-compatibility.md)。无外部运行时依赖。
 
 ## 建档与读取
 
@@ -38,7 +38,7 @@ node src/project-cli.js progress --project /path/to/project
 
 `init` 不覆盖已有项目，再次执行返回 `ALREADY_INITIALIZED`。项目名称和目标可通过审计批次的 `project.update` 修改。
 
-成功 stdout 单行 JSON；失败 stderr JSON `{error:{code,message}}`，退出码非零。较低 Node 版本可能另有 SQLite 实验性警告，尚待版本矩阵验证，不能据未验证环境承诺 stderr 总是只有一行。
+成功stdout单行JSON、正常路径stderr为空；失败stderr单行JSON `{error:{code,message}}`、退出码非零。CLI/seed仅在初始化窄窗口处理Node22已知的原生SQLite实验性提示，不全局静音；直接库API与其它warning保留。该协议已在上述两精确版本验证，不承诺未知未来或宿主注入的warning也会被过滤。
 
 ## 原话 → 澄清 → 事实 → 计划
 
@@ -121,4 +121,4 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 - 链接检查是误用防护，不抵御恶意本地进程在检查与打开之间替换路径；不构成安全沙箱。
 - 基础project schema保持v1；工作量使用可选扩展v1，首次成功propose同事务创建。无扩展查询不建表，未来/残缺扩展拒绝且不覆盖；旧程序不保证维护新工作量约束。
 - 不支持节点/输入删除、跨库移动、历史回放恢复、依赖图、风险评级或自动提醒。
-- 其他智能体宿主的实际调度、自动压缩及 Node 低版本矩阵仍需另行验证。
+- 其他智能体宿主的实际调度、自动压缩，以及上述矩阵之外的Node版本/系统仍需另行验证。

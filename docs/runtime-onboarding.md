@@ -4,7 +4,7 @@
 
 该增量只管理配置与确认，不启动智能体、不发送模型请求、不修改宿主全局设置。核心代码不依赖 pi SDK；能运行 Node.js、读取 SKILL.md 的工具可复用相同协议。尚未对 Claude Code、Codex 等工具完成真实端到端适配验证。
 
-Node.js 要求 >=22.13（原生 `node:sqlite`）；实际本机验证版本为 26.13.1。无需 npm install。模型名称与调度方式是可替换的数据，不是硬编码执行策略。
+Node.js 要求 >=22.13.0（原生 `node:sqlite`）；Linux x64的22.13.0和26.13.1均已通过107项回归，见[T-004验收](reports/004-node-compatibility.md)。其它版本/系统仍需核验。无需 npm install。模型名称与调度方式是可替换的数据，不是硬编码执行策略。
 
 ## 状态机
 
@@ -49,7 +49,7 @@ node src/cli.js revoke --db /path/to/project/.pm/project.sqlite --reason '<真�
 
 T-001 使用过的 `.pm/demo-runtime.sqlite` 仅是历史独立演示库，不自动迁移或继承其确认。原运行配置 CLI 仍接受显式 --db，可能建立配置表/文件，并不自行实施项目 CLI 的路径布局防护；技能必须先核对项目，再使用其 dbPath，不能随意指向全局或别的项目库。
 
-成功输出单行 JSON；失败输出 stderr JSON 并返回非零退出码。不要使用退出码不可靠的纯文本解析来判断成功。未知命令、选项或无效参数应失败；`help` 不创建数据库。
+成功stdout输出单行JSON、正常路径stderr为空；失败stderr为单行error JSON并返回非零退出码。Node22已知的原生SQLite实验性提示仅在CLI初始化窄窗口处理，不依赖全局静音；其它warning及直接库API行为保留，外部注入的warning不属于默认输出保证。不要使用退出码不可靠的纯文本解析判断成功。未知命令、选项或无效参数应失败；`help` 不加载SQLite或创建数据库。
 
 ### 可替换配置
 

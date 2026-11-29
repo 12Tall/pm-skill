@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateBatch, validateProject } from "./project-validation.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const COMMANDS = {
   init: {
@@ -206,6 +207,7 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
   const projectDir = exactPath(parsed.options.project, "project");
   const operation = prepare(parsed.command, parsed.options);
+  prepareSqliteCli();
   const { ProjectStore } = await import("./project-store.js");
   if (parsed.command === "init") return operation.execute({ ProjectStore });
 

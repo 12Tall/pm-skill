@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateConfig } from "./runtime-config.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const COMMAND_OPTIONS = {
   propose: { required: ["db", "config"], allowed: ["db", "config"] },
@@ -165,6 +166,7 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
 
   const operation = prepareOperation(parsed.command, parsed.options);
+  prepareSqliteCli();
   const { RuntimeStore } = await import("./store.js");
   const store = new RuntimeStore(operation.dbPath);
   try {
