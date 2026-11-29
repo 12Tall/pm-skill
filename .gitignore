@@ -7,8 +7,8 @@ dist/
 # Local project state, databases, backups and generated reports
 .pm/
 .pm-skill/
-artifacts/
-reports/
+/artifacts/
+/reports/
 *.db
 *.db-*
 *.sqlite

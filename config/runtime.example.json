@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "host": "pi",
+  "dispatchMode": "host",
+  "scheduler": {
+    "provider": "openai-codex",
+    "model": "gpt-6-astra"
+  },
+  "implementer": {
+    "provider": "openai-codex",
+    "model": "gpt-5.6-sol"
+  },
+  "tester": {
+    "provider": "openai-codex",
+    "model": "gpt-5.6-sol"
+  },
+  "compaction": {
+    "threshold": 0.5,
+    "capability": "unknown"
+  }
+}
