@@ -1,0 +1,981 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { validateBatch, validateProject } from "./project-validation.js";
+
+const SCHEMA_VERSION = 1;
+const NODE_STATES = [
+  "planned",
+  "in_progress",
+  "blocked",
+  "done",
+  "cancelled",
+];
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function invalid(message) {
+  return codedError("INVALID_ARGUMENT", message);
+}
+
+function plainOptions(value, allowed, name) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`${name} must be an object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw invalid(`${name} must be an object`);
+  }
+  const keys = Reflect.ownKeys(value);
+  if (
+    keys.some((key) => typeof key !== "string" || !allowed.includes(key)) ||
+    keys.some((key) => {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return !descriptor?.enumerable || !("value" in descriptor);
+    })
+  ) {
+    throw invalid(`${name} has invalid keys`);
+  }
+  return value;
+}
+
+function entityId(value, name) {
+  if (
+    typeof value !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(value)
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function limitValue(value, name = "limit") {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 50) {
+    throw invalid(`${name} must be an integer from 1 to 50`);
+  }
+  return value;
+}
+
+function afterValue(value) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw invalid("after must be a non-negative safe integer");
+  }
+  return value;
+}
+
+function pathLayout(projectDir) {
+  if (typeof projectDir !== "string" || projectDir.trim().length === 0) {
+    throw invalid("projectDir must be a non-empty string");
+  }
+
+  let root;
+  try {
+    root = realpathSync(resolve(projectDir));
+  } catch {
+    throw invalid("projectDir must be an existing directory");
+  }
+  let rootStat;
+  try {
+    rootStat = statSync(root);
+  } catch {
+    throw invalid("projectDir must be an existing directory");
+  }
+  if (!rootStat.isDirectory()) {
+    throw codedError("UNSAFE_PROJECT_PATH", "projectDir is not a directory");
+  }
+
+  const pmDir = join(root, ".pm");
+  const dbPath = join(pmDir, "project.sqlite");
+  let pmStat = null;
+  try {
+    pmStat = lstatSync(pmDir);
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw codedError("UNSAFE_PROJECT_PATH", "project metadata path is unsafe");
+    }
+  }
+  if (pmStat && (pmStat.isSymbolicLink() || !pmStat.isDirectory())) {
+    throw codedError("UNSAFE_PROJECT_PATH", "project metadata path is unsafe");
+  }
+
+  let dbStat = null;
+  try {
+    dbStat = lstatSync(dbPath);
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      throw codedError("UNSAFE_PROJECT_PATH", "project database path is unsafe");
+    }
+  }
+  if (dbStat && (dbStat.isSymbolicLink() || !dbStat.isFile() || dbStat.nlink > 1)) {
+    throw codedError("UNSAFE_PROJECT_PATH", "project database path is unsafe");
+  }
+  return { root, pmDir, dbPath };
+}
+
+export function projectDatabasePath(projectDir) {
+  return pathLayout(projectDir).dbPath;
+}
+
+function tableExists(db, name) {
+  return Boolean(
+    db
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
+      )
+      .get(name),
+  );
+}
+
+function transaction(db, operation) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = operation();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Preserve the operation error.
+    }
+    throw error;
+  }
+}
+
+function readTransaction(db, operation) {
+  db.exec("BEGIN");
+  try {
+    const result = operation();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Preserve the operation error.
+    }
+    throw error;
+  }
+}
+
+function createSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS pm_project_schema (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      version INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_meta (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      project_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      objective TEXT NOT NULL,
+      revision INTEGER NOT NULL CHECK (revision > 0),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_inputs (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK (kind IN ('user', 'observation')),
+      text TEXT NOT NULL,
+      source TEXT NOT NULL,
+      created_revision INTEGER NOT NULL,
+      created_index INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_facts (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      certainty TEXT NOT NULL CHECK (certainty IN ('confirmed', 'observed', 'proposed')),
+      input_id TEXT REFERENCES pm_project_inputs(id),
+      updated_revision INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_questions (
+      id TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      input_id TEXT NOT NULL REFERENCES pm_project_inputs(id),
+      state TEXT NOT NULL CHECK (state IN ('open', 'answered')),
+      answer_input_id TEXT REFERENCES pm_project_inputs(id),
+      decision TEXT,
+      created_revision INTEGER NOT NULL,
+      created_index INTEGER NOT NULL,
+      CHECK (
+        (state = 'open' AND answer_input_id IS NULL AND decision IS NULL)
+        OR
+        (state = 'answered' AND answer_input_id IS NOT NULL AND decision IS NOT NULL)
+      )
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_nodes (
+      id TEXT PRIMARY KEY,
+      parent_id TEXT REFERENCES pm_project_nodes(id),
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      category TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('planned', 'in_progress', 'blocked', 'done', 'cancelled')),
+      acceptance TEXT NOT NULL,
+      evidence TEXT NOT NULL,
+      input_id TEXT REFERENCES pm_project_inputs(id),
+      created_revision INTEGER NOT NULL,
+      created_index INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_node_questions (
+      node_id TEXT NOT NULL REFERENCES pm_project_nodes(id) ON DELETE CASCADE,
+      question_id TEXT NOT NULL REFERENCES pm_project_questions(id),
+      position INTEGER NOT NULL,
+      PRIMARY KEY (node_id, question_id),
+      UNIQUE (node_id, position)
+    );
+
+    CREATE TABLE IF NOT EXISTS pm_project_history (
+      revision INTEGER PRIMARY KEY CHECK (revision > 0),
+      actor TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      changes_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+}
+
+function schemaVersion(db) {
+  if (!tableExists(db, "pm_project_schema")) return null;
+  const row = db
+    .prepare("SELECT version FROM pm_project_schema WHERE id = 1")
+    .get();
+  return row?.version ?? null;
+}
+
+function ensureSupportedSchema(db) {
+  const version = schemaVersion(db);
+  if (version === null) {
+    throw codedError("NOT_INITIALIZED", "project database is not initialized");
+  }
+  if (version !== SCHEMA_VERSION) {
+    throw codedError(
+      "UNSUPPORTED_SCHEMA_VERSION",
+      "project schema version is not supported",
+    );
+  }
+  if (!tableExists(db, "pm_project_meta")) {
+    throw codedError("NOT_INITIALIZED", "project database is not initialized");
+  }
+  const meta = db.prepare("SELECT id FROM pm_project_meta WHERE id = 1").get();
+  if (!meta) {
+    throw codedError("NOT_INITIALIZED", "project database is not initialized");
+  }
+}
+
+function rowExists(db, table, idColumn, id) {
+  return Boolean(
+    db
+      .prepare(`SELECT 1 AS present FROM ${table} WHERE ${idColumn} = ?`)
+      .get(id),
+  );
+}
+
+function requireInput(db, id) {
+  const row = db
+    .prepare("SELECT kind FROM pm_project_inputs WHERE id = ?")
+    .get(id);
+  if (!row) throw codedError("NOT_FOUND", "referenced input was not found");
+  return row;
+}
+
+function requireQuestion(db, id) {
+  const row = db
+    .prepare("SELECT state FROM pm_project_questions WHERE id = ?")
+    .get(id);
+  if (!row) throw codedError("NOT_FOUND", "referenced question was not found");
+  return row;
+}
+
+function requireNode(db, id) {
+  const row = db
+    .prepare("SELECT id FROM pm_project_nodes WHERE id = ?")
+    .get(id);
+  if (!row) throw codedError("NOT_FOUND", "referenced node was not found");
+  return row;
+}
+
+function validateFactSource(db, certainty, inputId) {
+  if (certainty === "confirmed") {
+    if (inputId === null || requireInput(db, inputId).kind !== "user") {
+      throw codedError(
+        "INVALID_STATE",
+        "confirmed facts require a user input",
+      );
+    }
+    return;
+  }
+  if (certainty === "observed") {
+    if (inputId === null || requireInput(db, inputId).kind !== "observation") {
+      throw codedError(
+        "INVALID_STATE",
+        "observed facts require an observation input",
+      );
+    }
+    return;
+  }
+  if (inputId !== null) requireInput(db, inputId);
+}
+
+function replaceNodeQuestions(db, nodeId, ids) {
+  for (const id of ids) requireQuestion(db, id);
+  db.prepare("DELETE FROM pm_project_node_questions WHERE node_id = ?").run(
+    nodeId,
+  );
+  const insert = db.prepare(`
+    INSERT INTO pm_project_node_questions (node_id, question_id, position)
+    VALUES (?, ?, ?)
+  `);
+  ids.forEach((id, index) => insert.run(nodeId, id, index));
+}
+
+function applyChange(db, change, revision, index) {
+  switch (change.op) {
+    case "input.add":
+      if (rowExists(db, "pm_project_inputs", "id", change.id)) {
+        throw codedError("CONFLICT", "input id already exists");
+      }
+      db.prepare(`
+        INSERT INTO pm_project_inputs (
+          id, kind, text, source, created_revision, created_index
+        ) VALUES (?, ?, ?, ?, ?, ?)
+      `).run(
+        change.id,
+        change.kind,
+        change.text,
+        change.source,
+        revision,
+        index,
+      );
+      return;
+    case "fact.set":
+      validateFactSource(db, change.certainty, change.inputId);
+      db.prepare(`
+        INSERT INTO pm_project_facts (
+          key, value, certainty, input_id, updated_revision
+        ) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET
+          value = excluded.value,
+          certainty = excluded.certainty,
+          input_id = excluded.input_id,
+          updated_revision = excluded.updated_revision
+      `).run(
+        change.key,
+        change.value,
+        change.certainty,
+        change.inputId,
+        revision,
+      );
+      return;
+    case "question.add":
+      if (rowExists(db, "pm_project_questions", "id", change.id)) {
+        throw codedError("CONFLICT", "question id already exists");
+      }
+      requireInput(db, change.inputId);
+      db.prepare(`
+        INSERT INTO pm_project_questions (
+          id, text, input_id, state, answer_input_id, decision,
+          created_revision, created_index
+        ) VALUES (?, ?, ?, 'open', NULL, NULL, ?, ?)
+      `).run(change.id, change.text, change.inputId, revision, index);
+      return;
+    case "question.answer": {
+      const question = db
+        .prepare("SELECT state FROM pm_project_questions WHERE id = ?")
+        .get(change.id);
+      if (!question) throw codedError("NOT_FOUND", "question was not found");
+      if (question.state !== "open") {
+        throw codedError("INVALID_STATE", "question is not open");
+      }
+      if (requireInput(db, change.answerInputId).kind !== "user") {
+        throw codedError("INVALID_STATE", "question answers require user input");
+      }
+      db.prepare(`
+        UPDATE pm_project_questions
+        SET state = 'answered', answer_input_id = ?, decision = ?
+        WHERE id = ?
+      `).run(change.answerInputId, change.decision, change.id);
+      return;
+    }
+    case "node.add":
+      if (rowExists(db, "pm_project_nodes", "id", change.id)) {
+        throw codedError("CONFLICT", "node id already exists");
+      }
+      if (change.parentId !== null) requireNode(db, change.parentId);
+      if (change.inputId !== null) requireInput(db, change.inputId);
+      for (const id of change.questionIds) requireQuestion(db, id);
+      db.prepare(`
+        INSERT INTO pm_project_nodes (
+          id, parent_id, title, description, category, state,
+          acceptance, evidence, input_id, created_revision, created_index
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        change.id,
+        change.parentId,
+        change.title,
+        change.description,
+        change.category,
+        change.state,
+        change.acceptance,
+        change.evidence,
+        change.inputId,
+        revision,
+        index,
+      );
+      replaceNodeQuestions(db, change.id, change.questionIds);
+      return;
+    case "node.update": {
+      requireNode(db, change.id);
+      if (Object.hasOwn(change.patch, "parentId")) {
+        if (change.patch.parentId === change.id) {
+          throw codedError("TREE_CYCLE", "node cannot be its own parent");
+        }
+        if (change.patch.parentId !== null) requireNode(db, change.patch.parentId);
+      }
+      if (
+        Object.hasOwn(change.patch, "inputId") &&
+        change.patch.inputId !== null
+      ) {
+        requireInput(db, change.patch.inputId);
+      }
+      if (Object.hasOwn(change.patch, "questionIds")) {
+        for (const id of change.patch.questionIds) requireQuestion(db, id);
+      }
+
+      const columns = {
+        parentId: "parent_id",
+        title: "title",
+        description: "description",
+        category: "category",
+        state: "state",
+        acceptance: "acceptance",
+        evidence: "evidence",
+        inputId: "input_id",
+      };
+      const entries = Object.entries(change.patch).filter(
+        ([key]) => key !== "questionIds",
+      );
+      if (entries.length > 0) {
+        const assignments = entries.map(([key]) => `${columns[key]} = ?`);
+        db.prepare(
+          `UPDATE pm_project_nodes SET ${assignments.join(", ")} WHERE id = ?`,
+        ).run(...entries.map(([, value]) => value), change.id);
+      }
+      if (Object.hasOwn(change.patch, "questionIds")) {
+        replaceNodeQuestions(db, change.id, change.patch.questionIds);
+      }
+      return;
+    }
+    case "project.update": {
+      const entries = Object.entries(change.patch);
+      const columns = { name: "name", objective: "objective" };
+      db.prepare(
+        `UPDATE pm_project_meta SET ${entries
+          .map(([key]) => `${columns[key]} = ?`)
+          .join(", ")} WHERE id = 1`,
+      ).run(...entries.map(([, value]) => value));
+      return;
+    }
+    default:
+      throw invalid("change operation is invalid");
+  }
+}
+
+function nodeRecords(db) {
+  const questionRows = db
+    .prepare(`
+      SELECT node_id, question_id
+      FROM pm_project_node_questions
+      ORDER BY node_id ASC, position ASC
+    `)
+    .all();
+  const questions = new Map();
+  for (const row of questionRows) {
+    if (!questions.has(row.node_id)) questions.set(row.node_id, []);
+    questions.get(row.node_id).push(row.question_id);
+  }
+  return db
+    .prepare(`
+      SELECT
+        id, parent_id, title, description, category, state,
+        acceptance, evidence, input_id
+      FROM pm_project_nodes
+      ORDER BY id ASC
+    `)
+    .all()
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      parentId: row.parent_id,
+      description: row.description,
+      category: row.category,
+      state: row.state,
+      acceptance: row.acceptance,
+      evidence: row.evidence,
+      inputId: row.input_id,
+      questionIds: questions.get(row.id) ?? [],
+    }));
+}
+
+function analyzeTree(records) {
+  const byId = new Map(records.map((node) => [node.id, node]));
+  const children = new Map(records.map((node) => [node.id, []]));
+  const roots = [];
+  for (const node of records) {
+    if (node.parentId === null) {
+      roots.push(node.id);
+    } else {
+      if (!byId.has(node.parentId)) {
+        throw codedError("INVALID_STATE", "plan tree contains an orphan node");
+      }
+      children.get(node.parentId).push(node.id);
+    }
+  }
+  roots.sort();
+  for (const ids of children.values()) ids.sort();
+
+  const colors = new Map();
+  function visit(id) {
+    const color = colors.get(id) ?? 0;
+    if (color === 1) throw codedError("TREE_CYCLE", "plan tree contains a cycle");
+    if (color === 2) return;
+    colors.set(id, 1);
+    for (const childId of children.get(id)) visit(childId);
+    colors.set(id, 2);
+  }
+  for (const node of records) visit(node.id);
+  return { byId, children, roots };
+}
+
+function validateFinalState(db) {
+  const records = nodeRecords(db);
+  const { byId, children } = analyzeTree(records);
+  const openQuestionRows = db
+    .prepare(`
+      SELECT nq.node_id
+      FROM pm_project_node_questions nq
+      JOIN pm_project_questions q ON q.id = nq.question_id
+      WHERE q.state = 'open'
+      GROUP BY nq.node_id
+    `)
+    .all();
+  const withOpenQuestions = new Set(openQuestionRows.map((row) => row.node_id));
+
+  for (const node of records) {
+    if (
+      (node.state === "in_progress" || node.state === "done") &&
+      node.acceptance.length === 0
+    ) {
+      throw codedError(
+        "INVALID_STATE",
+        "active or completed nodes require acceptance criteria",
+      );
+    }
+    if (node.state === "done" && node.evidence.length === 0) {
+      throw codedError("INVALID_STATE", "completed nodes require evidence");
+    }
+    if (
+      (node.state === "in_progress" || node.state === "done") &&
+      withOpenQuestions.has(node.id)
+    ) {
+      throw codedError(
+        "INVALID_STATE",
+        "nodes with open questions cannot be active or completed",
+      );
+    }
+  }
+
+  function validateDoneDescendants(id) {
+    for (const childId of children.get(id)) {
+      const child = byId.get(childId);
+      if (child.state !== "done" && child.state !== "cancelled") {
+        throw codedError(
+          "INVALID_STATE",
+          "completed nodes require completed or cancelled descendants",
+        );
+      }
+      validateDoneDescendants(childId);
+    }
+  }
+  for (const node of records) {
+    if (node.state === "done") validateDoneDescendants(node.id);
+  }
+}
+
+function questionObject(row) {
+  return row
+    ? {
+        id: row.id,
+        text: row.text,
+        inputId: row.input_id,
+        state: row.state,
+        answerInputId: row.answer_input_id,
+        decision: row.decision,
+      }
+    : null;
+}
+
+function truncateText(value, state) {
+  if (typeof value !== "string" || value.length <= 240) return value;
+  state.truncated = true;
+  return value.slice(0, 240);
+}
+
+export class ProjectStore {
+  #db;
+  #closed = false;
+  #dbPath;
+
+  static initialize(projectDir, project) {
+    const checkedProject = validateProject(project);
+    let layout = pathLayout(projectDir);
+    if (!existsSync(layout.pmDir)) {
+      try {
+        mkdirSync(layout.pmDir);
+      } catch (error) {
+        if (error?.code !== "EEXIST") throw error;
+      }
+      layout = pathLayout(projectDir);
+    }
+
+    const db = new DatabaseSync(layout.dbPath);
+    try {
+      db.exec("PRAGMA foreign_keys = ON");
+      db.exec("PRAGMA busy_timeout = 5000");
+      const result = transaction(db, () => {
+        const existingVersion = schemaVersion(db);
+        if (existingVersion !== null && existingVersion !== SCHEMA_VERSION) {
+          throw codedError(
+            "UNSUPPORTED_SCHEMA_VERSION",
+            "project schema version is not supported",
+          );
+        }
+        createSchema(db);
+        const initialized = db
+          .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
+          .get();
+        if (initialized) {
+          throw codedError("ALREADY_INITIALIZED", "project is already initialized");
+        }
+        if (existingVersion === null) {
+          db.prepare(
+            "INSERT INTO pm_project_schema (id, version) VALUES (1, ?)",
+          ).run(SCHEMA_VERSION);
+        }
+        const now = new Date().toISOString();
+        const id = randomUUID();
+        db.prepare(`
+          INSERT INTO pm_project_meta (
+            id, project_id, name, objective, revision, created_at, updated_at
+          ) VALUES (1, ?, ?, ?, 1, ?, ?)
+        `).run(id, checkedProject.name, checkedProject.objective, now, now);
+        const changes = [
+          {
+            op: "project.initialize",
+            name: checkedProject.name,
+            objective: checkedProject.objective,
+          },
+        ];
+        db.prepare(`
+          INSERT INTO pm_project_history (
+            revision, actor, reason, changes_json, created_at
+          ) VALUES (1, ?, ?, ?, ?)
+        `).run("initializer", "initialize project", JSON.stringify(changes), now);
+        return {
+          id,
+          name: checkedProject.name,
+          objective: checkedProject.objective,
+          revision: 1,
+          createdAt: now,
+          updatedAt: now,
+          dbPath: layout.dbPath,
+        };
+      });
+      return result;
+    } finally {
+      db.close();
+    }
+  }
+
+  constructor(projectDir) {
+    const layout = pathLayout(projectDir);
+    if (!existsSync(layout.dbPath)) {
+      throw codedError("NOT_INITIALIZED", "project database is not initialized");
+    }
+    this.#dbPath = layout.dbPath;
+    this.#db = new DatabaseSync(layout.dbPath);
+    try {
+      this.#db.exec("PRAGMA foreign_keys = ON");
+      this.#db.exec("PRAGMA busy_timeout = 5000");
+      ensureSupportedSchema(this.#db);
+    } catch (error) {
+      this.#db.close();
+      this.#closed = true;
+      throw error;
+    }
+  }
+
+  #ensureOpen() {
+    if (this.#closed) throw codedError("CLOSED", "project store is closed");
+  }
+
+  info() {
+    this.#ensureOpen();
+    const row = this.#db
+      .prepare(`
+        SELECT project_id, name, objective, revision, created_at, updated_at
+        FROM pm_project_meta WHERE id = 1
+      `)
+      .get();
+    return {
+      id: row.project_id,
+      name: row.name,
+      objective: row.objective,
+      revision: row.revision,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      dbPath: this.#dbPath,
+    };
+  }
+
+  apply(batch) {
+    this.#ensureOpen();
+    const checked = validateBatch(batch);
+    return transaction(this.#db, () => {
+      const current = this.#db
+        .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
+        .get();
+      if (current.revision !== checked.expectedRevision) {
+        throw codedError("STALE_REVISION", "project revision does not match");
+      }
+      const revision = current.revision + 1;
+      if (!Number.isSafeInteger(revision)) {
+        throw codedError("INVALID_STATE", "project revision limit reached");
+      }
+      checked.changes.forEach((change, index) =>
+        applyChange(this.#db, change, revision, index),
+      );
+      validateFinalState(this.#db);
+      const now = new Date().toISOString();
+      this.#db
+        .prepare(
+          "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
+        )
+        .run(revision, now);
+      this.#db.prepare(`
+        INSERT INTO pm_project_history (
+          revision, actor, reason, changes_json, created_at
+        ) VALUES (?, ?, ?, ?, ?)
+      `).run(
+        revision,
+        checked.actor,
+        checked.reason,
+        JSON.stringify(checked.changes),
+        now,
+      );
+      return { revision, applied: checked.changes.length };
+    });
+  }
+
+  input(id) {
+    this.#ensureOpen();
+    const checkedId = entityId(id, "id");
+    const row = this.#db
+      .prepare("SELECT id, kind, text, source FROM pm_project_inputs WHERE id = ?")
+      .get(checkedId);
+    if (!row) throw codedError("NOT_FOUND", "input was not found");
+    return { id: row.id, kind: row.kind, text: row.text, source: row.source };
+  }
+
+  tree(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId"], "tree options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+
+    return readTransaction(this.#db, () => {
+      const records = nodeRecords(this.#db);
+      const { byId, children, roots } = analyzeTree(records);
+      if (rootId !== null && !byId.has(rootId)) {
+        throw codedError("NOT_FOUND", "root node was not found");
+      }
+      function materialize(id) {
+        const node = byId.get(id);
+        return {
+          id: node.id,
+          title: node.title,
+          parentId: node.parentId,
+          description: node.description,
+          category: node.category,
+          state: node.state,
+          acceptance: node.acceptance,
+          evidence: node.evidence,
+          inputId: node.inputId,
+          questionIds: [...node.questionIds],
+          children: children.get(id).map(materialize),
+        };
+      }
+      return (rootId === null ? roots : [rootId]).map(materialize);
+    });
+  }
+
+  nextQuestion() {
+    this.#ensureOpen();
+    return questionObject(
+      this.#db
+        .prepare(`
+          SELECT id, text, input_id, state, answer_input_id, decision
+          FROM pm_project_questions
+          WHERE state = 'open'
+          ORDER BY created_revision ASC, created_index ASC, id ASC
+          LIMIT 1
+        `)
+        .get(),
+    );
+  }
+
+  brief(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["limit"], "brief options");
+    const limit = limitValue(
+      Object.hasOwn(checked, "limit") ? checked.limit : 10,
+    );
+    return readTransaction(this.#db, () => {
+      const truncation = { truncated: false };
+      const info = this.info();
+      const count = (table) =>
+        this.#db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
+      const questionCounts = this.#db
+        .prepare(`
+          SELECT
+            SUM(CASE WHEN state = 'open' THEN 1 ELSE 0 END) AS open_count,
+            SUM(CASE WHEN state = 'answered' THEN 1 ELSE 0 END) AS answered_count
+          FROM pm_project_questions
+        `)
+        .get();
+      const nodesByState = Object.fromEntries(
+        NODE_STATES.map((state) => [state, 0]),
+      );
+      for (const row of this.#db
+        .prepare(
+          "SELECT state, COUNT(*) AS count FROM pm_project_nodes GROUP BY state",
+        )
+        .all()) {
+        nodesByState[row.state] = row.count;
+      }
+
+      const totalFacts = count("pm_project_facts");
+      const totalNodes = count("pm_project_nodes");
+      if (totalFacts > limit || totalNodes > limit) truncation.truncated = true;
+      const facts = this.#db
+        .prepare(`
+          SELECT key, value, certainty, input_id
+          FROM pm_project_facts ORDER BY key ASC LIMIT ?
+        `)
+        .all(limit)
+        .map((row) => ({
+          key: truncateText(row.key, truncation),
+          value: truncateText(row.value, truncation),
+          certainty: row.certainty,
+          inputId: row.input_id,
+        }));
+      const nodes = this.#db
+        .prepare(`
+          SELECT id, title, parent_id, state
+          FROM pm_project_nodes ORDER BY id ASC LIMIT ?
+        `)
+        .all(limit)
+        .map((row) => ({
+          id: row.id,
+          title: truncateText(row.title, truncation),
+          parentId: row.parent_id,
+          state: row.state,
+        }));
+      const next = this.nextQuestion();
+      const briefQuestion = next
+        ? {
+            ...next,
+            text: truncateText(next.text, truncation),
+            decision: truncateText(next.decision, truncation),
+          }
+        : null;
+
+      return {
+        project: {
+          id: info.id,
+          name: truncateText(info.name, truncation),
+          objective: truncateText(info.objective, truncation),
+          revision: info.revision,
+        },
+        counts: {
+          inputs: count("pm_project_inputs"),
+          facts: totalFacts,
+          nodes: totalNodes,
+          openQuestions: questionCounts.open_count ?? 0,
+          answeredQuestions: questionCounts.answered_count ?? 0,
+          nodesByState,
+        },
+        facts,
+        nodes,
+        nextQuestion: briefQuestion,
+        truncated: truncation.truncated,
+      };
+    });
+  }
+
+  history(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["after", "limit"], "history options");
+    const after = afterValue(Object.hasOwn(checked, "after") ? checked.after : 0);
+    const limit = limitValue(
+      Object.hasOwn(checked, "limit") ? checked.limit : 20,
+    );
+    return this.#db
+      .prepare(`
+        SELECT revision, actor, reason, changes_json, created_at
+        FROM pm_project_history
+        WHERE revision > ?
+        ORDER BY revision ASC
+        LIMIT ?
+      `)
+      .all(after, limit)
+      .map((row) => {
+        let changes;
+        try {
+          changes = JSON.parse(row.changes_json);
+        } catch {
+          throw codedError("INVALID_STATE", "project history is invalid");
+        }
+        return {
+          revision: row.revision,
+          actor: row.actor,
+          reason: row.reason,
+          changes,
+          createdAt: row.created_at,
+        };
+      });
+  }
+
+  close() {
+    if (!this.#closed) {
+      this.#db.close();
+      this.#closed = true;
+    }
+  }
+}

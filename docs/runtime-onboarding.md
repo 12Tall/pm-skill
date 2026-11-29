@@ -30,22 +30,24 @@ Node.js 要求 >=22.13（原生 `node:sqlite`）；实际本机验证版本为 2
 
 ## CLI
 
-在技能目录里运行以下命令；`--db` 由调用者指定。例子使用的是**独立演示配置库**，不是对最终业务库位置或多项目拓扑的决定。
+每项目独立数据库已确认。先按 [项目数据说明](project-database.md) 建档，使用项目 `info` 返回的 dbPath 作为运行配置的 `--db`，共享 `.pm/project.sqlite`，但使用独立表与 revision。以下命令在技能目录运行，项目根路径需替换成真实值：
 
 ```sh
 node src/cli.js --help
-node src/cli.js propose --db .pm/demo-runtime.sqlite --config config/runtime.example.json
-node src/cli.js show --db .pm/demo-runtime.sqlite
-node src/cli.js history --db .pm/demo-runtime.sqlite
+node src/cli.js propose --db /path/to/project/.pm/project.sqlite --config config/runtime.example.json
+node src/cli.js show --db /path/to/project/.pm/project.sqlite
+node src/cli.js history --db /path/to/project/.pm/project.sqlite
 ```
 
-向用户展示配置后，只在收到真实确认时执行（替换占位符，勿照抄虚构确认）：
+向用户展示配置后，只在收到真实确认时执行（版本取自运行配置 show，不是项目 info；占位符须替换）：
 
 ```sh
-node src/cli.js confirm --db .pm/demo-runtime.sqlite --revision 1 --by '<用户标识>' --evidence '<真实确认原文或引用>'
-node src/cli.js check --db .pm/demo-runtime.sqlite --host pi --revision 1
-node src/cli.js revoke --db .pm/demo-runtime.sqlite --reason '<真实撤销原因>'
+node src/cli.js confirm --db /path/to/project/.pm/project.sqlite --revision 1 --by '<用户标识>' --evidence '<真实确认原文或引用>'
+node src/cli.js check --db /path/to/project/.pm/project.sqlite --host pi --revision 1
+node src/cli.js revoke --db /path/to/project/.pm/project.sqlite --reason '<真实撤销原因>'
 ```
+
+T-001 使用过的 `.pm/demo-runtime.sqlite` 仅是历史独立演示库，不自动迁移或继承其确认。原运行配置 CLI 仍接受显式 --db，可能建立配置表/文件，并不自行实施项目 CLI 的路径布局防护；技能必须先核对项目，再使用其 dbPath，不能随意指向全局或别的项目库。
 
 成功输出单行 JSON；失败输出 stderr JSON 并返回非零退出码。不要使用退出码不可靠的纯文本解析来判断成功。未知命令、选项或无效参数应失败；`help` 不创建数据库。
 
@@ -72,4 +74,4 @@ pi 触发式为 `contextTokens > contextWindow - reserveTokens`。本仓库 `.pi
 
 该机制在 pi 的上下文检查点触发，不保证在一次大工具输出或模型生成过程中逐 token 检查。新子进程显式使用 `--approve` 加载项目配置；已经运行的主会话需要 `/reload` 或重启。模型窗口改变、改用其他模型、全局模型覆盖或宿主拒绝加载项目设置，都必须重新核验，不能延用“已生效”的结论。
 
-本增量没有提供通用自动压缩适配器，也没有伪造阈值触发或压缩成功事件。
+本增量没有提供通用自动压缩适配器。T-002 开发中确实观察到主会话约 50.8% 时旧进程未载入新设置，已明确暂停并请用户 reload/compact；续接时观察到真实 compaction 记录和用量下降。该记录证明发生了压缩，不证明它由 50% 自动阈值触发，更不能作为其他宿主已经支持的证据。

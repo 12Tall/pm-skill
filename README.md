@@ -1,73 +1,88 @@
 # pm-skill
 
-用 JavaScript 构建的项目管理 / 计划管理技能，以项目 SQLite 数据库为事实来源。
+JavaScript 项目 / 计划管理技能，以**每项目独立 SQLite** 保存需求、事实、澄清与分类计划树。
 
-- 仓库：<https://github.com/12Tall/pm-skill>（私有）
-- 代码语言：JavaScript；不使用 TypeScript 或 Python。
-- 当前阶段：已完成首次配置确认增量；计划树业务等待项目数据库边界确认。
-- 实现 / 独立测试 / 修复：已实际调用 `openai-codex/gpt-5.6-sol`，主智能体复跑验收。
-- 架构：可移植 `SKILL.md` + 宿主无关 JavaScript / SQLite 核心；宿主调度与压缩适配仍待实现。
+- 私有仓库：<https://github.com/12Tall/pm-skill>
+- 可移植 `SKILL.md` + 宿主无关 Node.js 核心，无外部运行时依赖。
+- 主智能体规划与验收；`openai-codex/gpt-5.6-sol` 分别承担实现、独立测试和修复，遵循 ReAct / PDCA。
 
-## 目标
+## 当前能力
 
-持续整理用户需求，逐项澄清歧义，以计划树管理工作、进度、问题和风险；保存项目基础信息、决策和验收证据，减少重复沟通与上下文消耗。必要时生成 HTML 演示。
+- **首次配置确认**：调度与模型默认候选可替换；提案、确认、撤销、版本/宿主保护及审计。
+- **每项目建档**：显式 `--project ROOT`，主库 `.pm/project.sqlite`；无全局多项目库，运行配置可共库。
+- **需求与来源**：保存原话，区分用户确认、工具观察与建议；逐项返回待澄清问题。
+- **分类计划树**：父子关系、状态、来源、验收条件、证据；拒绝环、缺引用和不满足条件的完成操作。
+- **事务与上下文**：批次原子写入、并发版本保护、审计、简报与局部树查询。
 
-可确定的操作由代码完成；需求理解与澄清由模型辅助。开发遵循 ReAct 与 PDCA，由主智能体负责规划、协调和验收，子智能体负责实现与独立测试。
-
-## 当前可用
-
-- 从可编辑候选创建 `pending` 配置，用户明确确认后保存确认依据。
-- 配置提案、确认、撤销、版本保护、宿主精确匹配和 SQLite 事务审计。
-- 30 项测试通过，包含独立验收、6 进程并发、事务失败回滚和 CLI 参数边界。
-- 真实运行配置与模型可以替换；示例中的 pi / astra / sol 不是硬编码执行策略。
-
-**尚未实现：计划树、项目进度、问题风险业务、HTML 演示、自动调度和跨宿主自动压缩。** 配置确认成功不等于模型可用或宿主能力已生效。
+**尚未实现：进度百分比、依赖图/负责人/工期字段、专门的问题风险流程、HTML、产品级模型调度和跨宿主自动压缩。** 状态数量不等于完成百分比；配置确认不等于模型可用或宿主能力已生效。
 
 ## 快速验证
 
-无外部运行时依赖，无需 `npm install`。实际验证环境：Node.js 26.13.1；声明的最低版本 22.13 尚未实测。
+无需 `npm install`。实际验证环境为 Node.js 26.13.1；声明的最低版本 22.13 尚未做版本矩阵测试。
 
 ```sh
 npm test
+node src/project-cli.js --help
 node src/cli.js --help
-node src/cli.js propose --db .pm/demo-runtime.sqlite --config config/runtime.example.json
-node src/cli.js show --db .pm/demo-runtime.sqlite
 ```
 
-演示配置停留在 pending，不替用户确认。每次 propose 都产生新版本。首次加载、确认与撤销流程见 [运行配置说明](docs/runtime-onboarding.md)，本次验收证据见 [T-001 验收报告](docs/reports/001-runtime-onboarding.md)。
+在已存在、尚未建档的项目目录创建项目（替换实际路径和说明）：
 
-pi 可通过 `pi --skill /绝对路径/pm-skill/SKILL.md` 加载；其他工具按其技能安装规范加载完整目录。跨工具协议不等于已在所有工具中完成端到端验证。
+```sh
+node src/project-cli.js init --project /path/to/project --name '项目名称' --objective '项目目标'
+node src/project-cli.js brief --project /path/to/project
+node src/project-cli.js next --project /path/to/project
+```
 
-## 当前计划树
+也可用本项目的开发基线创建可重建演示，**不要先 init，也不要指向已有项目**：
+
+```sh
+node scripts/seed-project.js --project /path/to/empty-project
+node src/project-cli.js tree --project /path/to/empty-project
+```
+
+示例保存 6 条来源输入、20 条事实、13 个节点、3 个澄清问题；Q-001/Q-002 已回答，Q-003 待确认。它是初始开发快照，实际验收进展另用新批次追加，不伪造种子中的完成状态。
+
+运行配置放入同一个项目数据库，初始保持 pending，只有用户明确同意后才能确认：
+
+```sh
+node src/cli.js propose --db /path/to/project/.pm/project.sqlite --config config/runtime.example.json
+node src/cli.js show --db /path/to/project/.pm/project.sqlite
+```
+
+## 文档与验收
+
+- [需求基线](docs/requirements.md)：原始输入、已确认决定、待确认问题。
+- [项目数据与 CLI](docs/project-database.md)：来源、澄清、原子变更、状态门禁与简报。
+- [首次配置与兼容边界](docs/runtime-onboarding.md)。
+- [T-001 验收](docs/reports/001-runtime-onboarding.md)：首次配置确认。
+- [T-002 验收](docs/reports/002-project-database.md)：每项目数据库与计划树，主智能体复跑 **62/62** 测试。
+
+pi 可用 `pi --skill /绝对路径/pm-skill/SKILL.md` 加载；其他工具按自己的技能安装规范加载完整目录。通用协议可移植，不等于所有智能体工具都已完成端到端适配。
+
+## 当前路线
 
 ```text
 pm-skill
-├── 0. 建立项目与需求基线
-│   ├── 创建 GitHub 私有仓库 [已完成]
-│   └── 记录原始需求及 JavaScript 约束 [已完成]
-├── 1. 逐项澄清与验收定义 [进行中]
-│   ├── Q-001：跨工具兼容，首次确认调度 / 模型 [已确认]
-│   └── Q-002：每项目独立库，还是统一多项目库 [待用户确认]
-├── 2. JavaScript + SQLite 核心 [待规划]
-│   ├── 项目基础信息与事实来源
-│   ├── 原始需求、澄清、决策及变更关联
-│   ├── 分类计划树、状态与进度计算
-│   └── 问题、风险及验收证据
-├── 3. 技能与运行时集成 [部分完成]
-│   ├── 可移植技能入口与首次配置确认 [已验收]
-│   ├── 渐进式上下文加载 [待实现]
-│   ├── 50% 自动压缩 [开发用 pi 阈值已核验；跨宿主适配待实现]
-│   └── 子智能体任务包及结果回收 [开发任务包已使用；产品调度待实现]
-└── 4. 自管理演示与验收 [待规划]
-    ├── 使用本项目作为示例
-    ├── 必要的 HTML 演示
-    └── 独立测试、验收与 PDCA 改进
+├── 需求治理
+│   ├── 跨工具兼容、首次确认调度/模型 [已确认]
+│   ├── 每项目独立 SQLite [已确认]
+│   └── Q-003：进度按任务数还是工作量加权 [待确认]
+├── 确定性核心
+│   ├── T-001：首次运行配置确认 [已验收]
+│   ├── T-002：来源、事实、澄清、计划树与简报 [已验收]
+│   ├── 进度与依赖 [待实现]
+│   └── 问题风险流程 [待实现]
+├── 宿主集成
+│   ├── 可移植技能入口与开发子任务包
+│   └── 产品级调度、50%压缩与恢复适配 [待实现]
+└── 自管理与演示
+    ├── 可重建项目基线与独立验收
+    └── 必要的 HTML [待实现]
 ```
 
-详见 [需求基线](docs/requirements.md)。初始化配置已使用 SQLite；业务需求与计划树目前仍是文档基线，待 Q-002 明确后迁入业务数据库。
+## 数据与运行时边界
 
-本仓库 `.pi/settings.json` 已为当前 astra/sol 配置 50% 阈值；正在运行的主会话需要 `/reload` 或重启加载。这里只验证了配置解析与阈值判断，未声称发生过真实压缩，也不适用于未经核验的其他模型。
+源代码、静态文档及可重建示例进入 Git；真实数据库、会话、凭据和生成报告默认留在 `.pm/`。其他目标项目须自行确认 `.pm/` 已被 Git 忽略，CLI 不替它们修改忽略规则。在线备份/同步方案尚待确认，不能直接复制活跃 WAL 数据库并声称备份完整。
 
-## 数据边界
-
-仓库保存源代码、文档及可重建的演示数据。真实项目数据库、会话、凭据和生成报告默认不提交；数据库备份 / 同步方式另行确认。
+本仓库 `.pi/settings.json` 为已核验的 astra/sol 窗口配置了 50% 阈值。已有会话需 reload/重启加载，不能把写入文件当成热加载成功。开发过程中已观察到一次真实会话压缩，但尚未证明它是该自动阈值触发；其他模型与宿主仍需核验。

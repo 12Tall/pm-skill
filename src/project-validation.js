@@ -1,0 +1,397 @@
+const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
+const INPUT_KINDS = new Set(["user", "observation"]);
+const CERTAINTIES = new Set(["confirmed", "observed", "proposed"]);
+const NODE_STATES = new Set([
+  "planned",
+  "in_progress",
+  "blocked",
+  "done",
+  "cancelled",
+]);
+
+function invalid(message) {
+  const error = new Error(message);
+  error.code = "INVALID_ARGUMENT";
+  return error;
+}
+
+function plainObject(value, name) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`${name} must be a plain object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw invalid(`${name} must be a plain object`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      typeof key !== "string" ||
+      !descriptor?.enumerable ||
+      !("value" in descriptor)
+    ) {
+      throw invalid(`${name} has invalid properties`);
+    }
+  }
+  return value;
+}
+
+function exactKeys(value, required, optional, name) {
+  const keys = Reflect.ownKeys(value);
+  const allowed = new Set([...required, ...optional]);
+  if (
+    required.some((key) => !Object.hasOwn(value, key)) ||
+    keys.some((key) => typeof key !== "string" || !allowed.has(key))
+  ) {
+    throw invalid(`${name} has invalid keys`);
+  }
+}
+
+function normalizedText(value, name, maxLength, { empty = false } = {}) {
+  if (typeof value !== "string") {
+    throw invalid(`${name} must be a string`);
+  }
+  const normalized = value.trim();
+  if ((!empty && normalized.length === 0) || normalized.length > maxLength) {
+    throw invalid(`${name} has invalid length`);
+  }
+  return normalized;
+}
+
+function nonEmptyText(value, name) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw invalid(`${name} must be a non-empty string`);
+  }
+  return value.trim();
+}
+
+function originalText(value, name, maxLength) {
+  if (
+    typeof value !== "string" ||
+    value.trim().length === 0 ||
+    value.length > maxLength
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function entityId(value, name) {
+  if (typeof value !== "string" || !ID_PATTERN.test(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function nullableId(value, name) {
+  return value === null ? null : entityId(value, name);
+}
+
+function positiveSafeInteger(value, name) {
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw invalid(`${name} must be a positive safe integer`);
+  }
+  return value;
+}
+
+function enumValue(value, allowed, name) {
+  if (typeof value !== "string" || !allowed.has(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function denseDataArray(value, name, { minimum = 0, maximum } = {}) {
+  if (!Array.isArray(value)) {
+    throw invalid(`${name} must be an array`);
+  }
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+  if (!lengthDescriptor || !("value" in lengthDescriptor)) {
+    throw invalid(`${name} must be a data array`);
+  }
+  const length = lengthDescriptor.value;
+  if (
+    !Number.isSafeInteger(length) ||
+    length < minimum ||
+    (maximum !== undefined && length > maximum)
+  ) {
+    throw invalid(`${name} has invalid length`);
+  }
+
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1) {
+    throw invalid(`${name} must be a dense data array`);
+  }
+  const result = new Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) {
+      throw invalid(`${name} must be a dense data array`);
+    }
+    result[index] = descriptor.value;
+  }
+  for (const key of keys) {
+    if (key === "length") continue;
+    if (
+      typeof key !== "string" ||
+      !/^(0|[1-9][0-9]*)$/.test(key) ||
+      Number(key) >= length
+    ) {
+      throw invalid(`${name} has invalid properties`);
+    }
+  }
+  return result;
+}
+
+function questionIds(value, name) {
+  const values = denseDataArray(value, name, { maximum: 50 });
+  const result = values.map((id, index) => entityId(id, `${name}[${index}]`));
+  if (new Set(result).size !== result.length) {
+    throw invalid(`${name} contains duplicate ids`);
+  }
+  return result;
+}
+
+function validateNodeFields(value, name, { patch = false } = {}) {
+  const allowed = [
+    "parentId",
+    "title",
+    "description",
+    "category",
+    "state",
+    "acceptance",
+    "evidence",
+    "inputId",
+    "questionIds",
+  ];
+  plainObject(value, name);
+  exactKeys(value, patch ? [] : ["title"], allowed, name);
+  if (patch && Reflect.ownKeys(value).length === 0) {
+    throw invalid(`${name} must not be empty`);
+  }
+
+  const result = {};
+  if (Object.hasOwn(value, "parentId")) {
+    result.parentId = nullableId(value.parentId, `${name}.parentId`);
+  } else if (!patch) {
+    result.parentId = null;
+  }
+  if (Object.hasOwn(value, "title")) {
+    result.title = normalizedText(value.title, `${name}.title`, 300);
+  }
+  if (Object.hasOwn(value, "description")) {
+    result.description = normalizedText(
+      value.description,
+      `${name}.description`,
+      20000,
+      { empty: true },
+    );
+  } else if (!patch) {
+    result.description = "";
+  }
+  if (Object.hasOwn(value, "category")) {
+    result.category = normalizedText(value.category, `${name}.category`, 80);
+  } else if (!patch) {
+    result.category = "general";
+  }
+  if (Object.hasOwn(value, "state")) {
+    result.state = enumValue(value.state, NODE_STATES, `${name}.state`);
+  } else if (!patch) {
+    result.state = "planned";
+  }
+  if (Object.hasOwn(value, "acceptance")) {
+    result.acceptance = normalizedText(
+      value.acceptance,
+      `${name}.acceptance`,
+      4000,
+      { empty: true },
+    );
+  } else if (!patch) {
+    result.acceptance = "";
+  }
+  if (Object.hasOwn(value, "evidence")) {
+    result.evidence = normalizedText(
+      value.evidence,
+      `${name}.evidence`,
+      4000,
+      { empty: true },
+    );
+  } else if (!patch) {
+    result.evidence = "";
+  }
+  if (Object.hasOwn(value, "inputId")) {
+    result.inputId = nullableId(value.inputId, `${name}.inputId`);
+  } else if (!patch) {
+    result.inputId = null;
+  }
+  if (Object.hasOwn(value, "questionIds")) {
+    result.questionIds = questionIds(value.questionIds, `${name}.questionIds`);
+  } else if (!patch) {
+    result.questionIds = [];
+  }
+  return result;
+}
+
+function validateChange(value, index) {
+  const name = `batch.changes[${index}]`;
+  plainObject(value, name);
+  if (!Object.hasOwn(value, "op") || typeof value.op !== "string") {
+    throw invalid(`${name}.op is invalid`);
+  }
+
+  switch (value.op) {
+    case "input.add":
+      exactKeys(value, ["op", "id", "kind", "text", "source"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        kind: enumValue(value.kind, INPUT_KINDS, `${name}.kind`),
+        text: originalText(value.text, `${name}.text`, 100000),
+        source: normalizedText(value.source, `${name}.source`, 1000),
+      };
+    case "fact.set":
+      exactKeys(
+        value,
+        ["op", "key", "value", "certainty", "inputId"],
+        [],
+        name,
+      );
+      return {
+        op: value.op,
+        key: entityId(value.key, `${name}.key`),
+        value: normalizedText(value.value, `${name}.value`, 20000),
+        certainty: enumValue(
+          value.certainty,
+          CERTAINTIES,
+          `${name}.certainty`,
+        ),
+        inputId: nullableId(value.inputId, `${name}.inputId`),
+      };
+    case "question.add":
+      exactKeys(value, ["op", "id", "text", "inputId"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        text: normalizedText(value.text, `${name}.text`, 4000),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    case "question.answer":
+      exactKeys(
+        value,
+        ["op", "id", "answerInputId", "decision"],
+        [],
+        name,
+      );
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        answerInputId: entityId(
+          value.answerInputId,
+          `${name}.answerInputId`,
+        ),
+        decision: normalizedText(value.decision, `${name}.decision`, 4000),
+      };
+    case "node.add": {
+      exactKeys(
+        value,
+        ["op", "id", "title"],
+        [
+          "parentId",
+          "description",
+          "category",
+          "state",
+          "acceptance",
+          "evidence",
+          "inputId",
+          "questionIds",
+        ],
+        name,
+      );
+      const { op: _op, id: _id, ...fields } = value;
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        ...validateNodeFields(fields, name),
+      };
+    }
+    case "node.update":
+      exactKeys(value, ["op", "id", "patch"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        patch: validateNodeFields(value.patch, `${name}.patch`, { patch: true }),
+      };
+    case "project.update": {
+      exactKeys(value, ["op", "patch"], [], name);
+      plainObject(value.patch, `${name}.patch`);
+      exactKeys(value.patch, [], ["name", "objective"], `${name}.patch`);
+      if (Reflect.ownKeys(value.patch).length === 0) {
+        throw invalid(`${name}.patch must not be empty`);
+      }
+      const patch = {};
+      if (Object.hasOwn(value.patch, "name")) {
+        patch.name = normalizedText(value.patch.name, `${name}.patch.name`, 200);
+      }
+      if (Object.hasOwn(value.patch, "objective")) {
+        patch.objective = normalizedText(
+          value.patch.objective,
+          `${name}.patch.objective`,
+          4000,
+        );
+      }
+      return { op: value.op, patch };
+    }
+    default:
+      throw invalid(`${name}.op is invalid`);
+  }
+}
+
+function validateProjectUnchecked(value) {
+  plainObject(value, "project");
+  exactKeys(value, ["name", "objective"], [], "project");
+  return {
+    name: normalizedText(value.name, "project.name", 200),
+    objective: normalizedText(value.objective, "project.objective", 4000),
+  };
+}
+
+function validateBatchUnchecked(value) {
+  plainObject(value, "batch");
+  exactKeys(
+    value,
+    ["expectedRevision", "actor", "reason", "changes"],
+    [],
+    "batch",
+  );
+  const changes = denseDataArray(value.changes, "batch.changes", {
+    minimum: 1,
+    maximum: 200,
+  });
+  return {
+    expectedRevision: positiveSafeInteger(
+      value.expectedRevision,
+      "batch.expectedRevision",
+    ),
+    actor: nonEmptyText(value.actor, "batch.actor"),
+    reason: nonEmptyText(value.reason, "batch.reason"),
+    changes: changes.map(validateChange),
+  };
+}
+
+export function validateProject(value) {
+  try {
+    return validateProjectUnchecked(value);
+  } catch (error) {
+    if (error?.code === "INVALID_ARGUMENT") throw error;
+    throw invalid("project is invalid");
+  }
+}
+
+export function validateBatch(value) {
+  try {
+    return validateBatchUnchecked(value);
+  } catch (error) {
+    if (error?.code === "INVALID_ARGUMENT") throw error;
+    throw invalid("batch is invalid");
+  }
+}
