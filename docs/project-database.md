@@ -32,6 +32,8 @@ node src/project-cli.js tree --project /path/to/project
 node src/project-cli.js tree --project /path/to/project --root P-001
 node src/project-cli.js input --project /path/to/project --id U-001
 node src/project-cli.js history --project /path/to/project --after 1 --limit 5
+node src/project-cli.js workload --project /path/to/project --id TASK-EXAMPLE
+node src/project-cli.js progress --project /path/to/project
 ```
 
 `init` 不覆盖已有项目，再次执行返回 `ALREADY_INITIALIZED`。项目名称和目标可通过审计批次的 `project.update` 修改。
@@ -43,7 +45,7 @@ node src/project-cli.js history --project /path/to/project --after 1 --limit 5
 | 数据 | 用途与保护 |
 | --- | --- |
 | input | 原始用户输入或工具观察；文本保留首尾空白，不支持覆盖/删除 |
-| fact | 结构化基础信息和要求；区分 confirmed / observed / proposed，保留输入来源 |
+| fact | 按key组织基础信息和要求，value为非空文本（不是任意JSON对象）；区分 confirmed / observed / proposed，保留输入来源 |
 | question | 一次只取最早未答问题；回答必须关联 user 输入，不接受 observation 作为人类确认 |
 | node | 分类计划树，含父节点、状态、来源、澄清、验收条件与证据 |
 | history | 初始化和每次成功批次的完整规范化操作、执行者、原因、revision、时间 |
@@ -71,11 +73,11 @@ node src/project-cli.js history --project /path/to/project --after 1 --limit 5
 node src/project-cli.js apply --project /path/to/project --file /path/to/project/.pm/change.json
 ```
 
-支持 `input.add`、`fact.set`、`question.add`、`question.answer`、`node.add`、`node.update`、`project.update`。完整字段、长度、错误码和 JavaScript API 见 [T-002 契约](tasks/002-project-database.md)。未知字段拒绝，不静默丢弃；引用必须先存在，或由同批较早操作建立。
+基础操作为 `input.add`、`fact.set`、`question.add`、`question.answer`、`node.add`、`node.update`、`project.update`，见[T-002契约](tasks/002-project-database.md)。T-003另增加 `workload.propose` / `workload.confirm` / `workload.revoke`，见[工作量协议](workload.md)。未知字段拒绝，不静默丢弃；引用必须先存在，或由同批较早操作建立。
 
 - 一个批次最多 200 个操作；成功只增加一次项目 revision。状态、来源、revision 和审计共同提交，失败全部回滚。
 - `STALE_REVISION` 表示其他操作已更新项目：重新读取相关数据并重新核对变更，不只是把数字加一后盲目重试。
-- 多进程写入按 SQLite 事务串行化；`brief` / `tree` 的多次查询使用一致读取快照。
+- 多进程写入按 SQLite 事务串行化；`brief` / `tree` / `workload` / `progress` 的多次查询使用一致读取快照。
 - JavaScript API 也严格检查稠密数据数组，拒绝稀疏数组、额外自有属性和访问器，避免“无操作却成功审计”。
 
 ## 状态与验收门禁
@@ -88,7 +90,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 - done 的全部后代必须 done 或 cancelled；重新打开后代时，必须显式同时或提前重新打开已完成的祖先。
 - 批次最终状态统一校验，允许同批记录问题后将相关工作转 blocked，或先回答问题再启动任务。
 
-**当前不计算完成百分比。** 已确认开发预计工作量加权功能，并由智能体建议、用户确认估计；算法尚未交付，具体口径以需求基线及项目已确认记录为准。候选刻度/权重应记为 proposed，不直接作为计算依据；状态数量不是百分比。父子结构不是任务依赖图；负责人、依赖、工期、风险评级尚不在本增量 API 中。
+**工作量与进度通过独立接口提供，brief保持原结构。** 仅叶子采用用户确认的1/2/3/5/8点；done计完成，取消项排除；缺项、空范围和取消祖先冲突不能伪报百分比。范围变化会使旧批准失效，候选不直接作为权重，详见[工作量说明](workload.md)。状态数量不是百分比。父子结构仍不是依赖图；负责人、依赖、工期、风险评级尚不在API中。
 
 ## 节省上下文
 
@@ -117,5 +119,6 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 
 - 离线搬迁：停止所有写入并关闭连接，再复制项目/.pm 数据；保留 UUID。复制测试不代表在线备份方案已完成。若外部程序启用 WAL，要采用 SQLite 正确的 checkpoint/backup 流程，不能遗漏未写回的 WAL。
 - 链接检查是误用防护，不抵御恶意本地进程在检查与打开之间替换路径；不构成安全沙箱。
-- 不支持节点/输入删除、跨库移动、历史回放恢复、依赖图、风险评级、自动提醒或进度百分比。
+- 基础project schema保持v1；工作量使用可选扩展v1，首次成功propose同事务创建。无扩展查询不建表，未来/残缺扩展拒绝且不覆盖；旧程序不保证维护新工作量约束。
+- 不支持节点/输入删除、跨库移动、历史回放恢复、依赖图、风险评级或自动提醒。
 - 其他智能体宿主的实际调度、自动压缩及 Node 低版本矩阵仍需另行验证。

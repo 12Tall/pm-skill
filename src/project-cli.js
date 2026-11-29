@@ -23,6 +23,14 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "after", "limit"],
   },
+  workload: {
+    required: ["project", "id"],
+    allowed: ["project", "id"],
+  },
+  progress: {
+    required: ["project"],
+    allowed: ["project", "root"],
+  },
 };
 
 function cliError(code, message) {
@@ -43,6 +51,8 @@ function helpPayload() {
       next: "--project ROOT",
       brief: "--project ROOT [--limit N]",
       history: "--project ROOT [--after N] [--limit N]",
+      workload: "--project ROOT --id NODE_ID",
+      progress: "--project ROOT [--root NODE_ID]",
     },
   };
 }
@@ -175,6 +185,16 @@ function prepare(command, options) {
         ? integerValue(options.limit, "limit", { max: 50 })
         : 20;
       return { execute: ({ store }) => store.history({ after, limit }) };
+    }
+    case "workload": {
+      const id = idValue(options.id, "id");
+      return { execute: ({ store }) => store.workload(id) };
+    }
+    case "progress": {
+      const rootId = Object.hasOwn(options, "root")
+        ? idValue(options.root, "root")
+        : null;
+      return { execute: ({ store }) => store.progress({ rootId }) };
     }
     default:
       throw cliError("INVALID_ARGUMENT", "unknown command");

@@ -1,0 +1,16 @@
+{
+  "expectedRevision": 1,
+  "actor": "synthetic-demo",
+  "reason": "仅供新建临时项目的合成工作量示例；不是开发项目或任何真实用户的估计确认。",
+  "changes": [
+    {"op":"input.add","id":"DEMO-APPROVAL","kind":"user","text":"合成演示输入：确认DEMO-WA为2点、DEMO-WB为3点。本记录不代表真实用户批准。","source":"examples/workload-demo.json：仅用于临时演示项目。"},
+    {"op":"node.add","id":"DEMO-ROOT","title":"合成演示项目","state":"in_progress","acceptance":"演示工作量汇总，不代表真实交付。"},
+    {"op":"node.add","id":"DEMO-A","parentId":"DEMO-ROOT","title":"已验收示例任务","state":"done","acceptance":"合成验收条件。","evidence":"合成测试证据，不是真实任务验收。"},
+    {"op":"node.add","id":"DEMO-B","parentId":"DEMO-ROOT","title":"尚未完成示例任务","state":"planned","acceptance":"合成验收条件。"},
+    {"op":"node.add","id":"DEMO-C","parentId":"DEMO-ROOT","title":"已取消示例任务","state":"cancelled","description":"演示取消原因：已不属于当前示例范围。"},
+    {"op":"workload.propose","id":"DEMO-WA","nodeId":"DEMO-A","points":2,"rationale":"合成示例：常规任务，不是实际估计。"},
+    {"op":"workload.propose","id":"DEMO-WB","nodeId":"DEMO-B","points":3,"rationale":"合成示例：中等任务，不是实际估计。"},
+    {"op":"workload.confirm","id":"DEMO-WA","inputId":"DEMO-APPROVAL"},
+    {"op":"workload.confirm","id":"DEMO-WB","inputId":"DEMO-APPROVAL"}
+  ]
+}

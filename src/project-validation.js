@@ -8,6 +8,7 @@ const NODE_STATES = new Set([
   "done",
   "cancelled",
 ]);
+const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
 
 function invalid(message) {
   const error = new Error(message);
@@ -341,6 +342,42 @@ function validateChange(value, index) {
       }
       return { op: value.op, patch };
     }
+    case "workload.propose":
+      exactKeys(
+        value,
+        ["op", "id", "nodeId", "points", "rationale"],
+        [],
+        name,
+      );
+      if (typeof value.points !== "number" || !WORKLOAD_POINTS.has(value.points)) {
+        throw invalid(`${name}.points is invalid`);
+      }
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        points: value.points,
+        rationale: normalizedText(
+          value.rationale,
+          `${name}.rationale`,
+          4000,
+        ),
+      };
+    case "workload.confirm":
+      exactKeys(value, ["op", "id", "inputId"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    case "workload.revoke":
+      exactKeys(value, ["op", "id", "inputId", "reason"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        reason: normalizedText(value.reason, `${name}.reason`, 4000),
+      };
     default:
       throw invalid(`${name}.op is invalid`);
   }

@@ -9,6 +9,13 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { validateBatch, validateProject } from "./project-validation.js";
+import {
+  applyWorkloadChange,
+  ensureWorkloadExtension,
+  finalizeWorkloadChanges,
+  readProgress,
+  readWorkload,
+} from "./workload.js";
 
 const SCHEMA_VERSION = 1;
 const NODE_STATES = [
@@ -667,6 +674,7 @@ export class ProjectStore {
           );
         }
         createSchema(db);
+        ensureWorkloadExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -724,6 +732,7 @@ export class ProjectStore {
       this.#db.exec("PRAGMA foreign_keys = ON");
       this.#db.exec("PRAGMA busy_timeout = 5000");
       ensureSupportedSchema(this.#db);
+      ensureWorkloadExtension(this.#db);
     } catch (error) {
       this.#db.close();
       this.#closed = true;
@@ -758,6 +767,8 @@ export class ProjectStore {
     this.#ensureOpen();
     const checked = validateBatch(batch);
     return transaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      let workloadExtensionPresent = ensureWorkloadExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -768,10 +779,21 @@ export class ProjectStore {
       if (!Number.isSafeInteger(revision)) {
         throw codedError("INVALID_STATE", "project revision limit reached");
       }
-      checked.changes.forEach((change, index) =>
-        applyChange(this.#db, change, revision, index),
-      );
+      checked.changes.forEach((change, index) => {
+        if (change.op.startsWith("workload.")) {
+          workloadExtensionPresent = applyWorkloadChange(
+            this.#db,
+            change,
+            revision,
+            index,
+            workloadExtensionPresent,
+          );
+        } else {
+          applyChange(this.#db, change, revision, index);
+        }
+      });
       validateFinalState(this.#db);
+      finalizeWorkloadChanges(this.#db, revision, workloadExtensionPresent);
       const now = new Date().toISOString();
       this.#db
         .prepare(
@@ -936,6 +958,28 @@ export class ProjectStore {
         nextQuestion: briefQuestion,
         truncated: truncation.truncated,
       };
+    });
+  }
+
+  workload(nodeId) {
+    this.#ensureOpen();
+    const checkedId = entityId(nodeId, "nodeId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureWorkloadExtension(this.#db);
+      return readWorkload(this.#db, checkedId, extensionPresent);
+    });
+  }
+
+  progress(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId"], "progress options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureWorkloadExtension(this.#db);
+      return readProgress(this.#db, rootId, extensionPresent);
     });
   }
 
