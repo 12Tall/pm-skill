@@ -60,7 +60,7 @@ pi --skill /绝对路径/pm-skill/SKILL.md
 
 ## 后续改进与项目自管理
 
-[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；仅登记任务S1已完成，其余13项待安排、4项保持阻塞，旧记录不变。新增[D3代码开发任务](docs/tasks/020-improvement-preview-nightly.md)：改进前后对比list、适用截图，以及经Actions/runners条件式打包上传nightly；尚未实现，触发条件待确认。登记或本地提交不批准模型调用、工作量、安装或实际发布。
+[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；仅登记任务S1已完成，其余13项待安排、4项保持阻塞。本次仅同步D3规则描述，其他任务不变。[D3交付规则](docs/tasks/020-improvement-preview-nightly.md)已确认并写入[技能入口](SKILL.md)：改进前后对比list与适用截图；已验收功能改进推送main后发nightly，纯文档更新只出对比说明。Actions/runners自动打包上传的代码仍未实现；确认规则或本地提交不等于立即启动模型、CI、安装或发布。
 
 ## 数据、授权与交付
 
