@@ -60,7 +60,7 @@ pi --skill /绝对路径/pm-skill/SKILL.md
 
 ## 后续改进与项目自管理
 
-[改进计划](docs/improvement-plan.md)列出了核心测试补强、首次运行配置、真实宿主加载、自管理、旧阻塞、HTML/数据和分发等条目。经用户“增加”确认，已用本技能在现有项目SQLite登记`IMPR-ROOT`：6个分类、17个条目，旧任务不变；仅登记任务S1已验收完成，其余12项待安排、4项保持阻塞。登记或本地提交不批准模型调用、工作量、安装或发布。
+[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；仅登记任务S1已完成，其余13项待安排、4项保持阻塞，旧记录不变。新增[D3代码开发任务](docs/tasks/020-improvement-preview-nightly.md)：改进前后对比list、适用截图，以及经Actions/runners条件式打包上传nightly；尚未实现，触发条件待确认。登记或本地提交不批准模型调用、工作量、安装或实际发布。
 
 ## 数据、授权与交付
 
