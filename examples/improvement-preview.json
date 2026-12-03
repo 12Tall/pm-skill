@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "taskId": "T-SYNTHETIC-022",
+  "title": "SYNTHETIC TEST ONLY offline preview",
+  "synthetic": true,
+  "changeType": "functional",
+  "baseCommit": "1111111111111111111111111111111111111111",
+  "headCommit": "2222222222222222222222222222222222222222",
+  "baselineReason": null,
+  "acceptance": {
+    "status": "accepted",
+    "evidence": [
+      "docs/improvement-preview.md",
+      "test/improvement-preview.test.js"
+    ]
+  },
+  "items": [
+    {
+      "id": "SYNTHETIC-ITEM-1",
+      "point": "Render a deterministic offline comparison",
+      "before": "A fictional test workflow had no generated comparison.",
+      "after": "A fictional test workflow has a generated Markdown and JSON comparison.",
+      "evidence": [
+        "docs/improvement-preview.md",
+        "test/improvement-preview.test.js"
+      ],
+      "limitations": [
+        "SYNTHETIC TEST ONLY; references are declared and are not read.",
+        "No package, upload, publication, or screenshot verification is performed."
+      ]
+    }
+  ],
+  "screenshots": {
+    "status": "missing",
+    "reason": "A fictional visual comparison is applicable, but no synthetic image was supplied.",
+    "pairs": []
+  }
+}

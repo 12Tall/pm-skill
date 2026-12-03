@@ -13,8 +13,9 @@
 | 分类计划树、状态/证据门禁、原子变更与简报 | [项目数据与 CLI](docs/project-database.md) | 父子关系不是依赖图；来源字段不等于身份认证 |
 | 确认叶子1/2/3/5/8点后汇总进度 | [工作量与进度](docs/workload.md) | 验收完成才计完成量；缺权重/冲突不输出完整百分比 |
 | 证据清单的纯数据声明预检 | [清单 API](docs/evidence-inventory.md) | 无新增CLI，不读真实文件、不认证或批准执行 |
+| 离线改进前后对比预览 | [预览 CLI/API](docs/improvement-preview.md) | 显式已审阅JSON→Markdown/JSON；不核验Git/证据/截图，不打包或发布 |
 
-以上对应已验收的T001–T004与T013。核心无外部运行时依赖，不依赖pi SDK；这不等于所有宿主都已完成实际适配。
+以上对应已验收的T001–T004、T013与T022离线切片。核心无外部运行时依赖，不依赖pi SDK；这不等于所有宿主都已完成实际适配。
 
 ## 加载与开始使用
 
@@ -47,6 +48,7 @@ pi --skill /绝对路径/pm-skill/SKILL.md
 - T004的107项是其已验收版本的历史回归，不是当前开发工作区的成绩。T013有单独的限定验收，历史数字不能相加当作本轮结果。
 - 固定源提交`8b47fe6`已生成[本地技能包](docs/reports/018-skill-bundle.md)，并完成[核心使用流程验证](docs/reports/019-skill-journey.md)：两精确Node版本的独立测试与主控复跑各12/12，仍有明确的边界覆盖限制，不是宿主或整技能验收。
 - [测试入口指南](docs/testing.md)：在**已审查提交的干净导出**中，`npm test`固定默认回归，`npm run test:entrypoints`验证入口，`npm run test:journey`仍需显式包路径与全新合成根。[T021验收](docs/reports/021-test-entrypoints.md)中，两精确Node共用现有npm11.20.0，默认有/无旅程变量各173/173、专项9/9、旅程12/12（含父项）。显式选择测试文件不隔离脏工作区的候选源码，不在开发树直接套用这些成绩。
+- [T022离线预览验收](docs/reports/022-improvement-preview.md)：两个精确Node版本在独立与主控的新七文件副本中，各自测20/20、独立16/16、联合36/36；显式运行新测试，不改默认npm入口，也未重打固定`8b47fe6`包。用法：`node scripts/improvement-preview.js --input /绝对路径/已审阅预览.json --format markdown`（也支持`json`）；[示例](examples/improvement-preview.json)仅为合成数据。
 - 兼容边界见[T004报告](docs/reports/004-node-compatibility.md)；清单声明边界见[T013报告](docs/reports/013-evidence-inventory.md)。
 
 ## 尚未作为可用功能交付
@@ -60,7 +62,7 @@ pi --skill /绝对路径/pm-skill/SKILL.md
 
 ## 后续改进与项目自管理
 
-[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；S1登记与C2测试入口已完成，其余12项待安排、4项保持阻塞。本轮以revision47闭环C2，其他任务及旧负门禁不变；18个条目仍缺确认权重，不据此给出整体进度百分比。[D3交付规则](docs/tasks/020-improvement-preview-nightly.md)已确认并写入[技能入口](SKILL.md)：改进前后对比list与适用截图；已验收功能改进推送main后发nightly，纯文档更新只出对比说明。Actions/runners自动打包上传的代码仍未实现；确认规则或本地提交不等于立即启动模型、CI、安装或发布。
+[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；S1登记与C2测试入口已完成，D3进行中，另有11项待安排、4项保持阻塞。本轮47→48启动D3离线切片，48→49只记录T022限定验收并更新D3证据；D3不置done，其他任务及旧负门禁不变。18个条目仍缺确认权重，不据此给出整体进度百分比。[D3交付规则](docs/tasks/020-improvement-preview-nightly.md)已确认并写入[技能入口](SKILL.md)：改进前后对比list与适用截图；已验收功能改进推送main后发nightly，纯文档更新只出对比说明。Actions/runners自动打包上传的代码仍未实现；确认规则或本地提交不等于立即启动模型、CI、安装或发布。
 
 ## 数据、授权与交付
 

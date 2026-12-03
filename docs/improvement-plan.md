@@ -13,8 +13,8 @@
 - [T018](reports/018-skill-bundle.md)有固定源提交`8b47fe6`的本地包；[T019](reports/019-skill-journey.md)已实测核心CLI链路，独立与主控在精确Node22.13.0/26.13.1各12/12，包含父测试计数，仍有覆盖/过程限制。
 - T005、HP001、T012/U045、T016尚未通过各自门禁。合成HTML有限验收不等于真实导出；协议声明不等于宿主接入。
 - pi→Claude Code的适配顺序、UX实际使用前指定/确认模型的规则已定，不重新询问。
-- 初次制定本计划时未读取/同步真实库。用户以原话“增加”确认新增改进子树后，首次登记与验收使revision从新读的41更新至43；新增D3为43→44，真实规则确认及D3描述同步为44→45；本轮C2启动/验收为45→46→47，均见第4节。这不授权执行全部条目、重试旧任务、确认runtime或工作量。
-- D3的用户原话与已确认要求见[T020任务](tasks/020-improvement-preview-nightly.md)：每次改进完成提交/发布预览时给出前后对比list、适用截图，并在需要时由Actions/runners自动打包上传nightly。nightly触发规则现已确认并写入[技能入口](../SKILL.md)：已验收功能改进推送main后发nightly，纯文档只出对比说明。自动化代码仍未开工，不将规则确认当成已实现。
+- 初次制定本计划时未读取/同步真实库。用户以原话“增加”确认新增改进子树后，首次登记与验收使revision从新读的41更新至43；新增D3为43→44，真实规则确认及D3描述同步为44→45；C2启动/验收为45→46→47；本轮D3离线切片启动/结果登记为47→48→49，均见第4节。这不授权执行全部条目、重试旧任务、确认runtime或工作量。
+- D3的用户原话与已确认要求见[T020任务](tasks/020-improvement-preview-nightly.md)：每次改进完成提交/发布预览时给出前后对比list、适用截图，并在需要时由Actions/runners自动打包上传nightly。nightly触发规则现已确认并写入[技能入口](../SKILL.md)：已验收功能改进推送main后发nightly，纯文档只出对比说明。T022离线声明预览已限定验收，但Actions/runners打包发布代码仍未实现，不将规则确认当成自动化已经运行。
 
 来源：已确认需求见[需求工作稿](requirements.md)、[技能工作流程](../SKILL.md)及[历史能力快照](capability-status.md)。需求工作稿中尚未提交的历史追加没有混入本次交付；新增扩展仍须另冻结对应需求与接口，不能因出现在本计划中就视为产品契约。
 
@@ -40,10 +40,10 @@
 | P2 计划能力 | E3 变更影响、团队、依赖与预测 | 分成需求变更、负责人/资源、依赖DAG、范围基线/预测等独立切片，各自冻结字段与验收 | GitHub issue #1的候选增强，不是已实现；父子树不冒充DAG，点数不换算工时/费用 |
 | P2 宿主控制 | H3 调度、冲突保持与压缩 | 再拆分调度、可验证安全暂停/恢复、宿主执行50%策略三项；分别有真实宿主证据 | 依赖已验收协议/宿主能力和具体授权；unknown保持未知，kill/abort不算暂停 |
 | P2 可分发交付 | D2 安装/更新/回滚与发布验收 | 冻结版本、完整包、安装到新目标的验证、升级/回滚及最终回归；再决定分发 | 本地tar不是发布；其他系统/Node版本未验证；push、安装、release须各自范围 |
-| P1 交付自动化 | D3 改进前后对比预览与条件式nightly交付 | 明确base/head，生成“改进点→前→后→证据/限制”list及适用截图；在确认条件满足时经Actions/runners从干净验收版本打包上传nightly并核对资产，不包含敏感本地数据 | [T020代码开发任务](tasks/020-improvement-preview-nightly.md)，仍planned、未开工；Q-IMPR-D3-NIGHTLY已回答，技能入口已写入规则；C2入口前置已完成；仍须协调D2包装边界，冻结实现/独立测试/runner配置与权限 |
+| P1 交付自动化 | D3 改进前后对比预览与条件式nightly交付 | 明确base/head，生成“改进点→前→后→证据/限制”list及适用截图；在确认条件满足时经Actions/runners从干净验收版本打包上传nightly并核对资产，不包含敏感本地数据 | [T020代码开发任务](tasks/020-improvement-preview-nightly.md)仍in_progress；[T022离线切片](reports/022-improvement-preview.md)已限定验收：显式JSON→Markdown/JSON，不实际核验Git/证据/图片或发布。Q-IMPR-D3-NIGHTLY已回答，C2前置已完成；其余D2包装边界、实现/独立测试与runner权限另冻结 |
 | P3 内部辅助 | L4 T016交接声明候选处置 | 对过程越界、交接缺口明确补救范围后独立核验；不改写原负门禁 | 低优先级，不再让新增治理模块挡住可用技能；本轮不恢复旧条件额度 |
 
-S1与C2已完成各自限定验收。既有交付按单独的“推送吧”请求推送至`c31a7ba`；之后D3文档及本次C2增量不自动继承那次push许可。后续建议推进C1/C3、H1等直接影响使用的切片；D3触发规则已定，不重复询问；C2前置现已完成，仍须冻结D3实现/runner范围后再实施预览/条件发布。旧阻塞单独处理，不拖停无关文档整理。H2按已确定的宿主顺序推进；E类工作先拆分，不一次性承诺实现附件全部设计。
+S1与C2已完成各自限定验收，D3离线预览切片通过但整体仍进行中。既有交付按单独的“推送吧”请求推送至`c31a7ba`；之后D3文档、C2及本次T022增量不自动继承那次push许可。后续可继续冻结D3实际证据/图片绑定及包装/runner范围，也可安排C1/C3、H1等直接影响使用的独立切片；这不是同时启动全部工作的许可。D3触发规则已定，不重复询问。旧阻塞单独处理，不拖停无关文档整理。H2按已确定的宿主顺序推进；E类工作先拆分，不一次性承诺实现附件全部设计。
 
 ## 3. 开工时的任务包与验收约束
 
@@ -93,8 +93,16 @@ S1与C2已完成各自限定验收。既有交付按单独的“推送吧”请�
 - 用户“继续”由本轮压缩摘要保留；**45→46**的3操作保存`U-C2-CONTINUE`与主控冻结方案`O-C2-PLAN`，仅将C2置为in_progress，不冒充用户逐字段批准技术细节。
 - [T021](tasks/021-test-entrypoints.md)由两个新的sol上下文分别实现与独立测试；主控在新干净副本复核后验收默认/专项/显式旅程入口。原Node22 npm缺失以透明的现有共享工具补充处理，未安装、未重启worker，原失败保留。
 - **46→47**的2操作新增观察`O-C2-ACCEPTED`，只更新C2的state=done及evidence；其他61节点、旧行/schema/runtime/权重保留。C2的原description仍是初次登记文字，当前闭环以state/evidence为准。
-- 当前18条目为**12 planned、4 blocked、2 done（S1、C2）**。全部18叶子仍缺确认权重，progress仍missing_weights、完整百分比null；没有把测试计数或完成条目数当工作量进度。
-- 本轮未push、运行Actions/runners、发布、安装或更新固定dist。D3代码仍planned；C1/C3/H1及旧负门禁不因C2通过而完成。前后对比、原始失败与验收限制见[T021报告](reports/021-test-entrypoints.md)，本地证据在`.pm/reports/test-entrypoints-main/`及两个对应worker目录，不上传。
+- C2闭环时18条目为**12 planned、4 blocked、2 done（S1、C2）**。全部18叶子仍缺确认权重，progress仍missing_weights、完整百分比null；没有把测试计数或完成条目数当工作量进度。
+- C2阶段未push、运行Actions/runners、发布、安装或更新固定dist。当时D3仍planned；C1/C3/H1及旧负门禁不因C2通过而完成。前后对比、原始失败与验收限制见[T021报告](reports/021-test-entrypoints.md)，本地证据在`.pm/reports/test-entrypoints-main/`及两个对应worker目录，不上传。
+
+### D3离线预览切片启动与限定结果：revision48→49
+
+- 用户直接输入“继续”，主控选择先做[T022离线对比生成器](tasks/022-improvement-preview.md)，不是用户逐字段批准工程schema或发布。**47→48**以3操作保存`U-D3-PREVIEW-CONTINUE`、`O-D3-PREVIEW-PLAN`并仅将D3状态置in_progress。
+- 两个新的sol上下文分别实现/独立测试；独立与主控在精确Node22.13.0/26.13.1的新七文件副本各20自测/16独立/36联合通过，两格式/help通过。首次非ASCII ID测试夹具失败与同上下文修正、实现回执和阅读限制均保留，见[报告](reports/022-improvement-preview.md)。
+- **48→49**的2操作新增观察`O-D3-PREVIEW-ACCEPTED`并仅更新D3.evidence；D3保持in_progress，其他61节点、旧输入/问答/schema/runtime/权重及负门禁保留。没有把整个D3置done。
+- 当前18条目为**11 planned、1 in_progress（D3）、4 blocked、2 done（S1、C2）**；18叶子仍缺确认权重，完整百分比null。预览只验证声明结构/一致性，图片与证据不读取，publication始终not_run。
+- 未push、打包、调用Actions/runners、发布、安装或刷新固定dist；主控真实库结果登记使用已验收核心，不调用候选store。本地证据根为`.pm/reports/improvement-preview-main/`及对应两个worker目录，不上传。
 
 当前根为`IMPR-ROOT`；父子关系只用于分类，不是已实现的依赖DAG：
 
@@ -104,7 +112,7 @@ S1与C2已完成各自限定验收。既有交付按单独的“推送吧”请�
 | IMPR-S 项目自管理 | IMPR-S1（done）、IMPR-S2 |
 | IMPR-H 宿主使用与控制 | IMPR-H1、IMPR-H2、IMPR-H3 |
 | IMPR-L 既有候选收尾 | IMPR-L1、IMPR-L2、IMPR-L3、IMPR-L4（均blocked） |
-| IMPR-D 成果交付与分发 | IMPR-D1、IMPR-D2、IMPR-D3（planned，nightly规则已确认、代码待开发） |
+| IMPR-D 成果交付与分发 | IMPR-D1、IMPR-D2、IMPR-D3（in_progress，仅T022离线切片通过；nightly未实现） |
 | IMPR-E 能力扩展 | IMPR-E1、IMPR-E2、IMPR-E3 |
 
 本地批次、原始命令流、回读与保留核对位于`.pm/reports/improvement-tree-main/`；不提交或上传数据库、批次和日志。首次只读核对器遗漏SQLite内部`sqlite_sequence`表而停止；核对已验收runtime的AUTOINCREMENT定义后，限定补入保留检查并使用新检查入口继续，原失败保留为`IMPR-CHECKER-001`。该失败发生在任何项目CLI写入之前，没有重放apply或改变产品代码。
@@ -115,6 +123,6 @@ S1与C2已完成各自限定验收。既有交付按单独的“推送吧”请�
 
 首次文档交付按三个提交组处理：T018文档；T019文档与原独立测试；本计划及README入口。旧报告中的“未提交”描述保留为验收当时状态，后续提交由Git历史确认，不倒填测试时间或结果。
 
-首次文档交付未执行新产品测试/worker，也未改真实库；S1/D3登记阶段随后使用现有CLI完成上述真实数据管理。C2本轮另外完成入口代码、独立测试及主控验证，并同步公开状态；数据登记/回读不算产品回归成绩，不改变历史失败、旧负门禁或阅读溯源限制，不复跑已消费的一次性辅助程序。
+首次文档交付未执行新产品测试/worker，也未改真实库；S1/D3登记阶段随后使用现有CLI完成上述真实数据管理。C2随后完成入口代码、独立测试及主控验证；本轮T022另外完成离线预览切片与限定结果登记，并同步公开状态；数据登记/回读不算产品回归成绩，不改变历史失败、旧负门禁或阅读溯源限制，不复跑已消费的一次性辅助程序。
 
 已有`dist/pm-skill-8b47fe6/`继续绑定原提交，不随新文档/测试提交自动重打包、安装或上传。未来交付应选择经过审查的明确提交，而不是复制仍混有候选的开发工作区。
