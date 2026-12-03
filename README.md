@@ -58,11 +58,30 @@ pi --skill /绝对路径/pm-skill/SKILL.md
 - **宿主/UX/交接协议候选**：T009/HP001、T012/U045及本轮T016未通过相应门禁，不因文件存在或自测绿色而启用。
 - **依赖图、负责人、工期、预测、产品级调度、安全暂停/恢复、严格50%自动压缩和跨宿主验证**：尚未完成。
 
-本仓库的适配优先级已确定为**pi → Claude Code**；这是开发顺序，不是两个宿主均已接通。优先补齐实际使用能力，不让新增内部治理功能挡住技能交付。更早的细分状态保留在[能力快照](docs/capability-status.md)，按该文档标明的时点理解；入口文档来源见[T017报告](docs/reports/017-skill-entry.md)。
+本仓库的适配优先级已确定为**pi → Claude Code**；这是开发顺序，不是两个宿主均已接通。优先补齐实际使用能力，不让新增内部治理功能挡住技能交付。更早的细分状态见[归档能力快照](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/capability-status.md)，仅按其历史时点理解；入口文档来源见[T017报告](docs/reports/017-skill-entry.md)。
 
-## 后续改进与项目自管理
+## 本项目自管理
 
-[改进计划](docs/improvement-plan.md)已用本技能登记在现有项目SQLite的`IMPR-ROOT`下：6个分类、18个条目；S1登记与C2测试入口已完成，D3进行中，另有11项待安排、4项保持阻塞。本轮47→48启动D3离线切片，48→49只记录T022限定验收并更新D3证据；D3不置done，其他任务及旧负门禁不变。18个条目仍缺确认权重，不据此给出整体进度百分比。[D3交付规则](docs/tasks/020-improvement-preview-nightly.md)已确认并写入[技能入口](SKILL.md)：改进前后对比list与适用截图；已验收功能改进推送main后发nightly，纯文档更新只出对比说明。Actions/runners自动打包上传的代码仍未实现；确认规则或本地提交不等于立即启动模型、CI、安装或发布。
+本仓库使用本技能的已验收项目CLI管理**现有的`<项目根目录>/.pm/project.sqlite`**；改进子树为`IMPR-ROOT`。当前计划、状态、澄清与进度从数据库读取，不再维护另一份Markdown待办表。`.pm/`是隐藏目录且被Git忽略：文件管理器需显示隐藏文件，终端可用`ls -la .pm`查看；数据库不会随克隆或技能包分发。
+
+下面是对**本机已有、已授权项目**的查询示例。`SKILL_HOME`必须指向已审查的干净技能目录，不能直接调用开发树中的候选store；`PROJECT`指向本项目工作目录。其他克隆没有本库时，应按[上手指南](docs/getting-started.md)确认建档，不复制开发数据库或重放旧批次。
+
+```sh
+SKILL_HOME='/绝对路径/已审查的干净技能目录'
+PROJECT='/绝对路径/本项目工作目录'
+node "$SKILL_HOME/src/project-cli.js" info --project "$PROJECT"
+node "$SKILL_HOME/src/project-cli.js" brief --project "$PROJECT"
+node "$SKILL_HOME/src/project-cli.js" next --project "$PROJECT"
+node "$SKILL_HOME/src/project-cli.js" tree --project "$PROJECT" --root IMPR-ROOT
+node "$SKILL_HOME/src/project-cli.js" progress --project "$PROJECT" --root IMPR-ROOT
+node "$SKILL_HOME/src/project-cli.js" input --project "$PROJECT" --id O-MD-INTEGRATION-MAP
+```
+
+`O-MD-INTEGRATION-MAP`记录五份原管理文档的输入ID、原路径、字节数、SHA256、Git版本和现有任务映射；用`input --id <输入ID>`可查完整原文。归档为`observation`，保留历史决定、失败与限制，不将旧状态/命令/预算当成新授权。先入库并逐字回读核对，再删除重复工作副本；必要的API/测试/交付契约、需求来源和验收报告继续保留。
+
+本次文档去重不等于S2的全部历史核对完成，也不确认工作量、runtime或解除旧阻塞。状态数量不当作工作量百分比；历史待答记录须结合真实答复核对，不重复询问已经回答的问题。
+
+[D3交付规则](SKILL.md)不变：改进前后对比list与适用截图；已验收功能改进推送main后发nightly，纯文档更新只出对比说明。T022仅交付离线声明预览；实际Git/证据/图片核验及Actions/runners打包上传仍未实现，不能声称已发布。
 
 ## 数据、授权与交付
 

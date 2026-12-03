@@ -4,7 +4,7 @@
 
 ## 已确认事实、工程选择、待后续确定
 
-- 需求来自[T020](020-improvement-preview-nightly.md)的D3-R1/R2/R3/R4及[技能交付规则](../../SKILL.md)：逐项前后list、适用截图；已验收功能改进推送main后nightly，纯文档只出说明。这个规则不重问。
+- 需求来自[T020历史范围](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/tasks/020-improvement-preview-nightly.md)的D3-R1/R2/R3/R4及[技能交付规则](../../SKILL.md)：逐项前后list、适用截图；已验收功能改进推送main后nightly，纯文档只出说明。这个规则不重问。
 - C2已在`7f1dc9f2d3603ad378e04eaae4e533a6a5c19443`交付；开工前真实库核对为revision47、D3 planned（历史起点；本轮结果见文末）。旧T005/HP001/T012/U045/T016负门禁保留。
 - 本轮工程选择：先提供可实际运行的本地JSON→Markdown/JSON命令，只读取用户明确指定的输入文件、只写stdout。无Git调用、图片扫描、打包、数据库、网络、安装、工作流、发布或业务UX调用。
 - 截图本轮仅渲染已审阅输入中声明的公开相对引用及版本/哈希/场景信息，不读取图片、不核验图片存在/内容/真实性；此限度必须出现在输出中。不是完整D3-R2或D3验收。

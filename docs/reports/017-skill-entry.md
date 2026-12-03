@@ -1,6 +1,6 @@
 # T017：技能入口与上手流程对齐
 
-按[T017范围](../tasks/017-skill-entry.md)，本增量面向使用者更新项目文件，不新增运行模块或内部治理功能。
+按[T017历史范围](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/tasks/017-skill-entry.md)，本增量面向使用者更新项目文件，不新增运行模块或内部治理功能。
 
 ## 项目中可见的变化
 

@@ -2,7 +2,7 @@
 
 ## 结论范围
 
-本轮成果是[能力状态与交付清单](../capability-status.md)及其[任务约束](../tasks/014-capability-status.md)：把已有实现、限定验收、Git交付、宿主验证和使用授权分开。**这是文档整理，不是新产品功能、旧阻塞解除或整个增强完成。** 主控语义审阅、静态核对及Git交付各有独立记录，不能互相替代。
+本轮成果是[归档能力状态与交付清单](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/capability-status.md)及其[历史任务约束](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/tasks/014-capability-status.md)：把已有实现、限定验收、Git交付、宿主验证和使用授权分开。**这是文档整理，不是新产品功能、旧阻塞解除或整个增强完成。** 主控语义审阅、静态核对及Git交付各有独立记录，不能互相替代。
 
 U052“还有哪些未完成的任务”是状态询问；U053“ok”承接先收敛状态/交付清单再规划交接协议的建议。编号仅文档登记，数据库同步DEFERRED。
 

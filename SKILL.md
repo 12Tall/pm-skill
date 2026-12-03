@@ -8,7 +8,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 ## 当前能力边界
 
-已交付的宿主无关JavaScript CLI支持首次运行配置确认、每项目建档、来源与澄清、分类计划树、状态/证据门禁、事务审计、有界简报，以及用户确认工作量后的确定性加权进度。另有T013证据清单纯数据API，没有新增CLI或执行权限。
+已交付的宿主无关JavaScript CLI支持首次运行配置确认、每项目建档、来源与澄清、分类计划树、状态/证据门禁、事务审计、有界简报，以及用户确认工作量后的确定性加权进度。另有T013证据清单纯数据API，不新增项目CLI命令或执行权限；T022提供独立的[离线改进预览CLI/API](docs/improvement-preview.md)，只渲染显式审阅的声明，不读取Git/证据/图片、不打包或发布。
 
 Linux x64精确Node22.13.0/26.13.1的107项是T004历史版本的回归，不是混有候选的当前开发树成绩；其它版本/系统及宿主能力不外推。CLI只在初始化窄窗口处理已知SQLite提示，不全局静音。见[T004兼容性验收](docs/reports/004-node-compatibility.md)。
 
@@ -28,8 +28,9 @@ Linux x64精确Node22.13.0/26.13.1的107项是T004历史版本的回归，不是
 | 工作量建议/确认、进度诊断 | [工作量协议](docs/workload.md) |
 | 需要完整闭合字段时 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
 | 证据清单声明的离线一致性检查 | [清单API说明](docs/evidence-inventory.md) |
-| 改进完成后的提交/发布预览 | 下方“改进交付”规则；自动化实现范围见[T020任务](docs/tasks/020-improvement-preview-nightly.md) |
-| 查询已交付/候选的区别 | [README当前边界](README.md)；更早明细见[历史能力快照](docs/capability-status.md) |
+| 改进完成后的提交/发布预览 | 下方“改进交付”规则与[离线预览说明](docs/improvement-preview.md)；实际核验/发布自动化仍未实现 |
+| 查询已交付/候选的区别 | [README当前能力边界](README.md)，验收报告保留各自历史时点 |
+| 管理本仓库自身的改进 | [README自管理入口](README.md#本项目自管理)；同样使用现有项目CLI与SQLite，不另建Markdown任务真源 |
 
 加载技能不自动授权创建数据库、调用模型、改宿主配置、运行附带示例或上传数据。先核实这次操作的目标与授权。pi→Claude Code是本仓库开发适配顺序，不是最终用户必须采用的宿主，也不是适配通过证明。
 
@@ -101,7 +102,7 @@ Linux x64精确Node22.13.0/26.13.1的107项是T004历史版本的回归，不是
 5. **包与发布边界**：从干净、已验收且绑定SHA的版本按白名单打包，附对比说明、可用截图、manifest与校验文件；排除`.pm/`、数据库、会话、日志、凭据和未验收候选。nightly标为预发布，不冒充稳定发布或安装验收；未经确认不覆盖/删除已有release或资产。
 6. **结果回报**：核对实际run、目标SHA、release与资产后才报告发布成功。失败或结果未知保留证据，不盲目重试，不把dry-run、本地提交或声明当成发布完成。
 
-**当前状态**：上述list与截图说明可按规则提供；自动生成预览、Actions/runners打包上传的代码仍由[T020 / IMPR-D3](docs/tasks/020-improvement-preview-nightly.md)跟踪，尚未实现。本次规则确认不启动CI或发布，也不自动更新既有固定版本的`dist/`包。
+**当前状态**：[T022离线预览](docs/improvement-preview.md)已限定验收，可将显式审阅JSON生成Markdown/JSON；截图状态、路径和哈希仍只是声明，不证明图片或验收真实性。实际Git/证据/图片核验、Actions/runners打包上传尚未实现，整个D3未完成；本仓库的当前任务从现有SQLite读取，见[自管理入口](README.md#本项目自管理)。规则确认或离线输出不启动CI/发布，也不自动更新既有固定版本的`dist/`包。
 
 ## 50% 上下文策略
 

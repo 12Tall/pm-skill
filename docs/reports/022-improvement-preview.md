@@ -2,7 +2,7 @@
 
 ## 结论与范围
 
-**接受显式已审阅JSON→确定性Markdown/JSON这一离线切片；不接受完整D3或nightly发布能力。** [任务契约](../tasks/022-improvement-preview.md)来自用户“继续”及已确认的[D3规则](../tasks/020-improvement-preview-nightly.md)，字段、上限与格式是主控工程选择，不冒充用户逐字段确认。
+**接受显式已审阅JSON→确定性Markdown/JSON这一离线切片；不接受完整D3或nightly发布能力。** [任务契约](../tasks/022-improvement-preview.md)来自用户“继续”及已确认的[D3历史需求与规则](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/tasks/020-improvement-preview-nightly.md)，字段、上限与格式是主控工程选择，不冒充用户逐字段确认。
 
 用法与库接口见[使用指南](../improvement-preview.md)。模块导出`createImprovementPreview(value)`；CLI必须明确指定规范绝对输入路径及`markdown`或`json`，不发现cwd/stdin、不读真实项目库。示例为[SYNTHETIC TEST ONLY](../../examples/improvement-preview.json)，不是本项目真实提交或验收声明。
 
