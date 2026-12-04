@@ -67,6 +67,26 @@ npm run test:journey
 
 为避免覆盖，两次旅程运行不得复用同一个`PM_JOURNEY_ROOT`。原T018包是固定历史输入；本入口分离任务不会重建或更新该包。
 
+补充边界回归文件不改变上述三个入口或`npm run test:journey`的固定含义。需要执行C1补充检查时，在含原旅程文件的干净副本中使用另一个全新根显式运行：
+
+```sh
+PM_SKILL_BUNDLE="$BUNDLE" \
+PM_JOURNEY_ROOT="$JOURNEY_PARENT/node-22-boundaries-001" \
+  node --test --test-reporter=tap test/skill-journey-boundaries.test.js
+```
+
+该文件会以合成路径动态探测原旅程的配置拒绝分支，并保留子进程回执；仍不得指向真实项目、复用旅程根或通过目录发现运行。
+
+运行配置上手链路同样不加入默认入口。应在含候选文件的全新干净副本中，为每个Node版本使用新的独立根，单独执行：
+
+```sh
+PM_SKILL_BUNDLE="$BUNDLE" \
+PM_JOURNEY_ROOT="$JOURNEY_PARENT/node-22-runtime-onboarding-001" \
+  node --test --test-reporter=tap test/runtime-onboarding-journey.test.js
+```
+
+该文件只通过项目与运行配置公开CLI操作新建的合成项目；它验证配置与确认记录，不调用模型、不改变宿主设置，也不表示调度器或自动压缩策略已经实现。
+
 ## 结果边界
 
 测试通过只说明所运行的明确文件在该Node、操作系统、路径和配置下通过。它不等于：
