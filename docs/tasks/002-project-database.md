@@ -103,6 +103,9 @@ actor 是执行者标识，不是认证身份；reason 是行动摘要，不保�
 ### 实现子智能体（sol）
 
 - 读：AGENTS.md、docs/requirements.md、本任务、示例 JSON；可参考现有 runtime 模块，但不得修改。
+
+> 归档注：以上为原任务的历史只读清单，不是重新执行授权。`docs/requirements.md`全文现保存为本机输入`O-REQ-SOURCE-6D2C54BAE13A`；[查询方式及无本库克隆的使用边界](../../README.md#本项目自管理)。原接口、命令与验收要求不变，当前计划读取数据库。
+
 - 只可写：`src/project-validation.js`、`src/project-store.js`、`src/project-cli.js`、`scripts/seed-project.js`、`test/project-store.test.js`。
 - `examples/pm-skill-project.json`、文档和技能由主智能体写，不得修改；独立测试由另一上下文写。
 - 验收：自己测试、CLI 临时项目烟测、`npm test`（独立测试可能稍后出现，遇失败按契约修复，不能改独立测试）。

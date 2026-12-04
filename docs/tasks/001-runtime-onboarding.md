@@ -66,6 +66,9 @@ CLI 只提供配置持久化，不启动任何子进程、网络请求或模型�
 ## 实现子智能体任务
 
 - 读：`AGENTS.md`、`docs/requirements.md`、本任务。
+
+> 归档注：以上为原任务的历史只读清单，不是重新执行授权。`docs/requirements.md`全文现保存为本机输入`O-REQ-SOURCE-6D2C54BAE13A`；[查询方式及无本库克隆的使用边界](../../README.md#本项目自管理)。原接口、命令与验收要求不变，当前计划读取数据库。
+
 - 只可写：`package.json`、`src/runtime-config.js`、`src/store.js`、`src/cli.js`、`config/runtime.example.json`、`test/implementation.test.js`。
 - 实现单元测试，使用临时目录 / 内存 SQLite；不得写实际用户数据，不得新增依赖。
 - 验收命令：`node --test test/implementation.test.js`，CLI help 与 propose/show/confirm/check/revoke 烟测。

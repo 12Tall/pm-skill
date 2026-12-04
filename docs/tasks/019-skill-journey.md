@@ -32,6 +32,9 @@
 ## 读写范围、接口与输出
 
 - Worker只读：本任务、`AGENTS.md`、`docs/requirements.md`、主控给定BEFORE.json，以及T018的MANIFEST.json/已打包文档；DESIGNED落盘前不读src/test，不执行产品命令。设计完成后只读包内src/package；不读旧测试或其他worker证据。
+
+> 归档注：以上为原任务的历史只读清单，不是重新执行授权。`docs/requirements.md`全文现保存为本机输入`O-REQ-SOURCE-6D2C54BAE13A`；[查询方式及无本库克隆的使用边界](../../README.md#本项目自管理)。原接口、命令与验收要求不变，当前计划读取数据库。
+
 - Worker唯一公开可写文件：`test/skill-journey-acceptance.test.js`。
 - Worker私有可写根：`.pm/reports/skill-journey-test/`，包括全新合成项目、测试批次、命令原始流、DESIGNED.md、runner、COMMANDS.json、REPORT.md和RESULT.json。不向/tmp、技能包、真实.pm库、其他历史目录写入，不删除证据。测试不采用os.tmpdir()。
 - 主控可写：本任务、`docs/reports/019-skill-journey.md`、`.pm/reports/skill-journey-main/`及`.pm/runs/skill-journey-test.*`；核验后可在主控根下用全新合成项目复跑同一测试，不写产品源码或代替独立测试设计。
