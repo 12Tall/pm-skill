@@ -9,6 +9,16 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runJobs, validateJobs } from "./headless-jobs.js";
+import {
+  addQueueJobs,
+  decideQueueJob,
+  holdQueueJob,
+  queueStatus,
+  resumeQueueJob,
+  retryQueueJob,
+  runQueue,
+  validateQueueJobs,
+} from "./headless-queue.js";
 import { commonGitDir, runWorker, validateTask } from "./headless.js";
 
 const PI_RUN_OPTIONS = new Set([
@@ -31,6 +41,12 @@ const JOB_OPTIONS = new Set([
   "max-time",
 ]);
 const JOB_FLAGS = new Set(["stop-on-fail"]);
+const QUEUE_START_OPTIONS = new Set(["dir", "file", "concurrency"]);
+const QUEUE_START_FLAGS = new Set(["exit-when-idle"]);
+const QUEUE_ADD_OPTIONS = new Set(["dir", "file"]);
+const QUEUE_DECIDE_OPTIONS = new Set(["dir", "job", "action"]);
+const QUEUE_JOB_OPTIONS = new Set(["dir", "job"]);
+const QUEUE_STATUS_OPTIONS = new Set(["dir"]);
 const MAX_TIMER_SECONDS = 2_147_483;
 
 function cliError(code, message) {
@@ -41,13 +57,20 @@ function cliError(code, message) {
 
 function helpPayload() {
   return {
-    usage: "node src/headless-cli.js <run|jobs> [options]",
+    usage: "node src/headless-cli.js <run|jobs|queue> [options]",
     commands: {
       run: [
         "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
         "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] -- COMMAND [ARGS...]",
       ],
       jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail]",
+      queue: [
+        "queue start --dir DIR [--file JOBS.json] [--concurrency N] [--exit-when-idle]",
+        "queue add --dir DIR --file JOBS.json",
+        "queue decide --dir DIR --job NAME --action after|first|drop",
+        "queue hold|resume|retry --dir DIR --job NAME",
+        "queue status --dir DIR",
+      ],
     },
   };
 }
@@ -105,6 +128,40 @@ function parseRun(argv) {
   return { command: "run", kind: "command", options, workerCommand };
 }
 
+function parseQueue(argv) {
+  const subcommand = argv[1];
+  if (subcommand === "start") {
+    const options = parseOptionPairs(
+      argv.slice(2),
+      QUEUE_START_OPTIONS,
+      QUEUE_START_FLAGS,
+    );
+    requireOptions(options, ["dir"]);
+    return { command: "queue", subcommand, options };
+  }
+  if (subcommand === "add") {
+    const options = parseOptionPairs(argv.slice(2), QUEUE_ADD_OPTIONS);
+    requireOptions(options, ["dir", "file"]);
+    return { command: "queue", subcommand, options };
+  }
+  if (subcommand === "decide") {
+    const options = parseOptionPairs(argv.slice(2), QUEUE_DECIDE_OPTIONS);
+    requireOptions(options, ["dir", "job", "action"]);
+    return { command: "queue", subcommand, options };
+  }
+  if (["hold", "resume", "retry"].includes(subcommand)) {
+    const options = parseOptionPairs(argv.slice(2), QUEUE_JOB_OPTIONS);
+    requireOptions(options, ["dir", "job"]);
+    return { command: "queue", subcommand, options };
+  }
+  if (subcommand === "status") {
+    const options = parseOptionPairs(argv.slice(2), QUEUE_STATUS_OPTIONS);
+    requireOptions(options, ["dir"]);
+    return { command: "queue", subcommand, options };
+  }
+  throw cliError("INVALID_ARGUMENT", "unknown queue command");
+}
+
 function parseArguments(argv) {
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) {
     return { help: true };
@@ -115,6 +172,7 @@ function parseArguments(argv) {
     requireOptions(options, ["file", "out-dir"]);
     return { command: "jobs", options };
   }
+  if (argv[0] === "queue") return parseQueue(argv);
   throw cliError("INVALID_ARGUMENT", "unknown command");
 }
 
@@ -303,10 +361,84 @@ async function runMany(parsed, deps) {
   return { result, exitCode };
 }
 
+async function runQueueCommand(parsed, deps) {
+  const { subcommand, options } = parsed;
+  if (subcommand === "status") {
+    const status = (deps.queueStatus ?? queueStatus)(options.dir);
+    return { result: status, exitCode: 0 };
+  }
+  if (subcommand === "add") {
+    const source = readJobsDocument(options.file);
+    const result = await (deps.addQueueJobs ?? addQueueJobs)(
+      options.dir,
+      source.value,
+      { baseDir: source.baseDir },
+    );
+    return { result, exitCode: 0 };
+  }
+  if (subcommand === "decide") {
+    if (!["after", "first", "drop"].includes(options.action)) {
+      throw cliError("INVALID_ARGUMENT", "decision action is invalid");
+    }
+    const result = await (deps.decideQueueJob ?? decideQueueJob)(
+      options.dir,
+      options.job,
+      options.action,
+    );
+    return { result, exitCode: 0 };
+  }
+  if (subcommand === "hold") {
+    const result = await (deps.holdQueueJob ?? holdQueueJob)(options.dir, options.job);
+    return { result, exitCode: 0 };
+  }
+  if (subcommand === "resume") {
+    const result = await (deps.resumeQueueJob ?? resumeQueueJob)(options.dir, options.job);
+    return { result, exitCode: 0 };
+  }
+  if (subcommand === "retry") {
+    const result = await (deps.retryQueueJob ?? retryQueueJob)(options.dir, options.job);
+    return { result, exitCode: 0 };
+  }
+
+  let jobs = null;
+  if (Object.hasOwn(options, "file")) {
+    const source = readJobsDocument(options.file);
+    jobs = validateQueueJobs(source.value, { baseDir: source.baseDir });
+  }
+  const runner = deps.runQueue ?? runQueue;
+  const outcome = await runner(
+    {
+      dir: options.dir,
+      jobs,
+      concurrency: integerValue(options.concurrency, 1, "concurrency", {
+        positive: true,
+      }),
+      exitWhenIdle: options["exit-when-idle"] === true,
+      onState:
+        typeof deps.writeLine === "function"
+          ? (entry) => deps.writeLine(entry)
+          : null,
+      signal: deps.signal ?? null,
+    },
+    {
+      ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
+      ...(typeof deps.now === "function" ? { now: deps.now } : {}),
+      ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
+    },
+  );
+  return {
+    result: outcome.status,
+    exitCode: outcome.exitCode,
+    streamOnly: typeof deps.writeLine === "function",
+  };
+}
+
 export async function run(argv, deps = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return { result: helpPayload(), exitCode: 0 };
-  return parsed.command === "run" ? runOne(parsed, deps) : runMany(parsed, deps);
+  if (parsed.command === "run") return runOne(parsed, deps);
+  if (parsed.command === "jobs") return runMany(parsed, deps);
+  return runQueueCommand(parsed, deps);
 }
 
 function printFailure(error) {
@@ -318,16 +450,65 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
+function createQueueLineWriter(stream) {
+  let closed = false;
+
+  function handleError(error) {
+    if (error?.code === "EPIPE") closed = true;
+  }
+
+  function writeLine(entry) {
+    if (closed) return undefined;
+    const line = `${JSON.stringify(entry)}\n`;
+    return new Promise((resolvePromise, reject) => {
+      const finish = (error) => {
+        if (error?.code === "EPIPE") {
+          closed = true;
+          resolvePromise();
+        } else if (error) {
+          reject(error);
+        } else {
+          resolvePromise();
+        }
+      };
+      try {
+        stream.write(line, finish);
+      } catch (error) {
+        finish(error);
+      }
+    });
+  }
+
+  stream.on("error", handleError);
+  return {
+    writeLine,
+    dispose() {
+      stream.removeListener("error", handleError);
+    },
+  };
+}
+
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
+  const argv = process.argv.slice(2);
+  const queueWriter =
+    argv[0] === "queue" && argv[1] === "start"
+      ? createQueueLineWriter(process.stdout)
+      : null;
   try {
-    const outcome = await run(process.argv.slice(2), {
-      writeLine: (entry) => process.stdout.write(`${JSON.stringify(entry)}\n`),
+    const outcome = await run(argv, {
+      writeLine:
+        queueWriter?.writeLine ??
+        ((entry) => process.stdout.write(`${JSON.stringify(entry)}\n`)),
     });
-    process.stdout.write(`${JSON.stringify(outcome.result)}\n`);
+    if (!outcome.streamOnly) {
+      process.stdout.write(`${JSON.stringify(outcome.result)}\n`);
+    }
     process.exitCode = outcome.exitCode;
   } catch (error) {
     printFailure(error);
     process.exitCode = 1;
+  } finally {
+    queueWriter?.dispose();
   }
 }

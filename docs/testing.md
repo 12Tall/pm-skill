@@ -22,6 +22,7 @@ flowchart LR
 | [备份恢复测试](backup.md#范围) | 备份、检查、恢复 | 两个文件 |
 | [甘特网页测试](gantt-view.md#结果) | 日期规则与页面 | 三个文件 |
 | [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
+| [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
 | [压缩上限测试](compaction-limit.md#限制) | 次数、现场、真实pi | 三个文件 |

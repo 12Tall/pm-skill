@@ -1,0 +1,1768 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  resolve,
+} from "node:path";
+import { commonGitDir, validateTask } from "./headless.js";
+import { validateJobs } from "./headless-jobs.js";
+import {
+  canonicalProspectivePath,
+  findConflicts,
+  pathContains,
+  resolveJobWriteScope,
+} from "./task-conflict.js";
+
+const CONTRACT = "pm.task-queue";
+const VERSION = 1;
+const RUNNER_CONTRACT = "pm.task-queue-runner";
+const REQUEST_CONTRACT = "pm.task-queue-request";
+const RESPONSE_CONTRACT = "pm.task-queue-response";
+const MANUAL_HOLD = "@user";
+const REQUEST_TIMEOUT_MS = 10_000;
+const POLL_MS = 40;
+const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const QUEUE_JOB_KEYS = [
+  "name",
+  "cli",
+  "model",
+  "mode",
+  "cwd",
+  "prompt",
+  "promptFile",
+  "timeoutSeconds",
+  "sandbox",
+  "command",
+  "writes",
+];
+const STATES = new Set([
+  "queued",
+  "running",
+  "done",
+  "failed",
+  "held",
+  "needs_decision",
+  "interrupted",
+  "dropped",
+]);
+const TERMINAL_STATES = new Set(["done", "failed", "dropped"]);
+const STATE_KEYS = [
+  "contract",
+  "version",
+  "createdAt",
+  "updatedAt",
+  "nextSequence",
+  "nextBatch",
+  "jobs",
+];
+const STATE_JOB_KEYS = [
+  "name",
+  "task",
+  "writes",
+  "state",
+  "reason",
+  "conflicts",
+  "after",
+  "holds",
+  "sequence",
+  "batch",
+  "attempts",
+  "startedAt",
+  "finishedAt",
+  "result",
+  "out",
+];
+const TASK_KEYS = [
+  "cli",
+  "model",
+  "mode",
+  "cwd",
+  "promptFile",
+  "timeoutSeconds",
+  "sandbox",
+  "command",
+];
+const WORKER_MODULE = new URL("./headless.js", import.meta.url).href;
+const WORKER_SOURCE = `
+import { runWorker } from ${JSON.stringify(WORKER_MODULE)};
+let input = "";
+process.stdin.setEncoding("utf8");
+for await (const chunk of process.stdin) input += chunk;
+try {
+  const payload = JSON.parse(input);
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  try {
+    const result = await runWorker(payload.task, {
+      gitDir: payload.gitDir ?? null,
+      signal: controller.signal,
+    });
+    process.stdout.write(JSON.stringify({ result }));
+  } finally {
+    process.removeListener("SIGINT", stop);
+    process.removeListener("SIGTERM", stop);
+  }
+} catch (error) {
+  process.stdout.write(JSON.stringify({
+    error: {
+      code: typeof error?.code === "string" ? error.code : "WORKER_ERROR",
+      message: typeof error?.message === "string" ? error.message : "worker failed",
+    },
+  }));
+}
+`;
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function invalid(message) {
+  return codedError("INVALID_ARGUMENT", message);
+}
+
+function invalidState(message = "task queue state is invalid") {
+  return codedError("INVALID_STATE", message);
+}
+
+function plainDataObject(value, allowed, name) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`${name} must be an object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw invalid(`${name} must be an object`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      typeof key !== "string" ||
+      !allowed.includes(key) ||
+      !descriptor?.enumerable ||
+      !("value" in descriptor)
+    ) {
+      throw invalid(`${name} has invalid keys`);
+    }
+  }
+  return value;
+}
+
+function denseArray(value, name, { allowEmpty = true } = {}) {
+  if (!Array.isArray(value) || (!allowEmpty && value.length === 0)) {
+    throw invalid(`${name} must be ${allowEmpty ? "an" : "a non-empty"} array`);
+  }
+  const result = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor?.enumerable || !("value" in descriptor)) {
+      throw invalid(`${name} must be a dense array`);
+    }
+    result.push(descriptor.value);
+  }
+  if (Reflect.ownKeys(value).length !== value.length + 1) {
+    throw invalid(`${name} must be a dense array`);
+  }
+  return result;
+}
+
+function denseStrings(value, name) {
+  return denseArray(value, name).map((entry) => {
+    if (typeof entry !== "string") throw invalid(`${name} must contain strings`);
+    return entry;
+  });
+}
+
+function cloneTask(task) {
+  const copy = { ...task };
+  if (Object.hasOwn(copy, "command")) copy.command = [...copy.command];
+  return copy;
+}
+
+export function validateQueueJobs(value, optionsValue) {
+  const options = plainDataObject(optionsValue, ["baseDir"], "queue jobs options");
+  if (!Object.hasOwn(options, "baseDir")) {
+    throw invalid("queue jobs options.baseDir is required");
+  }
+  const document = plainDataObject(value, ["jobs"], "queue jobs document");
+  if (!Object.hasOwn(document, "jobs")) {
+    throw invalid("queue jobs document.jobs is required");
+  }
+  const entries = denseArray(document.jobs, "queue jobs document.jobs", {
+    allowEmpty: false,
+  });
+  const stripped = [];
+  const writesByName = new Map();
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = plainDataObject(entries[index], QUEUE_JOB_KEYS, `queue job[${index}]`);
+    const copy = {};
+    for (const key of QUEUE_JOB_KEYS) {
+      if (key === "writes" || !Object.hasOwn(entry, key)) continue;
+      copy[key] = entry[key];
+    }
+    stripped.push(copy);
+    if (Object.hasOwn(entry, "writes")) {
+      writesByName.set(entry.name, denseStrings(entry.writes, `queue job[${index}].writes`));
+    }
+  }
+
+  const normalized = validateJobs({ jobs: stripped }, { baseDir: options.baseDir });
+  const jobs = normalized.jobs.map((job) => {
+    const result = { ...job };
+    if (Object.hasOwn(result, "command")) result.command = [...result.command];
+    if (writesByName.has(job.name)) result.writes = [...writesByName.get(job.name)];
+    resolveJobWriteScope(result, `queue job ${job.name}`);
+    return result;
+  });
+  return { jobs };
+}
+
+function nowMilliseconds(now) {
+  const value = now();
+  const milliseconds = value instanceof Date ? value.getTime() : value;
+  if (typeof milliseconds !== "number" || !Number.isFinite(milliseconds)) {
+    throw invalid("queue clock returned an invalid time");
+  }
+  return milliseconds;
+}
+
+function nowIso(now) {
+  return new Date(nowMilliseconds(now)).toISOString();
+}
+
+function defaultSleep(milliseconds) {
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
+}
+
+function statePath(dir) {
+  return join(dir, "state.json");
+}
+
+function runnerPath(dir) {
+  return join(dir, "runner.lock");
+}
+
+function requestDirectory(dir) {
+  return join(dir, "requests");
+}
+
+function responseDirectory(dir) {
+  return join(dir, "responses");
+}
+
+function promptDirectory(dir) {
+  return join(dir, "prompts");
+}
+
+function outputDirectory(dir) {
+  return join(dir, "out");
+}
+
+function mutexDirectory(dir) {
+  return join(dir, ".mutex");
+}
+
+function ensurePrivateDirectory(path) {
+  try {
+    mkdirSync(path, { mode: 0o700 });
+  } catch (error) {
+    if (error?.code !== "EEXIST") throw error;
+  }
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch {
+    throw invalidState("task queue directory layout is invalid");
+  }
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw invalidState("task queue directory layout is invalid");
+  }
+  chmodSync(path, 0o700);
+}
+
+function writeExclusive(path, contents, mode = 0o600) {
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  let fd;
+  try {
+    fd = openSync(
+      path,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
+      mode,
+    );
+    writeFileSync(fd, contents);
+    closeSync(fd);
+    fd = undefined;
+    chmodSync(path, mode);
+  } catch (error) {
+    if (fd !== undefined) closeSync(fd);
+    throw error;
+  }
+}
+
+function writeJsonAtomic(path, value, mode = 0o600) {
+  const temporary = join(
+    dirname(path),
+    `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`,
+  );
+  try {
+    writeExclusive(temporary, JSON.stringify(value), mode);
+    renameSync(temporary, path);
+    chmodSync(path, mode);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {}
+    throw error;
+  }
+}
+
+function readJsonFile(path, code, message) {
+  let bytes;
+  try {
+    const stat = lstatSync(path);
+    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("not a regular file");
+    bytes = readFileSync(path);
+  } catch (error) {
+    if (error?.code === "ENOENT") throw codedError(code, message);
+    throw codedError(code, message);
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw codedError(code, message);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw codedError(code, message);
+  }
+}
+
+function stateString(value) {
+  return typeof value === "string" || value === null;
+}
+
+function validateStoredTask(value) {
+  const task = plainDataObject(value, TASK_KEYS, "stored task");
+  if (Object.hasOwn(task, "prompt") || Object.hasOwn(task, "env")) {
+    throw invalidState();
+  }
+  if (typeof task.cwd !== "string" || !isAbsolute(task.cwd)) throw invalidState();
+  if (!Number.isSafeInteger(task.timeoutSeconds) || task.timeoutSeconds < 0) {
+    throw invalidState();
+  }
+  if (Object.hasOwn(task, "promptFile") && typeof task.promptFile !== "string") {
+    throw invalidState();
+  }
+  if (Object.hasOwn(task, "command")) {
+    if (!Array.isArray(task.command) || task.command.length === 0) throw invalidState();
+    if (task.command.some((entry) => typeof entry !== "string")) throw invalidState();
+  }
+  return task;
+}
+
+function validateStoredConflict(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalidState();
+  }
+  if (
+    typeof value.job !== "string" ||
+    !Array.isArray(value.paths) ||
+    value.paths.some((entry) => typeof entry !== "string") ||
+    typeof value.declared !== "boolean"
+  ) {
+    throw invalidState();
+  }
+}
+
+function validateStoredJob(value, names, sequences) {
+  const job = plainDataObject(value, STATE_JOB_KEYS, "stored queue job");
+  if (!NAME_PATTERN.test(job.name) || names.has(job.name)) throw invalidState();
+  names.add(job.name);
+  validateStoredTask(job.task);
+  if (
+    job.writes !== null &&
+    (!Array.isArray(job.writes) || job.writes.some((entry) => typeof entry !== "string"))
+  ) {
+    throw invalidState();
+  }
+  if (!STATES.has(job.state) || !stateString(job.reason)) throw invalidState();
+  if (!Array.isArray(job.conflicts)) throw invalidState();
+  job.conflicts.forEach(validateStoredConflict);
+  if (
+    !Array.isArray(job.after) ||
+    job.after.some((entry) => typeof entry !== "string") ||
+    !Array.isArray(job.holds) ||
+    job.holds.some((entry) => typeof entry !== "string")
+  ) {
+    throw invalidState();
+  }
+  if (
+    !Number.isSafeInteger(job.sequence) ||
+    job.sequence < 1 ||
+    sequences.has(job.sequence) ||
+    !Number.isSafeInteger(job.batch) ||
+    job.batch < 1 ||
+    !Number.isSafeInteger(job.attempts) ||
+    job.attempts < 0
+  ) {
+    throw invalidState();
+  }
+  sequences.add(job.sequence);
+  if (!stateString(job.startedAt) || !stateString(job.finishedAt)) throw invalidState();
+  if (job.result !== null && (typeof job.result !== "object" || Array.isArray(job.result))) {
+    throw invalidState();
+  }
+  if (!stateString(job.out)) throw invalidState();
+}
+
+function loadState(dir) {
+  let value;
+  try {
+    value = readJsonFile(statePath(dir), "INVALID_STATE", "task queue state is invalid");
+    plainDataObject(value, STATE_KEYS, "task queue state");
+  } catch (error) {
+    if (error?.code === "INVALID_ARGUMENT") throw invalidState();
+    throw error;
+  }
+  if (
+    value.contract !== CONTRACT ||
+    value.version !== VERSION ||
+    typeof value.createdAt !== "string" ||
+    typeof value.updatedAt !== "string" ||
+    !Number.isSafeInteger(value.nextSequence) ||
+    value.nextSequence < 1 ||
+    !Number.isSafeInteger(value.nextBatch) ||
+    value.nextBatch < 1 ||
+    !Array.isArray(value.jobs)
+  ) {
+    throw invalidState();
+  }
+  const names = new Set();
+  const sequences = new Set();
+  for (const job of value.jobs) {
+    try {
+      validateStoredJob(job, names, sequences);
+    } catch (error) {
+      if (error?.code === "INVALID_ARGUMENT") throw invalidState();
+      throw error;
+    }
+  }
+  if (value.jobs.some((job) => job.sequence >= value.nextSequence)) {
+    throw invalidState();
+  }
+  return value;
+}
+
+function saveState(dir, state, now) {
+  state.updatedAt = nowIso(now);
+  writeJsonAtomic(statePath(dir), state, 0o600);
+}
+
+function cloneState(state) {
+  return structuredClone(state);
+}
+
+function replaceState(target, source) {
+  for (const key of Reflect.ownKeys(target)) delete target[key];
+  Object.assign(target, source);
+}
+
+function newState(now) {
+  const timestamp = nowIso(now);
+  return {
+    contract: CONTRACT,
+    version: VERSION,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    nextSequence: 1,
+    nextBatch: 1,
+    jobs: [],
+  };
+}
+
+function queueDirectory(value, { allowMissing = false } = {}) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw invalid("queue dir is invalid");
+  }
+  const absolute = resolve(value);
+  try {
+    const path = realpathSync(absolute);
+    if (!statSync(path).isDirectory()) throw new Error("not a directory");
+    return { dir: path, exists: true };
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw invalid("queue dir is invalid");
+    if (!allowMissing) throw codedError("NOT_FOUND", "task queue was not found");
+    return { dir: canonicalProspectivePath(absolute), exists: false };
+  }
+}
+
+function initializeQueue(dir, now) {
+  let created = false;
+  try {
+    mkdirSync(dir, { mode: 0o700 });
+    created = true;
+    chmodSync(dir, 0o700);
+    ensurePrivateDirectory(requestDirectory(dir));
+    ensurePrivateDirectory(responseDirectory(dir));
+    ensurePrivateDirectory(promptDirectory(dir));
+    ensurePrivateDirectory(outputDirectory(dir));
+    const state = newState(now);
+    saveState(dir, state, now);
+    return state;
+  } catch (error) {
+    if (created) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {}
+    }
+    throw invalid("task queue could not be created");
+  }
+}
+
+function ensureQueueLayout(dir) {
+  ensurePrivateDirectory(requestDirectory(dir));
+  ensurePrivateDirectory(responseDirectory(dir));
+  ensurePrivateDirectory(promptDirectory(dir));
+  ensurePrivateDirectory(outputDirectory(dir));
+}
+
+function processStartToken(pid) {
+  if (process.platform !== "linux") return null;
+  try {
+    const text = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const close = text.lastIndexOf(")");
+    if (close === -1) return null;
+    const fields = text.slice(close + 2).trim().split(/\s+/);
+    return fields[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+function ownRunnerRecord() {
+  return {
+    contract: RUNNER_CONTRACT,
+    version: VERSION,
+    pid: process.pid,
+    startTime: processStartToken(process.pid),
+  };
+}
+
+function readRunnerRecord(dir) {
+  const path = runnerPath(dir);
+  if (!existsSync(path)) return null;
+  let value;
+  try {
+    value = readJsonFile(path, "INVALID_STATE", "task queue runner lock is invalid");
+  } catch (error) {
+    if (!existsSync(path)) return null;
+    if (error?.code === "INVALID_STATE") throw error;
+    throw invalidState("task queue runner lock is invalid");
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value.contract !== RUNNER_CONTRACT ||
+    value.version !== VERSION ||
+    !Number.isSafeInteger(value.pid) ||
+    value.pid < 1 ||
+    !(typeof value.startTime === "string" || value.startTime === null)
+  ) {
+    throw invalidState("task queue runner lock is invalid");
+  }
+  return value;
+}
+
+function runnerRecordActive(record) {
+  if (record === null || !processExists(record.pid)) return false;
+  const current = processStartToken(record.pid);
+  if (record.startTime !== null && current !== null) {
+    return current === record.startTime;
+  }
+  return true;
+}
+
+function removeStaleRunner(dir, record) {
+  if (record !== null && !runnerRecordActive(record)) {
+    try {
+      unlinkSync(runnerPath(dir));
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    return true;
+  }
+  return false;
+}
+
+function claimRunner(dir) {
+  const record = ownRunnerRecord();
+  try {
+    writeExclusive(runnerPath(dir), JSON.stringify(record), 0o600);
+  } catch (error) {
+    if (error?.code === "EEXIST") throw codedError("BUSY", "task queue already has a runner");
+    throw invalidState("task queue runner lock could not be created");
+  }
+  return record;
+}
+
+function releaseRunner(dir, record) {
+  let current;
+  try {
+    current = readRunnerRecord(dir);
+  } catch {
+    return;
+  }
+  if (
+    current !== null &&
+    current.pid === record.pid &&
+    current.startTime === record.startTime
+  ) {
+    try {
+      unlinkSync(runnerPath(dir));
+    } catch {}
+  }
+}
+
+async function acquireMutex(dir, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const path = mutexDirectory(dir);
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    try {
+      mkdirSync(path, { mode: 0o700 });
+      try {
+        writeFileSync(
+          join(path, "owner.json"),
+          JSON.stringify(ownRunnerRecord()),
+          { encoding: "utf8", flag: "wx", mode: 0o600 },
+        );
+      } catch {
+        rmSync(path, { recursive: true, force: true });
+        throw invalidState("task queue mutex could not be created");
+      }
+      return () => {
+        try {
+          rmSync(path, { recursive: true, force: true });
+        } catch {}
+      };
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      let stale = false;
+      try {
+        const owner = JSON.parse(readFileSync(join(path, "owner.json"), "utf8"));
+        stale = !runnerRecordActive(owner);
+      } catch {
+        try {
+          stale = Date.now() - statSync(path).mtimeMs > 1000;
+        } catch {}
+      }
+      if (stale) {
+        try {
+          rmSync(path, { recursive: true, force: true });
+          continue;
+        } catch {}
+      }
+      if (Date.now() >= deadline) {
+        throw codedError("BUSY", "task queue remained busy");
+      }
+      await defaultSleep(20);
+    }
+  }
+}
+
+async function withMutex(dir, callback) {
+  const release = await acquireMutex(dir);
+  try {
+    return await callback();
+  } finally {
+    release();
+  }
+}
+
+function flattenJob(job) {
+  const value = { name: job.name, ...job.task };
+  if (job.writes !== null) value.writes = [...job.writes];
+  return value;
+}
+
+function ensureQueueOutsideJobs(dir, jobs) {
+  const queuePath = canonicalProspectivePath(dir);
+  for (const job of jobs) {
+    if (pathContains(job.cwd, queuePath)) {
+      throw invalid("queue dir must be outside every job cwd");
+    }
+    const scope = resolveJobWriteScope(job, `queue job ${job.name}`);
+    if (scope.paths.some((path) => pathContains(path, queuePath))) {
+      throw invalid("queue dir must be outside every job write scope");
+    }
+  }
+}
+
+function promptPath(dir, name, sequence) {
+  return join(promptDirectory(dir), `${name}-${sequence}-${randomUUID()}.txt`);
+}
+
+function makeStoredJob(job, state, dir, batch) {
+  const sequence = state.nextSequence;
+  state.nextSequence += 1;
+  const task = { ...job };
+  delete task.name;
+  delete task.writes;
+  if (Object.hasOwn(task, "command")) task.command = [...task.command];
+  if (Object.hasOwn(task, "prompt")) {
+    if (task.prompt !== null) {
+      const path = promptPath(dir, job.name, sequence);
+      writeExclusive(path, task.prompt, 0o600);
+      task.promptFile = path;
+    }
+    delete task.prompt;
+  }
+  return {
+    name: job.name,
+    task,
+    writes: Object.hasOwn(job, "writes") ? [...job.writes] : null,
+    state: "queued",
+    reason: null,
+    conflicts: [],
+    after: [],
+    holds: [],
+    sequence,
+    batch,
+    attempts: 0,
+    startedAt: null,
+    finishedAt: null,
+    result: null,
+    out: null,
+  };
+}
+
+function holdReason(job) {
+  if (job.holds.includes(MANUAL_HOLD)) return "user";
+  return job.holds.find((entry) => entry !== MANUAL_HOLD) ?? null;
+}
+
+function addAutomaticHold(job, name) {
+  if (job.state !== "queued" && job.state !== "held") return false;
+  if (!job.holds.includes(name)) job.holds.push(name);
+  job.state = "held";
+  job.reason = holdReason(job);
+  return true;
+}
+
+function releaseAutomaticHold(job, name) {
+  const before = job.holds.length;
+  job.holds = job.holds.filter((entry) => entry !== name);
+  if (job.state === "held") {
+    if (job.holds.length === 0) {
+      job.state = "queued";
+      job.reason = null;
+    } else {
+      job.reason = holdReason(job);
+    }
+  }
+  return before !== job.holds.length;
+}
+
+function relevantForConflict(job) {
+  return [
+    "queued",
+    "running",
+    "held",
+    "needs_decision",
+    "interrupted",
+  ].includes(job.state);
+}
+
+function addJobsToState(state, jobs, dir) {
+  ensureQueueOutsideJobs(dir, jobs);
+  const existingNames = new Set(state.jobs.map((job) => job.name));
+  for (const job of jobs) {
+    if (existingNames.has(job.name)) {
+      throw invalid("job.name must be unique in the task queue");
+    }
+    existingNames.add(job.name);
+  }
+
+  const existing = [...state.jobs];
+  const batch = state.nextBatch;
+  state.nextBatch += 1;
+  const added = [];
+  for (const job of jobs) {
+    const stored = makeStoredJob(job, state, dir, batch);
+    const sameBatch = added
+      .map((entry) => ({ entry, conflicts: findConflicts(flattenJob(stored), [flattenJob(entry)]) }))
+      .filter(({ conflicts }) => conflicts.length > 0)
+      .map(({ entry }) => entry.name);
+    stored.after.push(...sameBatch);
+
+    const candidates = existing.filter(relevantForConflict);
+    const conflicts = findConflicts(
+      flattenJob(stored),
+      candidates.map(flattenJob),
+    );
+    if (conflicts.length > 0) {
+      stored.state = "needs_decision";
+      stored.reason = "conflict";
+      stored.conflicts = conflicts;
+      for (const conflict of conflicts) {
+        const affected = state.jobs.find((entry) => entry.name === conflict.job);
+        if (affected) addAutomaticHold(affected, stored.name);
+      }
+    }
+    state.jobs.push(stored);
+    added.push(stored);
+  }
+  return added;
+}
+
+function requireJob(state, name) {
+  const job = state.jobs.find((entry) => entry.name === name);
+  if (!job) throw codedError("NOT_FOUND", "task queue job was not found");
+  return job;
+}
+
+function uniquePush(array, value) {
+  if (!array.includes(value)) array.push(value);
+}
+
+function decideJob(state, name, action, now) {
+  const job = requireJob(state, name);
+  if (action === "drop" && job.state === "interrupted") {
+    job.state = "dropped";
+    job.reason = "dropped";
+    job.finishedAt ??= nowIso(now);
+    return;
+  }
+  if (job.state !== "needs_decision") {
+    throw invalidState("task queue job does not need a decision");
+  }
+  if (!new Set(["after", "first", "drop"]).has(action)) {
+    throw invalid("decision action is invalid");
+  }
+
+  const conflicts = job.conflicts.map((conflict) => requireJob(state, conflict.job));
+  if (action === "drop") {
+    job.state = "dropped";
+    job.reason = "dropped";
+    job.finishedAt = nowIso(now);
+  } else if (action === "after") {
+    for (const conflict of conflicts) uniquePush(job.after, conflict.name);
+    job.state = "queued";
+    job.reason = null;
+  } else {
+    const active = conflicts.filter((entry) =>
+      entry.state === "running" || entry.state === "interrupted",
+    );
+    if (active.length > 0) {
+      throw codedError(
+        "CANNOT_PAUSE",
+        `conflicting jobs are active: ${active.map((entry) => entry.name).sort().join(", ")}`,
+      );
+    }
+    for (const conflict of conflicts) {
+      if (!TERMINAL_STATES.has(conflict.state)) uniquePush(conflict.after, job.name);
+    }
+    job.state = "queued";
+    job.reason = null;
+  }
+
+  for (const conflict of conflicts) releaseAutomaticHold(conflict, job.name);
+}
+
+function holdJob(state, name) {
+  const job = requireJob(state, name);
+  if (job.state === "running") {
+    throw codedError("CANNOT_PAUSE", `job is running: ${name}`);
+  }
+  if (job.state !== "queued") {
+    throw invalidState("only queued jobs can be held");
+  }
+  uniquePush(job.holds, MANUAL_HOLD);
+  job.state = "held";
+  job.reason = "user";
+}
+
+function resumeJob(state, name) {
+  const job = requireJob(state, name);
+  if (job.state !== "held" || !job.holds.includes(MANUAL_HOLD)) {
+    throw invalidState("job is not held by the user");
+  }
+  job.holds = job.holds.filter((entry) => entry !== MANUAL_HOLD);
+  if (job.holds.length === 0) {
+    job.state = "queued";
+    job.reason = null;
+  } else {
+    job.reason = holdReason(job);
+  }
+}
+
+function retryJob(state, name) {
+  const job = requireJob(state, name);
+  if (job.state !== "failed" && job.state !== "interrupted") {
+    throw invalidState("only failed or interrupted jobs can be retried");
+  }
+  job.state = "queued";
+  job.reason = null;
+  job.conflicts = [];
+  job.startedAt = null;
+  job.finishedAt = null;
+  job.result = null;
+  job.out = null;
+
+  const candidates = state.jobs.filter(
+    (entry) => entry.name !== job.name && relevantForConflict(entry),
+  );
+  const conflicts = findConflicts(flattenJob(job), candidates.map(flattenJob));
+  if (conflicts.length > 0) {
+    job.state = "needs_decision";
+    job.reason = "conflict";
+    job.conflicts = conflicts;
+    for (const conflict of conflicts) {
+      const affected = requireJob(state, conflict.job);
+      addAutomaticHold(affected, job.name);
+    }
+  }
+}
+
+function recoverRunning(state, now) {
+  let changed = false;
+  for (const job of state.jobs) {
+    if (job.state !== "running") continue;
+    job.state = "interrupted";
+    job.reason = "runner_lost";
+    job.finishedAt = nowIso(now);
+    job.result = {
+      ok: false,
+      reason: "interrupted",
+      exitCode: null,
+      signal: null,
+      durationMs: 0,
+      model: null,
+      usage: zeroUsage(),
+      turns: 0,
+    };
+    changed = true;
+  }
+  return changed;
+}
+
+function applyOperation(state, operation, payload, dir, now) {
+  if (operation === "add") {
+    const checked = validateQueueJobs({ jobs: payload.jobs }, { baseDir: "/" });
+    addJobsToState(state, checked.jobs, dir);
+    return;
+  }
+  if (typeof payload.job !== "string" || !NAME_PATTERN.test(payload.job)) {
+    throw invalid("job name is invalid");
+  }
+  if (operation === "decide") {
+    decideJob(state, payload.job, payload.action, now);
+    return;
+  }
+  if (operation === "hold") {
+    holdJob(state, payload.job);
+    return;
+  }
+  if (operation === "resume") {
+    resumeJob(state, payload.job);
+    return;
+  }
+  if (operation === "retry") {
+    retryJob(state, payload.job);
+    return;
+  }
+  throw invalid("queue operation is invalid");
+}
+
+function zeroUsage() {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+}
+
+function publicJob(job) {
+  return {
+    name: job.name,
+    state: job.state,
+    reason: job.reason,
+    conflicts: job.conflicts.map((conflict) => ({
+      job: conflict.job,
+      paths: [...conflict.paths],
+      declared: conflict.declared,
+    })),
+    after: [...job.after],
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    ok: job.result?.ok ?? null,
+    out: job.out,
+  };
+}
+
+function publicStatus(dir, state, active = null) {
+  let runnerActive = active;
+  if (runnerActive === null) {
+    const record = readRunnerRecord(dir);
+    runnerActive = runnerRecordActive(record);
+  }
+  return {
+    dir,
+    runner: { active: runnerActive },
+    jobs: [...state.jobs]
+      .sort((left, right) => left.sequence - right.sequence)
+      .map(publicJob),
+    needsDecision: state.jobs
+      .filter((job) => job.state === "needs_decision")
+      .sort((left, right) => left.sequence - right.sequence)
+      .map((job) => job.name),
+  };
+}
+
+export function queueStatus(dirValue) {
+  const { dir } = queueDirectory(dirValue);
+  const state = loadState(dir);
+  return publicStatus(dir, state);
+}
+
+function requestPath(dir, id) {
+  return join(requestDirectory(dir), `${id}.json`);
+}
+
+function processingPath(dir, id) {
+  return join(requestDirectory(dir), `${id}.processing`);
+}
+
+function responsePath(dir, id) {
+  return join(responseDirectory(dir), `${id}.json`);
+}
+
+function writeRequest(dir, operation, payload) {
+  const id = `${Date.now()}-${process.pid}-${randomUUID()}`;
+  const request = {
+    contract: REQUEST_CONTRACT,
+    version: VERSION,
+    id,
+    operation,
+    payload,
+  };
+  writeExclusive(requestPath(dir, id), JSON.stringify(request), 0o600);
+  return id;
+}
+
+function readResponse(dir, id) {
+  const path = responsePath(dir, id);
+  if (!existsSync(path)) return null;
+  const value = readJsonFile(path, "INVALID_STATE", "task queue response is invalid");
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value.contract !== RESPONSE_CONTRACT ||
+    value.version !== VERSION ||
+    value.id !== id ||
+    typeof value.ok !== "boolean"
+  ) {
+    throw invalidState("task queue response is invalid");
+  }
+  try {
+    unlinkSync(path);
+  } catch {}
+  if (!value.ok) {
+    throw codedError(
+      typeof value.error?.code === "string" ? value.error.code : "INTERNAL_ERROR",
+      typeof value.error?.message === "string" ? value.error.message : "queue operation failed",
+    );
+  }
+  return value.result;
+}
+
+async function waitForResponse(dir, id) {
+  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  let claimedAt = null;
+  while (true) {
+    const response = readResponse(dir, id);
+    if (response !== null) return response;
+    const pending = existsSync(requestPath(dir, id));
+    const processing = existsSync(processingPath(dir, id));
+    if (!pending && processing && claimedAt === null) claimedAt = Date.now();
+    if (Date.now() >= deadline) {
+      if (pending) {
+        try {
+          unlinkSync(requestPath(dir, id));
+          throw codedError("BUSY", "task queue runner did not answer");
+        } catch (error) {
+          if (error?.code === "BUSY") throw error;
+          if (error?.code !== "ENOENT") throw error;
+        }
+      }
+      if (claimedAt !== null && Date.now() - claimedAt < 1000) {
+        await defaultSleep(20);
+        continue;
+      }
+      const finalResponse = readResponse(dir, id);
+      if (finalResponse !== null) return finalResponse;
+      throw codedError("BUSY", "task queue runner did not answer");
+    }
+    await defaultSleep(20);
+  }
+}
+
+async function submitOrApply(dirValue, operation, payload, now = Date.now) {
+  const { dir } = queueDirectory(dirValue);
+  let requestId = null;
+  const direct = await withMutex(dir, async () => {
+    const state = loadState(dir);
+    ensureQueueLayout(dir);
+    const runner = readRunnerRecord(dir);
+    if (runnerRecordActive(runner)) {
+      requestId = writeRequest(dir, operation, payload);
+      return null;
+    }
+    removeStaleRunner(dir, runner);
+    const draft = cloneState(state);
+    recoverRunning(draft, now);
+    applyOperation(draft, operation, payload, dir, now);
+    saveState(dir, draft, now);
+    return publicStatus(dir, draft, false);
+  });
+  return requestId === null ? direct : waitForResponse(dir, requestId);
+}
+
+export async function addQueueJobs(dir, jobsValue, optionsValue) {
+  const checked = validateQueueJobs(jobsValue, optionsValue);
+  return submitOrApply(dir, "add", { jobs: checked.jobs });
+}
+
+export async function decideQueueJob(dir, job, action) {
+  return submitOrApply(dir, "decide", { job, action });
+}
+
+export async function holdQueueJob(dir, job) {
+  return submitOrApply(dir, "hold", { job });
+}
+
+export async function resumeQueueJob(dir, job) {
+  return submitOrApply(dir, "resume", { job });
+}
+
+export async function retryQueueJob(dir, job) {
+  return submitOrApply(dir, "retry", { job });
+}
+
+function validateRequest(value, id) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    value.contract !== REQUEST_CONTRACT ||
+    value.version !== VERSION ||
+    value.id !== id ||
+    typeof value.operation !== "string" ||
+    value.payload === null ||
+    typeof value.payload !== "object" ||
+    Array.isArray(value.payload)
+  ) {
+    throw invalidState("task queue request is invalid");
+  }
+  return value;
+}
+
+function errorPayload(error) {
+  return {
+    code: typeof error?.code === "string" ? error.code : "INTERNAL_ERROR",
+    message:
+      typeof error?.message === "string" && error.message.length > 0
+        ? error.message
+        : "queue operation failed",
+  };
+}
+
+async function processRequests(dir, state, now, emit) {
+  const files = readdirSync(requestDirectory(dir))
+    .filter((name) => name.endsWith(".json"))
+    .sort();
+  for (const file of files) {
+    const id = file.slice(0, -5);
+    const pending = requestPath(dir, id);
+    const processing = processingPath(dir, id);
+    try {
+      renameSync(pending, processing);
+    } catch (error) {
+      if (error?.code === "ENOENT") continue;
+      throw error;
+    }
+    let response;
+    let notificationError = null;
+    try {
+      const request = validateRequest(
+        readJsonFile(processing, "INVALID_STATE", "task queue request is invalid"),
+        id,
+      );
+      const draft = cloneState(state);
+      applyOperation(draft, request.operation, request.payload, dir, now);
+      saveState(dir, draft, now);
+      replaceState(state, draft);
+      response = {
+        contract: RESPONSE_CONTRACT,
+        version: VERSION,
+        id,
+        ok: true,
+        result: publicStatus(dir, state, true),
+      };
+      try {
+        await emit();
+      } catch (error) {
+        notificationError = error;
+      }
+    } catch (error) {
+      response = {
+        contract: RESPONSE_CONTRACT,
+        version: VERSION,
+        id,
+        ok: false,
+        error: errorPayload(error),
+      };
+    }
+    writeJsonAtomic(responsePath(dir, id), response, 0o600);
+    try {
+      unlinkSync(processing);
+    } catch {}
+    if (notificationError !== null) throw notificationError;
+  }
+}
+
+function readPrompt(path) {
+  try {
+    const bytes = readFileSync(path);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function materializeTask(job) {
+  const task = cloneTask(job.task);
+  if (Object.hasOwn(task, "promptFile")) {
+    const prompt = readPrompt(task.promptFile);
+    delete task.promptFile;
+    if (prompt === null) return { task: null, reason: "prompt_unreadable" };
+    task.prompt = prompt;
+  }
+  try {
+    return { task: validateTask(task), reason: null };
+  } catch {
+    return { task: null, reason: "invalid_task" };
+  }
+}
+
+function failedResult(reason, overrides = {}) {
+  return {
+    ok: false,
+    reason,
+    text: "",
+    stderr: "",
+    exitCode: null,
+    signal: null,
+    durationMs: 0,
+    model: null,
+    usage: zeroUsage(),
+    turns: 0,
+    ...overrides,
+  };
+}
+
+function thrownReason(error) {
+  if (typeof error?.code === "string" && error.code.length > 0) {
+    return error.code.toLowerCase();
+  }
+  return "worker_error";
+}
+
+function stopChild(child, signal) {
+  if (!child || child.pid === undefined) return;
+  try {
+    child.kill(signal);
+  } catch {}
+}
+
+async function runWorkerSubprocess(task, options) {
+  if (options.signal.aborted) return failedResult("stopped");
+  return new Promise((resolvePromise) => {
+    let child;
+    let stdout = "";
+    let stderr = "";
+    let stopped = false;
+    let settled = false;
+    let killTimer = null;
+
+    function finish(result) {
+      if (settled) return;
+      settled = true;
+      if (killTimer !== null) clearTimeout(killTimer);
+      options.signal.removeEventListener("abort", abort);
+      resolvePromise(result);
+    }
+
+    function abort() {
+      stopped = true;
+      stopChild(child, "SIGTERM");
+      if (killTimer === null) {
+        killTimer = setTimeout(() => stopChild(child, "SIGKILL"), 7000);
+        killTimer.unref?.();
+      }
+    }
+
+    try {
+      child = spawn(
+        process.execPath,
+        ["--input-type=module", "--eval", WORKER_SOURCE],
+        {
+          cwd: task.cwd,
+          env: process.env,
+          shell: false,
+          detached: true,
+          stdio: ["pipe", "pipe", "pipe"],
+        },
+      );
+    } catch {
+      finish(failedResult(stopped ? "stopped" : "spawn_failed"));
+      return;
+    }
+    options.signal.addEventListener("abort", abort, { once: true });
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+      if (stderr.length > 4000) stderr = stderr.slice(-4000);
+    });
+    child.once("error", () => {
+      finish(failedResult(stopped ? "stopped" : "spawn_failed", { stderr }));
+    });
+    child.once("close", (code, signal) => {
+      let value;
+      try {
+        value = JSON.parse(stdout);
+      } catch {
+        finish(
+          failedResult(stopped ? "stopped" : "worker_error", {
+            stderr,
+            exitCode: code,
+            signal,
+          }),
+        );
+        return;
+      }
+      if (value?.result && typeof value.result === "object") {
+        finish(value.result);
+        return;
+      }
+      finish(
+        failedResult(stopped ? "stopped" : thrownReason(value?.error), {
+          stderr,
+          exitCode: code,
+          signal,
+        }),
+      );
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify({ task, gitDir: options.gitDir ?? null }));
+    if (options.signal.aborted) abort();
+  });
+}
+
+async function executeJob(job, controller, deps) {
+  const materialized = materializeTask(job);
+  if (materialized.task === null) return failedResult(materialized.reason);
+  let gitDir = null;
+  try {
+    if (
+      !Object.hasOwn(materialized.task, "command") &&
+      materialized.task.sandbox === "bwrap"
+    ) {
+      gitDir = commonGitDir(materialized.task.cwd);
+    }
+    const worker = deps.runWorker ?? runWorkerSubprocess;
+    return await worker(materialized.task, {
+      signal: controller.signal,
+      gitDir,
+    });
+  } catch (error) {
+    return failedResult(thrownReason(error));
+  }
+}
+
+function resultMetadata(result) {
+  return {
+    ok: result.ok === true,
+    reason: result.reason ?? null,
+    exitCode: result.exitCode ?? null,
+    signal: result.signal ?? null,
+    durationMs:
+      typeof result.durationMs === "number" && Number.isFinite(result.durationMs)
+        ? Math.max(0, result.durationMs)
+        : 0,
+    model: typeof result.model === "string" ? result.model : null,
+    usage:
+      result.usage !== null && typeof result.usage === "object"
+        ? {
+            input: Number.isFinite(result.usage.input) ? result.usage.input : 0,
+            output: Number.isFinite(result.usage.output) ? result.usage.output : 0,
+            cacheRead: Number.isFinite(result.usage.cacheRead) ? result.usage.cacheRead : 0,
+            cacheWrite: Number.isFinite(result.usage.cacheWrite) ? result.usage.cacheWrite : 0,
+            cost: Number.isFinite(result.usage.cost) ? result.usage.cost : 0,
+          }
+        : zeroUsage(),
+    turns: Number.isFinite(result.turns) ? Math.max(0, result.turns) : 0,
+  };
+}
+
+function writeJobOutput(dir, job, result) {
+  const out = join(outputDirectory(dir), `${job.name}-${job.attempts}.txt`);
+  writeFileSync(out, typeof result.text === "string" ? result.text : "", {
+    encoding: "utf8",
+    flag: "wx",
+    mode: 0o600,
+  });
+  chmodSync(out, 0o600);
+  const stderr = typeof result.stderr === "string" ? result.stderr : "";
+  if (stderr.length > 0) {
+    const stderrOut = join(
+      outputDirectory(dir),
+      `${job.name}-${job.attempts}.stderr.txt`,
+    );
+    writeFileSync(stderrOut, stderr.slice(-4000), {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    chmodSync(stderrOut, 0o600);
+  }
+  return out;
+}
+
+function dependenciesFinished(job, byName) {
+  for (const name of job.after) {
+    const dependency = byName.get(name);
+    if (!dependency) throw invalidState("task queue dependency is invalid");
+    if (!TERMINAL_STATES.has(dependency.state)) return false;
+  }
+  return true;
+}
+
+function startExitCode(state) {
+  if (state.jobs.some((job) =>
+    job.state === "needs_decision" ||
+    job.state === "held" ||
+    job.state === "interrupted"
+  )) {
+    return 3;
+  }
+  if (state.jobs.some((job) => job.state === "failed")) return 2;
+  return 0;
+}
+
+function validateRunQueueOptions(value) {
+  const options = plainDataObject(
+    value,
+    ["dir", "jobs", "concurrency", "exitWhenIdle", "onState", "signal"],
+    "queue run options",
+  );
+  if (!Object.hasOwn(options, "dir")) throw invalid("queue run options.dir is required");
+  const concurrency = options.concurrency ?? 1;
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+    throw invalid("queue run options.concurrency is invalid");
+  }
+  const exitWhenIdle = options.exitWhenIdle ?? false;
+  if (typeof exitWhenIdle !== "boolean") {
+    throw invalid("queue run options.exitWhenIdle is invalid");
+  }
+  const onState = options.onState ?? null;
+  if (onState !== null && typeof onState !== "function") {
+    throw invalid("queue run options.onState is invalid");
+  }
+  const signal = options.signal ?? null;
+  if (
+    signal !== null &&
+    (typeof signal !== "object" ||
+      typeof signal.aborted !== "boolean" ||
+      typeof signal.addEventListener !== "function" ||
+      typeof signal.removeEventListener !== "function")
+  ) {
+    throw invalid("queue run options.signal is invalid");
+  }
+  let jobs = null;
+  if (options.jobs !== undefined && options.jobs !== null) {
+    jobs = validateQueueJobs(
+      Array.isArray(options.jobs) ? { jobs: options.jobs } : options.jobs,
+      { baseDir: "/" },
+    ).jobs;
+  }
+  return { dir: options.dir, jobs, concurrency, exitWhenIdle, onState, signal };
+}
+
+function validateQueueDeps(value) {
+  const deps = plainDataObject(value, ["runWorker", "now", "sleep"], "queue deps");
+  for (const key of Reflect.ownKeys(deps)) {
+    if (typeof deps[key] !== "function") throw invalid(`queue deps.${key} is invalid`);
+  }
+  return {
+    runWorker: deps.runWorker ?? null,
+    now: deps.now ?? Date.now,
+    sleep: deps.sleep ?? defaultSleep,
+  };
+}
+
+export async function runQueue(optionsValue, depsValue = {}) {
+  const options = validateRunQueueOptions(optionsValue);
+  const deps = validateQueueDeps(depsValue);
+  const located = queueDirectory(options.dir, { allowMissing: true });
+  if (options.jobs) ensureQueueOutsideJobs(located.dir, options.jobs);
+
+  let state;
+  let runnerRecord;
+  await (async () => {
+    if (!located.exists) state = initializeQueue(located.dir, deps.now);
+    const release = await acquireMutex(located.dir);
+    try {
+      if (located.exists) state = loadState(located.dir);
+      ensureQueueLayout(located.dir);
+      const existingRunner = readRunnerRecord(located.dir);
+      if (runnerRecordActive(existingRunner)) {
+        throw codedError("BUSY", "task queue already has a runner");
+      }
+      removeStaleRunner(located.dir, existingRunner);
+      const draft = cloneState(state);
+      let changed = recoverRunning(draft, deps.now);
+      if (options.jobs) {
+        addJobsToState(draft, options.jobs, located.dir);
+        changed = true;
+      }
+      if (changed) {
+        saveState(located.dir, draft, deps.now);
+        state = draft;
+      }
+      runnerRecord = claimRunner(located.dir);
+    } finally {
+      release();
+    }
+  })();
+
+  const dir = located.dir;
+  const active = new Map();
+  const completions = [];
+  let wakeResolve = null;
+  let signalCount = 0;
+  let stopping = false;
+  let stateOutputEnabled = options.onState !== null;
+  let failed = false;
+  let failure = null;
+
+  function rememberFailure(error) {
+    stopping = true;
+    if (!failed) {
+      failed = true;
+      failure = error;
+    }
+  }
+
+  function wake() {
+    const resolveWake = wakeResolve;
+    wakeResolve = null;
+    resolveWake?.();
+  }
+
+  async function emit(activeValue = true) {
+    if (!stateOutputEnabled) return;
+    try {
+      await options.onState(publicStatus(dir, state, activeValue));
+    } catch (error) {
+      stateOutputEnabled = false;
+      rememberFailure(error);
+      throw error;
+    }
+  }
+
+  function stopRunningJobs() {
+    for (const record of active.values()) record.controller.abort();
+  }
+
+  function handleSignal() {
+    signalCount += 1;
+    stopping = true;
+    if (signalCount >= 2) stopRunningJobs();
+    wake();
+  }
+
+  const externalSignal = () => handleSignal();
+  process.on("SIGINT", handleSignal);
+  process.on("SIGTERM", handleSignal);
+  options.signal?.addEventListener("abort", externalSignal, { once: true });
+  if (options.signal?.aborted) handleSignal();
+
+  async function finalizeCompletion(completion) {
+    const job = requireJob(state, completion.name);
+    if (job.out === null) job.out = writeJobOutput(dir, job, completion.result);
+    if (job.result === null) {
+      job.result = resultMetadata(completion.result);
+      job.state = completion.result.ok === true ? "done" : "failed";
+      job.reason = completion.result.ok === true ? null : completion.result.reason ?? "failed";
+      job.finishedAt = nowIso(deps.now);
+    }
+    saveState(dir, state, deps.now);
+    await emit();
+  }
+
+  function launch(job) {
+    const controller = new AbortController();
+    const promise = executeJob(job, controller, deps)
+      .then((result) => {
+        completions.push({ name: job.name, result });
+      })
+      .catch((error) => {
+        completions.push({ name: job.name, result: failedResult(thrownReason(error)) });
+      })
+      .finally(() => wake());
+    active.set(job.name, { controller, promise });
+  }
+
+  async function processCompletions() {
+    while (completions.length > 0) {
+      const completion = completions[0];
+      active.delete(completion.name);
+      await finalizeCompletion(completion);
+      completions.shift();
+    }
+  }
+
+  async function drainCompletions() {
+    while (completions.length > 0) {
+      const completion = completions.shift();
+      active.delete(completion.name);
+      try {
+        await finalizeCompletion(completion);
+      } catch (error) {
+        rememberFailure(error);
+      }
+    }
+  }
+
+  async function schedule() {
+    const byName = new Map(state.jobs.map((job) => [job.name, job]));
+    while (!stopping && active.size < options.concurrency) {
+      const job = state.jobs
+        .filter((entry) => entry.state === "queued")
+        .sort((left, right) => left.sequence - right.sequence)
+        .find((entry) => dependenciesFinished(entry, byName));
+      if (!job) break;
+      job.state = "running";
+      job.reason = null;
+      job.attempts += 1;
+      job.startedAt = nowIso(deps.now);
+      job.finishedAt = null;
+      job.result = null;
+      job.out = null;
+      saveState(dir, state, deps.now);
+      launch(job);
+      await emit();
+    }
+  }
+
+  try {
+    await emit();
+    while (true) {
+      await processRequests(dir, state, deps.now, () => emit());
+      await processCompletions();
+      await schedule();
+
+      const hasQueued = state.jobs.some((job) => job.state === "queued");
+      if (stopping && active.size === 0) break;
+      if (options.exitWhenIdle && !hasQueued && active.size === 0) break;
+
+      await new Promise((resolvePromise) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          wakeResolve = null;
+          resolvePromise();
+        };
+        wakeResolve = finish;
+        Promise.resolve(deps.sleep(POLL_MS)).then(finish, finish);
+      });
+    }
+  } catch (error) {
+    rememberFailure(error);
+  } finally {
+    try {
+      if (active.size > 0) {
+        await Promise.allSettled([...active.values()].map((entry) => entry.promise));
+      }
+      await drainCompletions();
+
+      let release = null;
+      try {
+        release = await acquireMutex(dir);
+        try {
+          await processRequests(dir, state, deps.now, () => emit());
+        } catch (error) {
+          rememberFailure(error);
+        }
+      } catch (error) {
+        rememberFailure(error);
+      } finally {
+        releaseRunner(dir, runnerRecord);
+        release?.();
+      }
+
+      try {
+        await emit(false);
+      } catch (error) {
+        rememberFailure(error);
+      }
+    } finally {
+      process.removeListener("SIGINT", handleSignal);
+      process.removeListener("SIGTERM", handleSignal);
+      options.signal?.removeEventListener("abort", externalSignal);
+    }
+  }
+
+  if (failed) throw failure;
+  return {
+    status: publicStatus(dir, state, false),
+    exitCode: startExitCode(state),
+  };
+}

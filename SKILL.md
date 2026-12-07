@@ -35,7 +35,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 不可用 | 状态 |
 | --- | --- |
 | 问题/风险台账、宿主协议、UX协议、T016交接 | 候选，未验收 |
-| 依赖保存、负责人/工期、按计划自动派工、安全暂停/恢复、pi以外宿主的自动压缩、nightly发布 | 未实现 |
+| 依赖保存、负责人/工期、按计划自动派工、暂停运行中的任务、pi以外宿主的自动压缩、nightly发布 | 未实现 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -70,6 +70,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
 | 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
+| 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | pi压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
 | 证据清单检查 | [清单API](docs/evidence-inventory.md) |
 | 改进提交/发布预览 | [改进交付](#改进交付)、[离线预览](docs/improvement-preview.md) |

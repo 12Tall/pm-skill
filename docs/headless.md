@@ -91,6 +91,51 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
 
 `promptFile`每轮重新读取：循环运行中改文件，下一轮生效。
 
+## `queue`：运行中插入任务
+
+`jobs`的任务在开始前就定好；`queue`可以在运行中加任务，并检查会不会写同一位置。
+
+```mermaid
+flowchart TD
+  N[add新任务] --> C{"与运行中或等待中的任务<br/>可能写同一位置?"}
+  C -->|否| Q[排队，有空位就运行]
+  C -->|是| D[needs_decision：等你决定]
+  D -->|after| A[等冲突任务结束后运行]
+  D -->|first| B[先运行它，仅当冲突任务都没启动]
+  D -->|drop| X[撤回]
+```
+
+```sh
+node $H queue start  --dir /tmp/q1 --file jobs.json --concurrency 2     # 一直运行，Ctrl-C停止
+node $H queue add    --dir /tmp/q1 --file more.json                     # 另一个终端
+node $H queue status --dir /tmp/q1
+node $H queue decide --dir /tmp/q1 --job urgent --action after
+```
+
+任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。
+
+| 没写`writes` | 按什么算 |
+| --- | --- |
+| pi `read-only` | 不写 |
+| 其它 | 整个`cwd`，所以同目录的任务都算冲突 |
+
+只比较声明的写入位置：不检查读，也不阻止任务写别处。
+
+| 命令 | 作用 |
+| --- | --- |
+| `hold` / `resume` | 保持/恢复还没启动的任务 |
+| `retry` | 重新排队`failed`或`interrupted`的任务 |
+| `start --exit-when-idle` | 没有可运行的任务就退出：0成功，2有失败，3还有等你处理的 |
+
+| 情况 | 结果 |
+| --- | --- |
+| 对运行中的任务用`hold`或`first` | `CANNOT_PAUSE`：没有安全暂停能力，不会用终止冒充暂停 |
+| 第一次Ctrl-C | 不再启动新任务，等运行中的结束 |
+| 第二次Ctrl-C | 终止运行中的任务，记为`failed` |
+| 队列程序被强杀或结果没能保存 | 下次启动时相关任务记为`interrupted`，不自动重跑；原进程可能还在，先检查 |
+
+输出在`DIR/out/`，状态在`DIR/state.json`。契约：[T-037](tasks/037-task-queue.md)。
+
 ## 结果
 
 | 退出码 | `run` | `jobs` |
