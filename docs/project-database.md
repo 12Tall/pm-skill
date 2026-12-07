@@ -178,6 +178,30 @@ flowchart LR
 
 契约：[T-040](tasks/040-dependency-store.md)。测试：`node --test test/dependency-store.test.js test/dependency-store-acceptance.test.js`。
 
+## 负责人
+
+```text
+{"op":"owner.set","nodeId":"BUILD","owner":"小王","inputId":"U-REAL-INPUT"}
+{"op":"owner.clear","nodeId":"BUILD","inputId":"U-REAL-INPUT","reason":"改由他人负责"}
+```
+
+`owners --project ROOT [--root ID] [--owner NAME]`：
+
+| 字段 | 得到 |
+| --- | --- |
+| `owners` | 每人的任务、各状态数量、点数（总数、已完成、缺点数的任务） |
+| `unassigned` | 还没完成、也没有负责人的叶子任务 |
+
+| 规则 | |
+| --- | --- |
+| 来源 | 必须是用户输入；不从actor、Git或文字推断 |
+| 每个任务 | 至多一个负责人；再次`owner.set`就替换；父级的负责人不传给下级 |
+| 名字 | 只是文字标签，1–200字符，区分大小写；不是账号、权限或派工 |
+| 没有 | 工时、费用、排期 |
+| 旧版本技能 | 能打开保存过负责人的库，但不检查也不显示负责人 |
+
+契约：[T-042](tasks/042-owners.md)。测试：`node --test test/owner-store.test.js test/owner-store-acceptance.test.js`。
+
 ## 原话 → 澄清 → 事实 → 计划
 
 ```mermaid
@@ -237,6 +261,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `input.add` `fact.set` `question.add` `question.answer` `node.add` `node.update` `project.update` | [T-002](tasks/002-project-database.md) |
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
+| `owner.set` `owner.clear` | [负责人](#负责人) |
 
 | 项 | 规则 |
 | --- | --- |

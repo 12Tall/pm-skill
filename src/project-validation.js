@@ -9,6 +9,22 @@ const NODE_STATES = new Set([
   "cancelled",
 ]);
 const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
+const FORBIDDEN_OWNER_CHARACTERS =
+  /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+
+function hasUnpairedSurrogate(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!Number.isInteger(next) || next < 0xdc00 || next > 0xdfff) return true;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function invalid(message) {
   const error = new Error(message);
@@ -48,12 +64,34 @@ function exactKeys(value, required, optional, name) {
   }
 }
 
-function normalizedText(value, name, maxLength, { empty = false } = {}) {
+function normalizedText(
+  value,
+  name,
+  maxLength,
+  { empty = false, codePoints = false } = {},
+) {
   if (typeof value !== "string") {
     throw invalid(`${name} must be a string`);
   }
   const normalized = value.trim();
-  if ((!empty && normalized.length === 0) || normalized.length > maxLength) {
+  const length = codePoints ? Array.from(normalized).length : normalized.length;
+  if ((!empty && length === 0) || length > maxLength) {
+    throw invalid(`${name} has invalid length`);
+  }
+  return normalized;
+}
+
+export function normalizeOwnerLabel(value, name = "owner") {
+  if (
+    typeof value !== "string" ||
+    FORBIDDEN_OWNER_CHARACTERS.test(value) ||
+    hasUnpairedSurrogate(value)
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  const normalized = value.trim();
+  const length = Array.from(normalized).length;
+  if (length < 1 || length > 200) {
     throw invalid(`${name} has invalid length`);
   }
   return normalized;
@@ -377,6 +415,24 @@ function validateChange(value, index) {
         id: entityId(value.id, `${name}.id`),
         inputId: entityId(value.inputId, `${name}.inputId`),
         reason: normalizedText(value.reason, `${name}.reason`, 4000),
+      };
+    case "owner.set":
+      exactKeys(value, ["op", "nodeId", "owner", "inputId"], [], name);
+      return {
+        op: value.op,
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        owner: normalizeOwnerLabel(value.owner, `${name}.owner`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    case "owner.clear":
+      exactKeys(value, ["op", "nodeId", "inputId", "reason"], [], name);
+      return {
+        op: value.op,
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        reason: normalizedText(value.reason, `${name}.reason`, 4000, {
+          codePoints: true,
+        }),
       };
     case "dependency.add":
       exactKeys(

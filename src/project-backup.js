@@ -23,6 +23,7 @@ import { gitEnvironment } from "./repo-snapshot.js";
 import { validateStoredConfig } from "./runtime-config.js";
 import { ensureWorkloadExtension } from "./workload.js";
 import { ensureDependencyExtension } from "./dependency-store.js";
+import { ensureOwnerExtension } from "./owner-store.js";
 
 const PROJECT_SCHEMA_VERSION = 1;
 const RUNTIME_SCHEMA_VERSION = 1;
@@ -544,6 +545,19 @@ function validateDependencySchema(db, names) {
   }
 }
 
+function validateOwnerSchema(db, names) {
+  const present = names.some((name) =>
+    sqliteIdentifierKey(name).startsWith("pm_project_owner"),
+  );
+  if (!present) return;
+  try {
+    ensureOwnerExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("owner schema is invalid");
+  }
+}
+
 function validateRuntimeSchema(db, names) {
   const runtimeTables = new Map(
     names
@@ -695,6 +709,7 @@ function inspectBackup(path) {
     metadata = validateProjectSchema(db);
     validateWorkloadSchema(db, names);
     validateDependencySchema(db, names);
+    validateOwnerSchema(db, names);
     validateRuntimeSchema(db, names);
   } catch (error) {
     if (OWN_CODES.has(error?.code)) throw error;

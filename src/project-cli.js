@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { analyzeDependencyGraph } from "./dependency-graph.js";
 import { analyzeDependencyImpact } from "./dependency-impact.js";
-import { validateBatch, validateProject } from "./project-validation.js";
+import {
+  normalizeOwnerLabel,
+  validateBatch,
+  validateProject,
+} from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const COMMANDS = {
@@ -33,6 +37,10 @@ const COMMANDS = {
   progress: {
     required: ["project"],
     allowed: ["project", "root"],
+  },
+  owners: {
+    required: ["project"],
+    allowed: ["project", "root", "owner"],
   },
   dependencies: {
     required: ["project"],
@@ -68,6 +76,7 @@ function helpPayload() {
       "dependencies --stored": "--project ROOT --stored",
       impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
+      owners: "--project ROOT [--root ID] [--owner NAME]",
     },
     examples: {
       dependencies:
@@ -278,6 +287,16 @@ function prepare(command, options) {
         ? idValue(options.root, "root")
         : null;
       return { execute: ({ store }) => store.progress({ rootId }) };
+    }
+    case "owners": {
+      const query = {};
+      if (Object.hasOwn(options, "root")) {
+        query.rootId = idValue(options.root, "root");
+      }
+      if (Object.hasOwn(options, "owner")) {
+        query.owner = normalizeOwnerLabel(options.owner, "owner");
+      }
+      return { execute: ({ store }) => store.owners(query) };
     }
     case "dependencies": {
       if (querySource(options) === "stored") {

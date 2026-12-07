@@ -8,7 +8,11 @@ import {
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { validateBatch, validateProject } from "./project-validation.js";
+import {
+  normalizeOwnerLabel,
+  validateBatch,
+  validateProject,
+} from "./project-validation.js";
 import {
   applyWorkloadChange,
   ensureWorkloadExtension,
@@ -23,6 +27,12 @@ import {
   readDependencies,
   readDependencyImpact,
 } from "./dependency-store.js";
+import {
+  applyOwnerChange,
+  ensureOwnerExtension,
+  finalizeOwnerChanges,
+  readOwners,
+} from "./owner-store.js";
 
 const SCHEMA_VERSION = 1;
 const NODE_STATES = [
@@ -781,6 +791,7 @@ export class ProjectStore {
         createSchema(db);
         ensureWorkloadExtension(db);
         ensureDependencyExtension(db);
+        ensureOwnerExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -840,6 +851,7 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       ensureWorkloadExtension(this.#db);
       ensureDependencyExtension(this.#db);
+      ensureOwnerExtension(this.#db);
     } catch (error) {
       this.#db.close();
       this.#closed = true;
@@ -877,6 +889,7 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       let workloadExtensionPresent = ensureWorkloadExtension(this.#db);
       let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
+      let ownerExtensionPresent = ensureOwnerExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -903,6 +916,13 @@ export class ProjectStore {
             revision,
             dependencyExtensionPresent,
           );
+        } else if (change.op.startsWith("owner.")) {
+          ownerExtensionPresent = applyOwnerChange(
+            this.#db,
+            change,
+            revision,
+            ownerExtensionPresent,
+          );
         } else {
           applyChange(this.#db, change, revision, index);
         }
@@ -914,6 +934,7 @@ export class ProjectStore {
         revision,
         dependencyExtensionPresent,
       );
+      finalizeOwnerChanges(this.#db, revision, ownerExtensionPresent);
       const now = new Date().toISOString();
       this.#db
         .prepare(
@@ -1100,6 +1121,28 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureWorkloadExtension(this.#db);
       return readProgress(this.#db, rootId, extensionPresent);
+    });
+  }
+
+  owners(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId", "owner"], "owners options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    const owner = Object.hasOwn(checked, "owner")
+      ? normalizeOwnerLabel(checked.owner, "owner")
+      : null;
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const ownerExtensionPresent = ensureOwnerExtension(this.#db);
+      const workloadExtensionPresent = ensureWorkloadExtension(this.#db);
+      return readOwners(
+        this.#db,
+        rootId,
+        owner,
+        ownerExtensionPresent,
+        workloadExtensionPresent,
+      );
     });
   }
 

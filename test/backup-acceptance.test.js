@@ -648,7 +648,8 @@ async function leaveCommittedWalSidecars(project, expectedRevision) {
     const store = new ProjectStore(process.env.PM_PROJECT);
     const result = store.apply(JSON.parse(process.env.PM_BATCH));
     process.send({ type: "ready", result, info: store.info() });
-    setInterval(() => {}, 1000);
+    // Keep the store reachable: garbage collection would close it and delete the WAL.
+    setInterval(() => store, 1000);
   `;
   const change = batch(expectedRevision, [
     {
