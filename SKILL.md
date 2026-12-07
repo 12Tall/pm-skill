@@ -34,6 +34,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
 | [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
+| [收件处置](docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
+| [证据核验](docs/evidence-binding.md)（`bind`只写批次文件，检查后再应用） | `src/evidence-cli.js bind` / `check` |
+| [UX任务准备与结果检查](docs/ux-task.md)（不调用模型；用户逐次确认后才准备） | `src/ux-cli.js` |
 | [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
 | [交接声明预检](docs/handoff-declaration.md) | `src/handoff-declaration.js`（仅API；只检查声明，不读真实文件、不批准产品） |

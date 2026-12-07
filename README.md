@@ -29,6 +29,8 @@ flowchart LR
 | 计划范围与基线对比：新增、移除、修改、点数变化 | [范围对比](docs/scope-baseline.md) | 基线是你选的备份；不预测日期 |
 | 剩余天数预测：50%、85%、95%把握 | [预测](docs/forecast.md) | 按过去每天完成的点数估算，不是承诺；历史太少不给结果 |
 | 需求追踪：一条输入影响了什么、哪些输入没被用到 | [需求追踪](docs/trace.md) | 只看明确的引用；不判断需求是否完成 |
+| 收件处置：每条用户需求是待处理、纳入还是搁置 | [收件处置](docs/intake.md) | 只记录处置；不自动建任务，不改变进度分母 |
+| 证据核验：任务绑定到提交里的文件，以后查出变化 | [证据核验](docs/evidence-binding.md) | 真实读取Git；只说明有没有变，不说明测试通过或任务完成 |
 | 显式v1依赖图的只读拓扑与下游影响查询 | [`dependencies` / `impact`](docs/project-database.md#只读依赖与影响查询) | 每次传入图文件；不持久化、不推断父子边、不排期或预测 |
 | 叶子1/2/3/5/8点，汇总进度 | [工作量与进度](docs/workload.md) | 验收后才计完成；缺权重不给百分比 |
 | 计划树导出为离线网页：状态、筛选、详情 | [HTML任务视图](docs/html-view.md) | 只读快照，不自动刷新 |
@@ -42,6 +44,7 @@ flowchart LR
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
+| UX任务：按请求装配提示、检查专家的回复 | [UX任务](docs/ux-task.md) | 不调用模型；须有用户决定；结果只是建议 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
 | 交接声明预检 | [交接声明API](docs/handoff-declaration.md) | 仅API；只检查给定声明，不读真实文件，不批准产品 |
 | 改进前后对比预览 | [预览CLI/API](docs/improvement-preview.md) | 已审阅JSON→Markdown/JSON；不核验、不打包、不发布 |
