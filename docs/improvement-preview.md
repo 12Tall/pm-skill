@@ -1,6 +1,37 @@
 # Offline improvement preview
 
-This slice renders a reviewed JSON declaration as deterministic Markdown or JSON. It does not inspect Git, evidence files, screenshots, databases, networks, packages, workflows, or releases.
+```mermaid
+flowchart LR
+  J["reviewed JSON"] --> V{valid v1?}
+  V -->|no| E["INVALID_ARGUMENT"]
+  V -->|yes| A{"acceptance.status = accepted?"}
+  A -->|no| N["NOT_ACCEPTED"]
+  A -->|yes| R["Markdown or JSON<br/>publication: not_run"]
+```
+
+| Does | Does not |
+| --- | --- |
+| render a declaration deterministically | read Git, evidence, screenshots, databases or the network |
+| escape Markdown, encode links | verify acceptance, package, upload, publish or trigger Actions |
+
+## Input
+
+Closed version 1 schema; full contract in T022, sample in [`examples/improvement-preview.json`](../examples/improvement-preview.json) (**SYNTHETIC TEST ONLY**: fictional commits and evidence).
+
+| Part | Rule |
+| --- | --- |
+| `items` | 1–50: `point → before → after`, 1–8 evidence references, 0–8 limitations |
+| `changeType` | `functional` / `documentation` |
+| `baseCommit` is null | needs `baselineReason`; every `before` is null |
+| `baseCommit` is set | differs from `headCommit`; `baselineReason` is null; every `before` has text |
+| evidence references | `README.md`, `SKILL.md`, `docs/**/*.md`, `test/**/*.js` |
+
+| `screenshots.status` | `reason` | `pairs` |
+| --- | --- | --- |
+| `provided` | null | 1–8, commits match base and head |
+| `missing` / `not_applicable` | required | none |
+
+Images are `docs/images/` references (png, jpg, jpeg, webp) with commit, hash and context. They are declarations only: the tool does not check that they exist, match their hashes, are comparable or are authentic.
 
 ## Library
 
@@ -11,20 +42,20 @@ const result = createImprovementPreview(value);
 console.log(result.markdown);
 ```
 
-`createImprovementPreview(value)` is synchronous and performs no I/O. It accepts only the closed version 1 schema defined by T022. Valid inputs must declare `acceptance.status: "accepted"`; pending or rejected declarations throw an error with `code: "NOT_ACCEPTED"`. Other invalid inputs throw `code: "INVALID_ARGUMENT"`.
+Synchronous, no I/O. The result contains:
 
-The returned object contains:
+| Part | Content |
+| --- | --- |
+| canonical input | detached copy |
+| verification labels | declaration-only |
+| `publication.status` | always `not_run` |
+| `markdown` | escaped items and screenshot declarations |
 
-- a detached canonical input;
-- declaration-only verification labels;
-- a fixed `publication.status: "not_run"` result;
-- safely escaped Markdown with improvement items and screenshot declarations.
-
-Canonicalization sorts items and screenshot pairs by ID and evidence references by path using JavaScript UTF-16 ordering. Limitation order is preserved. References are restricted relative paths and are rendered with URL-encoded path segments. Referenced files are not opened or verified.
+| Sorted (JavaScript UTF-16 order) | Order kept |
+| --- | --- |
+| items and screenshot pairs by ID, evidence by path | limitations |
 
 ## CLI
-
-Use an exact supported Node.js executable:
 
 ```sh
 node scripts/improvement-preview.js --input /absolute/normalized/preview.json --format markdown
@@ -32,22 +63,21 @@ node scripts/improvement-preview.js --input /absolute/normalized/preview.json --
 node scripts/improvement-preview.js --help
 ```
 
-The input must be an explicitly named normalized absolute path to a regular file. The terminal path must not be a symlink or hard link. Input is bounded to 262144 bytes, must be fatal-valid UTF-8 without a BOM, and is parsed with standard `JSON.parse` behavior.
+| Input file | Rule |
+| --- | --- |
+| path | explicit, absolute, normalized |
+| type | regular file; final path is not a symlink or hard link |
+| content | ≤ 262144 bytes, valid UTF-8, no BOM, JSON |
 
-On success, stdout contains only the complete Markdown or one-line JSON result followed by a newline. On failure, stdout is empty, exit status is 1, and stderr is one JSON line:
+| Result | stdout | stderr | Exit |
+| --- | --- | --- | --- |
+| success | Markdown or one-line JSON, plus newline | empty | 0 |
+| failure | empty | `{"error":{"code":"...","message":"..."}}` | 1 |
 
-```json
-{"error":{"code":"INVALID_ARGUMENT","message":"..."}}
-```
+| Code | Cause |
+| --- | --- |
+| `INVALID_ARGUMENT` | invalid options or content |
+| `NOT_ACCEPTED` | valid, but status is `pending` or `rejected` |
+| `IO_ERROR` | file could not be read |
 
-I/O failures use `IO_ERROR`; an otherwise valid but unaccepted declaration uses `NOT_ACCEPTED`. Error messages do not echo input content or the sensitive input path.
-
-## Screenshot and publication limits
-
-Screenshot entries are declarations of public relative image references plus commit, hash, and per-side context. This tool does not read images and does not establish that files exist, match their hashes, show comparable environments, or are authentic.
-
-The output is an offline preview only. It does not package, upload, publish, trigger Actions/runners, or verify acceptance. The word `accepted` is treated solely as a validated input declaration.
-
-## Example
-
-[`examples/improvement-preview.json`](../examples/improvement-preview.json) is **SYNTHETIC TEST ONLY**. Its commits, descriptions, and evidence references are fictional test data and are not statements about a real project.
+Error messages do not echo the input content or path.

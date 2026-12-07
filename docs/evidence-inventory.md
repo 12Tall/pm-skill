@@ -1,13 +1,22 @@
 # Evidence inventory declaration preflight
 
-`src/evidence-inventory.js` provides two synchronous, import-free functions:
+```mermaid
+flowchart LR
+  I["declarations (plain data)"] --> V{closed v1 shape?}
+  V -->|no| E["throws INVALID_ARGUMENT"]
+  V -->|yes| A{declarations agree?}
+  A -->|yes| C[consistent_by_declaration]
+  A -->|no| B["blocked + reasons"]
+```
 
-- `validateEvidenceInventory(value)` validates the complete closed v1 data shape and returns a detached ordinary-data copy.
-- `assessEvidenceInventory(value)` performs the same validation and then checks declaration consistency, returning either `consistent_by_declaration` or `blocked` with sorted reason codes.
+`src/evidence-inventory.js`, synchronous, no imports:
+
+| Function | Returns |
+| --- | --- |
+| `validateEvidenceInventory(value)` | detached copy of the validated data |
+| `assessEvidenceInventory(value)` | validation plus the consistency result |
 
 ## Input
-
-The only accepted root shape is:
 
 ```js
 {
@@ -25,13 +34,27 @@ The only accepted root shape is:
 }
 ```
 
-Every listed field is required and every object is closed. Inputs are checked without invoking accessors. Plain/null-prototype and frozen data are accepted; cycles, unsupported values, invalid descriptors, sparse or extended arrays, unknown fields, duplicate paths, invalid paths/hashes/numbers, and bounded-input violations throw an `Error` whose `code` is `INVALID_ARGUMENT`.
+| Accepted | Rejected with `INVALID_ARGUMENT` |
+| --- | --- |
+| every field present, closed objects | missing or unknown fields |
+| plain, null-prototype or frozen data | accessors (never invoked), cycles, unsupported values |
+| dense arrays | sparse or extended arrays, inputs over the size limits |
+| unique, valid paths, hashes and numbers | duplicates or invalid values |
 
-Paths are logical, case-sensitive slash-separated declarations. They are not filesystem resolution, sandboxing, symlink, alias, permission, or cross-OS guarantees.
+Paths are logical, case-sensitive and slash-separated. They are not resolved on disk and give no sandbox, symlink, alias, permission or cross-OS guarantee.
 
 ## Assessment result
 
-Assessment reports all applicable reasons from the contract's 14-code set. Reasons are deduplicated and sorted by code and then path using JavaScript string ordering. `checked` contains exact declaration counts. The remaining fields are always explicit:
+| Group | Reason codes (14) |
+| --- | --- |
+| Control files | `CONTROL_FILE_UNOBSERVED` `CONTROL_PATH_NOT_OWNED` |
+| Exclusions | `EXCLUSION_MISSING` `EXCLUSION_NOT_ALLOWED` `EXCLUDED_ENTRY_PRESENT` |
+| Owned files | `OWN_FILE_UNOBSERVED` `OWN_FILE_OMITTED` |
+| Required files | `REQUIRED_FILE_UNOBSERVED` `REQUIRED_ENTRY_MISSING` `REQUIRED_PATH_EXCLUDED` |
+| Manifest entries | `MANIFEST_ENTRY_UNOBSERVED` `MANIFEST_METADATA_MISMATCH` |
+| Preserved files | `PRESERVED_FILE_UNOBSERVED` `PRESERVED_FILE_CHANGED` |
+
+All applicable reasons are reported, deduplicated, and sorted by code then path (JavaScript string order). `checked` holds the declaration counts. These fields never change:
 
 ```js
 {
@@ -43,4 +66,10 @@ Assessment reports all applicable reasons from the contract's 14-code set. Reaso
 }
 ```
 
-A result of `consistent_by_declaration` means only that the supplied declarations agree under these rules. The module does not enumerate or read files, compute content hashes, authenticate a caller or approval, verify worker independence/lifecycle/scope, execute host actions, complete READY, accept a product, or perform Git/database work. Mutually consistent fabricated declarations can therefore be reported as declaration-consistent.
+| `consistent_by_declaration` means | It does not mean |
+| --- | --- |
+| the supplied declarations agree with each other | files were listed, read or hashed |
+| | a caller, approval or worker was verified |
+| | a host action, READY, acceptance, Git or database step happened |
+
+Fabricated declarations that agree with each other also pass.
