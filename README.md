@@ -43,6 +43,7 @@ flowchart LR
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
+| 交接声明预检 | [交接声明API](docs/handoff-declaration.md) | 仅API；只检查给定声明，不读真实文件，不批准产品 |
 | 改进前后对比预览 | [预览CLI/API](docs/improvement-preview.md) | 已审阅JSON→Markdown/JSON；不核验、不打包、不发布 |
 
 ## 还不能做什么
@@ -50,7 +51,6 @@ flowchart LR
 | 功能 | 状态 |
 | --- | --- |
 | 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
-| 交接声明（T016） | 候选，未过门禁，不启用 |
 | 工时、资源排期 | 未实现；带`--file`的依赖查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
 | 按计划自动派工 | 未实现 |
 | 暂停运行中的任务 | 未实现；[队列](docs/headless.md#queue运行中插入任务)只能保持未启动的任务 |

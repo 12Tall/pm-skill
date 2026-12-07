@@ -36,11 +36,12 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
+| [交接声明预检](docs/handoff-declaration.md) | `src/handoff-declaration.js`（仅API；只检查声明，不读真实文件、不批准产品） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 
 | 不可用 | 状态 |
 | --- | --- |
-| 问题/风险台账、T016交接 | 候选，未验收 |
+| 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
 | 工时/资源排期、按计划自动派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现 |
 
 | 路径 | 含义 |

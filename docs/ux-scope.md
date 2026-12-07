@@ -5,7 +5,7 @@
 | 依据 | `docs/sources/ux-expert-v2.1.0.md`、`docs/roles/ux-expert.md`、`docs/designs/011-ux-expert-contract.md` |
 | 决策词 | `adopt`=纳入最小文档合同；`adopt later`=保留到后续阶段；`suggestion only`=仅供项目另行批准；`not adopted`=本范围明确排除 |
 | 重要限定 | 决策词不表示代码已实现、工作量已批准、测试已通过、模型已调用或发布已许可 |
-| 来源文件 | 角色草案与T011设计已随本仓库提交；来源原文`docs/sources/ux-expert-v2.1.0.md`仅在开发机上，未提交；行号对应SHA-256 `ca1e1f07a6205792…`的来源文件 |
+| 来源文件 | 角色草案、T011设计与[来源原文](sources/ux-expert-v2.1.0.md)均在仓库中；行号对应SHA-256 `ca1e1f07a6205792…`的来源文件 |
 
 ## 集成关系图
 ```mermaid
