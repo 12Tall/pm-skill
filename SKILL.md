@@ -32,6 +32,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（真实调用未验证；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
+| [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |

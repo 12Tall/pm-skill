@@ -30,6 +30,7 @@ flowchart LR
 | [负责人测试](project-database.md#负责人) | 变更、查询、备份、损坏 | 两个文件 |
 | [范围对比测试](scope-baseline.md) | 对比规则、只读、临时目录清理 | 两个文件 |
 | [宿主组合测试](tasks/043-host-integration.md) | 队列、自动并行、顾问、压缩放在一起 | `test/host-integration-acceptance.test.js` |
+| [预测测试](forecast.md) | 精确分布、样本日、状态 | `test/forecast*.test.js` |
 | [需求追踪测试](trace.md) | 引用、历史、只读 | `test/trace*.test.js` |
 | [宿主协议测试](host-protocol.md)、[UX协议测试](expert-use.md) | 纯函数契约、畸形输入 | `test/host-protocol*.test.js`、`test/expert-use*.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
