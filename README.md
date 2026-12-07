@@ -113,7 +113,9 @@ sequenceDiagram
 | 固定包`8b47fe6`及核心流程 | 两版Node各12/12，有覆盖限制，非整技能验收 | [018](docs/reports/018-skill-bundle.md)、[019](docs/reports/019-skill-journey.md) |
 | T021测试入口 | 两版Node：默认173/173、专项9/9、旅程12/12 | [021](docs/reports/021-test-entrypoints.md) |
 | T022离线预览 | 两版Node：自测20/20、独立16/16、联合36/36 | [022](docs/reports/022-improvement-preview.md) |
-| T026/T027无头与自进化 | Node 26.13.1：99/99；22.13.0未复跑T027 | [契约026](docs/tasks/026-headless-evolution.md)、[027](docs/tasks/027-general-headless.md) |
+| T026/T027无头与自进化 | 两版Node：99/99 | [契约026](docs/tasks/026-headless-evolution.md)、[027](docs/tasks/027-general-headless.md) |
+| T029压缩上限 | Node 26.13.1：51/51；22.13.0：48/51，其余3项需启动pi 1.8.0，它在22.13.0上无法启动 | [契约029](docs/tasks/029-compaction-limit.md) |
+| T030/T031网页、T032备份恢复（提交`ac90ec0`） | 两版Node：36/36、37/37、49/49 | [契约030](docs/tasks/030-html-task-view.md)、[031](docs/tasks/031-html-repo-view.md)、[032](docs/tasks/032-backup-restore.md) |
 
 | 测试命令 | 内容 | 前提 |
 | --- | --- | --- |
@@ -121,7 +123,7 @@ sequenceDiagram
 | `npm run test:entrypoints` | 测试入口 | 同上 |
 | `npm run test:journey` | 使用流程 | 另需显式包路径与全新合成根 |
 | [无头与自进化测试](docs/evolution.md#测试) | 六个文件 | 沙箱用例需bubblewrap |
-| [压缩上限测试](docs/compaction-limit.md#限制) | 三个文件 | 真实pi用例需已安装pi |
+| [压缩上限测试](docs/compaction-limit.md#限制) | 三个文件 | 真实pi用例需已安装pi及它支持的Node版本 |
 
 详见[测试入口指南](docs/testing.md)。
 

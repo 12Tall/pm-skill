@@ -77,6 +77,8 @@ E=$SKILL_HOME/src/evolve-cli.js
 
 ## 测试
 
+沙箱只挂载当前Node的安装目录，目录内须有`npm`；只有单个`node`文件时门禁用例失败。
+
 ```sh
 node --test test/headless.test.js test/headless-jobs.test.js test/evolve.test.js \
   test/headless-acceptance.test.js test/headless-jobs-acceptance.test.js test/evolve-acceptance.test.js
