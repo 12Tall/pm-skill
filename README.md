@@ -28,6 +28,7 @@ flowchart LR
 | 叶子1/2/3/5/8点，汇总进度 | [工作量与进度](docs/workload.md) | 验收后才计完成；缺权重不给百分比 |
 | 计划树导出为离线网页：状态、筛选、详情 | [HTML任务视图](docs/html-view.md) | 只读快照，不自动刷新 |
 | Git提交的文件结构导出为离线网页：大小、类型、筛选 | [HTML仓库视图](docs/repo-view.md) | 不含文件内容；默认不含未提交的文件 |
+| 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；自选命令使用当前用户权限 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
@@ -188,5 +189,5 @@ C="$SKILL_HOME/src/project-cli.js"
 | Git忽略 | 先确认目标项目忽略`.pm/`；CLI不替你修改 |
 | 配置、批准记录、SHA、审计 | 不是认证，不是沙箱 |
 | 本仓库的模型授权 | 不转给技能用户；业务UX另行确认模型与范围 |
-| 备份/搬迁 | 先停止写入，用SQLite备份流程；不直接复制活跃WAL库 |
+| 备份/搬迁 | 用[备份与恢复](docs/backup.md)；不直接复制活跃WAL库 |
 | 仓库 | <https://github.com/12Tall/pm-skill>；本地提交 ≠ 已推送 ≠ 已发布 |

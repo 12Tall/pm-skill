@@ -212,6 +212,7 @@ workload.propose ──► 展示点数与理由 ──► 用户确认 ──�
 | --- | --- |
 | 用网页查看计划 | [HTML任务视图](html-view.md) |
 | 用网页查看仓库文件 | [HTML仓库视图](repo-view.md) |
+| 备份或恢复计划 | [备份与恢复](backup.md) |
 | 派子智能体、批量任务、循环 | [无头子智能体](headless.md) |
 | 查看尚不能做什么 | [README](../README.md#还不能做什么) |
 | 验证证据清单模块 | `cd "$SKILL_HOME" && node --test --test-reporter=tap test/evidence-inventory.test.js test/evidence-inventory-acceptance.test.js` |

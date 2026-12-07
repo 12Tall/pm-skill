@@ -270,8 +270,7 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | 项 | 规则 |
 | --- | --- |
 | 离线搬迁 | 停止写入 → 关闭连接 → 复制`.pm/`；UUID保留 |
-| WAL | 先用SQLite的checkpoint/backup流程 |
-| 在线备份 | 未提供 |
+| 在线备份、恢复 | [备份与恢复](backup.md)；不直接复制活跃WAL库 |
 | 链接检查 | 防误用，不防恶意本地进程；不是沙箱 |
 | schema | 基础v1；工作量扩展v1在首次成功propose时创建；未来/残缺扩展拒绝 |
 | 旧程序 | 不保证维护工作量约束 |

@@ -23,6 +23,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
 | [仓库文件网页](docs/repo-view.md)（只读） | `src/html-cli.js repo` |
+| [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
@@ -65,6 +66,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
+| 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | pi压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
 | 证据清单检查 | [清单API](docs/evidence-inventory.md) |
