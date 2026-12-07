@@ -7,7 +7,9 @@ import {
   existsSync,
   lstatSync,
   openSync,
+  readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -20,8 +22,11 @@ import { renderRepoHtml } from "./repo-view.js";
 
 const PLAN_MARKER = "<!-- pm-skill:plan-html v1 -->";
 const REPO_MARKER = "<!-- pm-skill:repo-html v1 -->";
+const ER_MARKER = "<!-- pm-skill:er-html v1 -->";
 const PLAN_MARKER_BYTES = Buffer.from(PLAN_MARKER, "utf8");
 const REPO_MARKER_BYTES = Buffer.from(REPO_MARKER, "utf8");
+const ER_MARKER_BYTES = Buffer.from(ER_MARKER, "utf8");
+const MAX_RELATIONS_BYTES = 1024 * 1024;
 
 function cliError(code, message) {
   const error = new Error(message);
@@ -36,12 +41,13 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
+      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     command: {
       export:
         "export --project ROOT [--out FILE] [--root ID] [--no-details]",
       repo:
         "repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
+      er: "er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     },
   };
 }
@@ -50,16 +56,18 @@ function parseArguments(argv) {
   if (
     (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) ||
     (argv.length === 2 &&
-      ["export", "repo"].includes(argv[0]) &&
+      ["export", "repo", "er"].includes(argv[0]) &&
       argv[1] === "--help")
   ) {
     return { help: true };
   }
   if (argv.length === 0) throw invalid("a command is required");
-  if (!["export", "repo"].includes(argv[0])) throw invalid("unknown command");
+  if (!["export", "repo", "er"].includes(argv[0])) {
+    throw invalid("unknown command");
+  }
 
   const command = argv[0];
-  const options = command === "repo" ? { exclude: [] } : {};
+  const options = ["repo", "er"].includes(command) ? { exclude: [] } : {};
   for (let index = 1; index < argv.length; index += 1) {
     const token = argv[index];
     if (command === "export" && token === "--no-details") {
@@ -79,7 +87,9 @@ function parseArguments(argv) {
     const valueOptions =
       command === "export"
         ? ["--project", "--out", "--root"]
-        : ["--project", "--out", "--ref", "--exclude"];
+        : command === "repo"
+          ? ["--project", "--out", "--ref", "--exclude"]
+          : ["--db", "--out", "--relations", "--exclude"];
     if (!valueOptions.includes(token)) {
       throw invalid("unknown option or positional argument");
     }
@@ -96,7 +106,11 @@ function parseArguments(argv) {
     }
     index += 1;
   }
-  if (!Object.hasOwn(options, "project")) {
+  if (command === "er") {
+    if (!Object.hasOwn(options, "db") || !Object.hasOwn(options, "out")) {
+      throw invalid("required option is missing");
+    }
+  } else if (!Object.hasOwn(options, "project")) {
     throw invalid("required option is missing");
   }
   return { command, options };
@@ -125,6 +139,77 @@ function outputPath(options, defaultName) {
     return resolve(process.cwd(), exactPath(options.out, "out"));
   }
   return resolve(project, ".pm", defaultName);
+}
+
+function explicitOutputPath(value) {
+  return resolve(process.cwd(), exactPath(value, "out"));
+}
+
+function regularInputFile(value, name) {
+  const path = resolve(process.cwd(), exactPath(value, name));
+  let stat;
+  try {
+    stat = lstatSync(path);
+  } catch {
+    throw invalid(`${name} must be an existing regular file`);
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    throw invalid(`${name} must be an existing non-symbolic regular file`);
+  }
+  return { path, stat };
+}
+
+function readRelations(value) {
+  if (value === undefined) return { path: null, value: undefined };
+  const input = regularInputFile(value, "relations");
+  if (input.stat.size > MAX_RELATIONS_BYTES) {
+    throw invalid("relations file exceeds 1 MiB");
+  }
+  let bytes;
+  try {
+    bytes = readFileSync(input.path);
+  } catch {
+    throw invalid("relations file could not be read");
+  }
+  if (bytes.length > MAX_RELATIONS_BYTES) {
+    throw invalid("relations file exceeds 1 MiB");
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw invalid("relations file must be UTF-8 JSON");
+  }
+  try {
+    return { path: input.path, value: JSON.parse(text) };
+  } catch {
+    throw invalid("relations file must contain valid JSON");
+  }
+}
+
+function canonicalPath(path) {
+  let value = path;
+  try {
+    value = resolve(realpathSync(dirname(path)), basename(path));
+  } catch {
+    // A later validation reports a missing or unsafe parent.
+  }
+  return process.platform === "win32" ? value.toLowerCase() : value;
+}
+
+function validateErPathSeparation(out, dbFile, relationsFile) {
+  const forbidden = new Set(
+    [
+      dbFile,
+      `${dbFile}-wal`,
+      `${dbFile}-shm`,
+      `${dbFile}-journal`,
+    ].map(canonicalPath),
+  );
+  if (relationsFile !== null) forbidden.add(canonicalPath(relationsFile));
+  if (forbidden.has(canonicalPath(out))) {
+    throw invalid("out must be separate from database and relation inputs");
+  }
 }
 
 function statOrNull(path) {
@@ -338,12 +423,44 @@ function runRepo(options) {
   };
 }
 
+async function runEr(options) {
+  const dbFile = resolve(process.cwd(), exactPath(options.db, "db"));
+  const out = explicitOutputPath(options.out);
+  const relations = readRelations(options.relations);
+  validateErPathSeparation(out, dbFile, relations.path);
+
+  const { prepareSqliteCli } = await import("./sqlite-cli.js");
+  prepareSqliteCli();
+  const [{ readErSnapshot }, { renderErHtml }] = await Promise.all([
+    import("./er-snapshot.js"),
+    import("./er-view.js"),
+  ]);
+  const snapshot = readErSnapshot({
+    dbFile,
+    relations: relations.value,
+    exclude: options.exclude,
+  });
+  const html = renderErHtml(snapshot, {
+    generatedAt: new Date().toISOString(),
+  });
+  writeAtomic(out, html, ER_MARKER_BYTES);
+  return {
+    out,
+    tables: snapshot.tables.length,
+    foreignKeys: snapshot.foreignKeys.length,
+    logicalRelations: snapshot.logicalRelations.length,
+    excluded: snapshot.excluded,
+    bytes: Buffer.byteLength(html, "utf8"),
+    gitIgnored: gitIgnored(out),
+  };
+}
+
 export async function run(argv) {
   const parsed = parseArguments(argv);
   if (parsed.help) return helpPayload();
-  return parsed.command === "export"
-    ? runExport(parsed.options)
-    : runRepo(parsed.options);
+  if (parsed.command === "export") return runExport(parsed.options);
+  if (parsed.command === "repo") return runRepo(parsed.options);
+  return runEr(parsed.options);
 }
 
 function printFailure(error) {

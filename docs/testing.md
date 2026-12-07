@@ -20,6 +20,7 @@ flowchart LR
 | [HTML视图测试](html-view.md#范围) | 快照、页面、导出 | 三个文件 |
 | [仓库视图测试](repo-view.md#分享前) | Git读取、页面、导出 | 三个文件 |
 | [备份恢复测试](backup.md#范围) | 备份、检查、恢复 | 两个文件 |
+| [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
 | [压缩上限测试](compaction-limit.md#限制) | 次数、现场、真实pi | 三个文件 |
 
@@ -31,6 +32,7 @@ flowchart LR
 | `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |
 | `src/html-*.js`、`src/project-store.js` | 再加HTML视图测试；改页面时用浏览器看一次 |
 | `src/*backup*.js`、`src/project-store.js`、`src/store.js`、`src/workload.js` | 再加备份恢复测试 |
+| `src/er-*.js`、`src/html-cli.js` | 再加ER网页测试 |
 | `scripts/install.js`、`src/repo-snapshot.js` | 再加安装测试 |
 | `src/compaction-policy.js`、`hosts/`、`.pi/` | 再加压缩上限测试 |
 
