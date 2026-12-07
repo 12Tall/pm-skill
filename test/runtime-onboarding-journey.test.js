@@ -299,7 +299,7 @@ function runtimeConfig(version = 1) {
       provider: `${SYNTHETIC} tester-provider-${suffix}`,
       model: `${SYNTHETIC} tester-model-${suffix}`,
     },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   };
 }
 
@@ -831,10 +831,10 @@ test("C3 runtime onboarding journey — SYNTHETIC TEST ONLY", async (t) => {
     assert.equal(sensitiveFailure.execution.stderr.includes(Buffer.from(secretSentinel)), false);
 
     const threshold = runtimeConfig(7);
-    threshold.compaction.threshold = 0.7;
-    const thresholdPath = presentCandidate(t, "invalid-threshold-0.7", threshold);
+    threshold.compaction.threshold = 0.5;
+    const thresholdPath = presentCandidate(t, "invalid-threshold-0.5", threshold);
     runtimeReject(
-      "invalid-threshold-0.7",
+      "invalid-threshold-0.5",
       ["propose", "--db", dbB, "--config", thresholdPath],
       "INVALID_CONFIG",
     );
@@ -1234,7 +1234,7 @@ function reviewRuntimeConfig(version) {
       provider: `${SYNTHETIC} review-tester-provider`,
       model: `${SYNTHETIC} review-tester-model-${changed ? "changed-v2" : "initial-v1"}`,
     },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   };
 }
 

@@ -148,7 +148,7 @@ function runtimeConfig(overrides = {}) {
     scheduler: { provider: "provider", model: "scheduler" },
     implementer: { provider: "provider", model: "implementer" },
     tester: { provider: "provider", model: "tester" },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
     ...overrides,
   };
 }

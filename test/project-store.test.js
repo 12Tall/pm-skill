@@ -507,7 +507,7 @@ test("project and runtime tables coexist and future project schema is rejected",
     scheduler: { provider: "openai", model: "scheduler" },
     implementer: { provider: "openai", model: "implementer" },
     tester: { provider: "openai", model: "tester" },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   });
   runtime.close();
   const store = new ProjectStore(directory);

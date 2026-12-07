@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
+import { DatabaseSync } from "node:sqlite";
 
 const MARK = "SYNTHETIC TEST ONLY";
 const REMOVED_NODE_ENV = [
@@ -223,7 +224,7 @@ function config(tag, overrides = {}) {
     scheduler: { provider: `${MARK} provider scheduler ${tag}`, model: `${MARK} model scheduler ${tag}` },
     implementer: { provider: `${MARK} provider implementer ${tag}`, model: `${MARK} model implementer ${tag}` },
     tester: { provider: `${MARK} provider tester ${tag}`, model: `${MARK} model tester ${tag}` },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   };
   return { ...value, ...overrides };
 }
@@ -247,6 +248,87 @@ function runtimeSnapshot(db, label) {
     profile: runtimeOk(`${label}-show`, ["show", "--db", db]),
     history: runtimeOk(`${label}-history`, ["history", "--db", db]),
   };
+}
+
+function seedStoredRuntimeDirectly(
+  dbPath,
+  {
+    config: runtimeConfig,
+    revision = 1,
+    state = "pending",
+    confirmedBy = `${MARK} legacy actor`,
+    confirmationEvidence = `${MARK} legacy explicit confirmation; fixture only`,
+    history = [],
+  },
+) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const confirmed = state === "confirmed";
+    db.prepare("DELETE FROM pm_runtime_history").run();
+    db.prepare("DELETE FROM sqlite_sequence WHERE name = 'pm_runtime_history'").run();
+    db.prepare(`
+      INSERT INTO pm_runtime_profile (
+        id, revision, state, config_json, confirmed_by, confirmation_evidence
+      ) VALUES (1, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        revision = excluded.revision,
+        state = excluded.state,
+        config_json = excluded.config_json,
+        confirmed_by = excluded.confirmed_by,
+        confirmation_evidence = excluded.confirmation_evidence
+    `).run(
+      revision,
+      state,
+      JSON.stringify(runtimeConfig),
+      confirmed ? confirmedBy : null,
+      confirmed ? confirmationEvidence : null,
+    );
+    const insertHistory = db.prepare(`
+      INSERT INTO pm_runtime_history (id, action, revision, actor, evidence)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const entry of history) {
+      insertHistory.run(
+        entry.id,
+        entry.action,
+        entry.revision,
+        entry.actor,
+        entry.evidence,
+      );
+    }
+  } finally {
+    db.close();
+  }
+}
+
+function rawStoredRuntime(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const schemaVersion = db
+      .prepare("SELECT version FROM pm_runtime_schema WHERE id = 1")
+      .get().version;
+    const profile = db
+      .prepare(`
+        SELECT revision, state, config_json, confirmed_by, confirmation_evidence
+        FROM pm_runtime_profile
+        WHERE id = 1
+      `)
+      .get();
+    const history = db
+      .prepare(`
+        SELECT id, action, revision, actor, evidence
+        FROM pm_runtime_history
+        ORDER BY id ASC
+      `)
+      .all();
+    return {
+      schemaVersion,
+      profile: profile ? { ...profile } : null,
+      history: history.map((entry) => ({ ...entry })),
+    };
+  } finally {
+    db.close();
+  }
 }
 
 function projectSnapshot(project, label) {
@@ -291,6 +373,8 @@ let dbOne;
 let dbTwo;
 let projectRevision = 0;
 let runtimeRevision = 0;
+let runtimeStage = "uninitialized";
+let projectTwoReady = false;
 let activeConfig;
 let activeConfigPath;
 
@@ -326,9 +410,14 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       ["check", "--db", dbOne, "--host", activeConfig.host, "--revision", "1"],
       "NOT_CONFIRMED",
     );
+    runtimeStage = "pending-1";
   });
 
-  await t.test("group 2: explicit current-runtime confirmation persists across CLI processes", () => {
+  await t.test("group 2: explicit current-runtime confirmation persists across CLI processes", (subtest) => {
+    if (runtimeStage !== "pending-1") {
+      subtest.skip("requires the accepted threshold-0.7 proposal from group 1");
+      return;
+    }
     const proof = confirmation(t, "alpha revision 1");
     const confirmed = runtimeOk("one-confirm-alpha", [
       "confirm", "--db", dbOne, "--revision", String(runtimeRevision),
@@ -350,9 +439,14 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       { id: 1, action: "propose", revision: 1, actor: null, evidence: null },
       { id: 2, action: "confirm", revision: 1, actor: proof.actor, evidence: proof.evidence },
     ]);
+    runtimeStage = "confirmed-1";
   });
 
-  await t.test("group 3: stale, duplicate, host, revoke, and reconfirm failures are atomic", () => {
+  await t.test("group 3: stale, duplicate, host, revoke, and reconfirm failures are atomic", (subtest) => {
+    if (runtimeStage !== "confirmed-1") {
+      subtest.skip("requires group 2 confirmation");
+      return;
+    }
     unchangedRuntimeAfterReject(
       dbOne,
       "one-confirm-stale",
@@ -400,9 +494,14 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       ["confirm", "--db", dbOne, "--revision", "1", "--by", `${MARK} actor revoked`, "--evidence", `${MARK} evidence revoked`],
       "INVALID_STATE",
     );
+    runtimeStage = "revoked-1";
   });
 
-  await t.test("group 4: changed and identical proposals clear confirmation; new proposal recovers", () => {
+  await t.test("group 4: changed and identical proposals clear confirmation; new proposal recovers", (subtest) => {
+    if (runtimeStage !== "revoked-1") {
+      subtest.skip("requires group 3 revocation");
+      return;
+    }
     activeConfig = config("beta", { dispatchMode: "external-cli" });
     activeConfigPath = showCandidate(t, "candidate-beta", activeConfig);
     let pending = runtimeOk("one-propose-beta", ["propose", "--db", dbOne, "--config", activeConfigPath]);
@@ -457,11 +556,16 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       "confirm", "--db", dbOne, "--revision", "4", "--by", recoveryProof.actor, "--evidence", recoveryProof.evidence,
     ]);
     assert.equal(runtimeOk("one-check-recovery", ["check", "--db", dbOne, "--host", activeConfig.host, "--revision", "4"]).revision, 4);
-    assert.equal(confirmed.config.compaction.threshold, 0.5);
+    assert.equal(confirmed.config.compaction.threshold, 0.7);
     assert.equal(confirmed.config.compaction.capability, "unknown");
+    runtimeStage = "confirmed-4";
   });
 
-  await t.test("group 5: divergent project/runtime revisions are isolated in both directions", () => {
+  await t.test("group 5: divergent project/runtime revisions are isolated in both directions", (subtest) => {
+    if (runtimeStage !== "confirmed-4") {
+      subtest.skip("requires group 4 recovery confirmation");
+      return;
+    }
     const runtimeBeforeProject = runtimeSnapshot(dbOne, "separation-runtime-before-project");
     const firstBatch = batch("advance project to 2", projectRevision, "U-C3-ONE");
     const appliedOne = projectOk("one-project-apply-2", ["apply", "--project", projectOne, "--file", firstBatch]);
@@ -491,9 +595,14 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     runtimeRevision = pending.revision;
     assert.equal(runtimeRevision, 5);
     assert.deepEqual(projectSnapshot(projectOne, "separation-project-after-runtime"), projectBeforeRuntime);
+    runtimeStage = "pending-5";
   });
 
-  await t.test("group 6: a second project starts empty and remains isolated", () => {
+  await t.test("group 6: a second project starts empty and remains isolated", (subtest) => {
+    if (runtimeStage !== "pending-5") {
+      subtest.skip("requires the completed first-project runtime flow");
+      return;
+    }
     const beforeProjectOne = projectSnapshot(projectOne, "isolation-one-before-two");
     projectOk("two-init", [
       "init", "--project", projectTwo,
@@ -514,9 +623,14 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     projectOk("two-project-apply", ["apply", "--project", projectTwo, "--file", twoBatch]);
     assert.deepEqual(projectSnapshot(projectOne, "isolation-one-after-two-mutation"), oneBeforeTwoMutation);
     assert.notDeepEqual(runtimeSnapshot(dbOne, "isolation-one-runtime-present"), { profile: null, history: [] });
+    projectTwoReady = true;
   });
 
-  await t.test("group 7: strict arguments and invalid v1 candidates reject before writes", () => {
+  await t.test("group 7: strict arguments and invalid v1 candidates reject before writes", (subtest) => {
+    if (!projectTwoReady) {
+      subtest.skip("requires the isolated second project from group 6");
+      return;
+    }
     const runtimeBefore = runtimeSnapshot(dbTwo, "invalid-runtime-before");
     const projectBefore = projectSnapshot(projectTwo, "invalid-project-before");
     runtimeReject("invalid-missing-config", ["propose", "--db", dbTwo], "INVALID_ARGUMENT");
@@ -534,9 +648,17 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     assert.equal(sensitiveFailure.run.stderr.includes(Buffer.from(sentinel)), false);
 
     const threshold = config("invalid-threshold");
-    threshold.compaction.threshold = 0.7;
+    threshold.compaction.threshold = 0.5;
     const thresholdPath = showCandidate(t, "invalid-threshold", threshold);
-    runtimeReject("invalid-threshold", ["propose", "--db", dbTwo, "--config", thresholdPath], "INVALID_CONFIG");
+    const thresholdFailure = runtimeReject(
+      "invalid-threshold",
+      ["propose", "--db", dbTwo, "--config", thresholdPath],
+      "INVALID_CONFIG",
+    );
+    assert.equal(
+      thresholdFailure.payload.error.message,
+      "compaction.threshold must be 0.7",
+    );
 
     const extraCap = config("invalid-cap");
     extraCap.compaction.maxPasses = 5;
@@ -547,7 +669,11 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     assert.deepEqual(projectSnapshot(projectTwo, "invalid-project-after"), projectBefore);
   });
 
-  await t.test("group 8: exact Node matrix boundary and complete nested command receipts", () => {
+  await t.test("group 8: exact Node matrix boundary and complete nested command receipts", (subtest) => {
+    if (!projectTwoReady || runtimeStage !== "pending-5") {
+      subtest.skip("requires the completed shared runtime journey");
+      return;
+    }
     assert.equal(process.platform, "linux");
     assert.equal(process.arch, "x64");
     assert.ok(["v22.13.0", "v26.13.1"].includes(process.version));
@@ -845,6 +971,238 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       expectedHistory: historySeven,
     });
   });
+
+  await t.test("group 10: a directly stored confirmed 0.5 profile checks successfully and is replaced only by 0.7", () => {
+    const projectFour = join(projects, "丁 合成旧配置项目");
+    mkdirSync(projectFour);
+    writeFileSync(join(projectFour, ".gitignore"), ".pm/\n", { flag: "wx" });
+    projectOk("legacy-four-init", [
+      "init", "--project", projectFour,
+      "--name", `${MARK} 项目丁`,
+      "--objective", `${MARK} verify directly stored legacy runtime compatibility`,
+    ]);
+    const db = projectOk("legacy-four-info", ["info", "--project", projectFour]).dbPath;
+    assert.equal(runtimeOk("legacy-four-runtime-initialize", ["show", "--db", db]), null);
+    assert.deepEqual(runtimeOk("legacy-four-runtime-empty-history", ["history", "--db", db]), []);
+    const frozenProject = projectSnapshot(projectFour, "legacy-four-project-frozen");
+
+    const legacyConfig = config("legacy-direct-0.5");
+    legacyConfig.compaction.threshold = 0.5;
+    const legacyActor = `${MARK} directly stored legacy actor`;
+    const legacyEvidence = `${MARK} directly stored explicit legacy confirmation; fixture only`;
+    const legacyHistory = [
+      { id: 1, action: "propose", revision: 1, actor: null, evidence: null },
+      {
+        id: 2,
+        action: "confirm",
+        revision: 1,
+        actor: legacyActor,
+        evidence: legacyEvidence,
+      },
+    ];
+    seedStoredRuntimeDirectly(db, {
+      config: legacyConfig,
+      revision: 1,
+      state: "confirmed",
+      confirmedBy: legacyActor,
+      confirmationEvidence: legacyEvidence,
+      history: legacyHistory,
+    });
+    const expectedLegacy = {
+      revision: 1,
+      state: "confirmed",
+      config: legacyConfig,
+      confirmedBy: legacyActor,
+      confirmationEvidence: legacyEvidence,
+    };
+    const rawLegacy = rawStoredRuntime(db);
+    assert.equal(rawLegacy.schemaVersion, 1);
+    assert.equal(JSON.parse(rawLegacy.profile.config_json).schemaVersion, 1);
+    assert.equal(JSON.parse(rawLegacy.profile.config_json).compaction.threshold, 0.5);
+    assert.deepEqual(runtimeOk("legacy-four-show-0.5", ["show", "--db", db]), expectedLegacy);
+    assert.deepEqual(
+      runtimeOk("legacy-four-check-0.5", [
+        "check", "--db", db, "--host", legacyConfig.host, "--revision", "1",
+      ]),
+      expectedLegacy,
+    );
+    assert.deepEqual(rawStoredRuntime(db), rawLegacy, "show/check must not rewrite legacy JSON");
+
+    for (const threshold of [0.5, 0.6, "0.7"]) {
+      const refused = config(`legacy-refused-${String(threshold)}`);
+      refused.compaction.threshold = threshold;
+      const refusedPath = showCandidate(
+        t,
+        `legacy-refused-${String(threshold)}`,
+        refused,
+      );
+      const before = runtimeSnapshot(db, `legacy-refused-${String(threshold)}-before`);
+      const beforeRaw = rawStoredRuntime(db);
+      const failure = runtimeReject(
+        `legacy-refused-${String(threshold)}`,
+        ["propose", "--db", db, "--config", refusedPath],
+        "INVALID_CONFIG",
+      );
+      assert.equal(
+        failure.payload.error.message,
+        "compaction.threshold must be 0.7",
+      );
+      assert.deepEqual(
+        runtimeSnapshot(db, `legacy-refused-${String(threshold)}-after`),
+        before,
+      );
+      assert.deepEqual(rawStoredRuntime(db), beforeRaw);
+    }
+
+    const replacementConfig = config("legacy-replacement-0.7");
+    const replacementPath = showCandidate(
+      t,
+      "legacy-replacement-0.7",
+      replacementConfig,
+    );
+    const replacement = runtimeOk("legacy-four-propose-replacement-0.7", [
+      "propose", "--db", db, "--config", replacementPath,
+    ]);
+    assert.deepEqual(replacement, {
+      revision: 2,
+      state: "pending",
+      config: replacementConfig,
+      confirmedBy: null,
+      confirmationEvidence: null,
+    });
+    assert.deepEqual(runtimeOk("legacy-four-history-after-replacement", ["history", "--db", db]), [
+      ...legacyHistory,
+      { id: 3, action: "propose", revision: 2, actor: null, evidence: null },
+    ]);
+    assert.equal(
+      JSON.parse(rawStoredRuntime(db).profile.config_json).compaction.threshold,
+      0.7,
+    );
+    assert.deepEqual(projectSnapshot(projectFour, "legacy-four-project-after"), frozenProject);
+  });
+
+  await t.test("group 11: CLI confirm and revoke preserve directly stored threshold 0.5", () => {
+    const confirmDb = join(fixtures, "legacy-confirm-0.5.sqlite");
+    assert.equal(runtimeOk("legacy-confirm-initialize", ["show", "--db", confirmDb]), null);
+    const confirmConfig = config("legacy-confirm-0.5");
+    confirmConfig.compaction.threshold = 0.5;
+    seedStoredRuntimeDirectly(confirmDb, {
+      config: confirmConfig,
+      revision: 8,
+      state: "pending",
+    });
+    const confirmed = runtimeOk("legacy-confirm-direct-0.5", [
+      "confirm", "--db", confirmDb, "--revision", "8",
+      "--by", `${MARK} legacy confirm actor`,
+      "--evidence", `${MARK} legacy confirm evidence; fixture only`,
+    ]);
+    assert.equal(confirmed.state, "confirmed");
+    assert.equal(confirmed.config.compaction.threshold, 0.5);
+    assert.equal(
+      JSON.parse(rawStoredRuntime(confirmDb).profile.config_json).compaction.threshold,
+      0.5,
+    );
+
+    const revokeDb = join(fixtures, "legacy-revoke-0.5.sqlite");
+    assert.equal(runtimeOk("legacy-revoke-initialize", ["show", "--db", revokeDb]), null);
+    const revokeConfig = config("legacy-revoke-0.5");
+    revokeConfig.compaction.threshold = 0.5;
+    seedStoredRuntimeDirectly(revokeDb, {
+      config: revokeConfig,
+      revision: 9,
+      state: "pending",
+    });
+    const revoked = runtimeOk("legacy-revoke-direct-0.5", [
+      "revoke", "--db", revokeDb, "--reason", `${MARK} legacy revoke reason`,
+    ]);
+    assert.equal(revoked.state, "revoked");
+    assert.equal(revoked.config.compaction.threshold, 0.5);
+    assert.equal(
+      JSON.parse(rawStoredRuntime(revokeDb).profile.config_json).compaction.threshold,
+      0.5,
+    );
+  });
+
+  await t.test("group 12: every CLI stored read rejects other thresholds as INVALID_STATE without writes", () => {
+    const operations = [
+      {
+        name: "show",
+        state: "pending",
+        args: (db) => ["show", "--db", db],
+      },
+      {
+        name: "confirm",
+        state: "pending",
+        args: (db) => [
+          "confirm", "--db", db, "--revision", "11",
+          "--by", `${MARK} invalid stored actor`,
+          "--evidence", `${MARK} invalid stored evidence; fixture only`,
+        ],
+      },
+      {
+        name: "revoke",
+        state: "pending",
+        args: (db) => [
+          "revoke", "--db", db, "--reason", `${MARK} invalid stored reason`,
+        ],
+      },
+      {
+        name: "check",
+        state: "confirmed",
+        args: (db, runtimeConfig) => [
+          "check", "--db", db, "--host", runtimeConfig.host, "--revision", "11",
+        ],
+      },
+    ];
+
+    for (const threshold of [0.6, "0.7"]) {
+      for (const operation of operations) {
+        const suffix = `${operation.name}-${String(threshold)}`;
+        const db = join(fixtures, `invalid-stored-${suffix}.sqlite`);
+        assert.equal(
+          runtimeOk(`invalid-stored-${suffix}-initialize`, ["show", "--db", db]),
+          null,
+        );
+        const invalidConfig = config(`invalid-stored-${suffix}`);
+        invalidConfig.compaction.threshold = threshold;
+        seedStoredRuntimeDirectly(db, {
+          config: invalidConfig,
+          revision: 11,
+          state: operation.state,
+        });
+        const before = rawStoredRuntime(db);
+        runtimeReject(
+          `invalid-stored-${suffix}`,
+          operation.args(db, invalidConfig),
+          "INVALID_STATE",
+        );
+        assert.deepEqual(rawStoredRuntime(db), before);
+      }
+    }
+
+    const malformedLegacyDb = join(fixtures, "invalid-stored-legacy-fields.sqlite");
+    assert.equal(
+      runtimeOk("invalid-stored-legacy-fields-initialize", [
+        "show", "--db", malformedLegacyDb,
+      ]),
+      null,
+    );
+    const malformedLegacy = config("invalid-stored-legacy-fields");
+    malformedLegacy.compaction.threshold = 0.5;
+    malformedLegacy.scheduler.unexpected = true;
+    seedStoredRuntimeDirectly(malformedLegacyDb, {
+      config: malformedLegacy,
+      revision: 12,
+      state: "pending",
+    });
+    const malformedBefore = rawStoredRuntime(malformedLegacyDb);
+    runtimeReject(
+      "invalid-stored-legacy-fields-show",
+      ["show", "--db", malformedLegacyDb],
+      "INVALID_STATE",
+    );
+    assert.deepEqual(rawStoredRuntime(malformedLegacyDb), malformedBefore);
+  });
 });
 
 function focusedRuntimeConfig(kind) {
@@ -865,7 +1223,7 @@ function focusedRuntimeConfig(kind) {
       provider: `${MARK} focused tester provider`,
       model: `${MARK} focused tester model ${changed ? "changed" : "first"}`,
     },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   };
 }
 

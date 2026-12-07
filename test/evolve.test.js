@@ -104,7 +104,7 @@ function runtimeConfig() {
     scheduler: { provider: "fake", model: "scheduler" },
     implementer: { provider: "fake", model: "implementer" },
     tester: { provider: "fake", model: "tester" },
-    compaction: { threshold: 0.5, capability: "unknown" },
+    compaction: { threshold: 0.7, capability: "unknown" },
   };
 }
 

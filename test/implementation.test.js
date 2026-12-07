@@ -10,8 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { validateConfig } from "../src/runtime-config.js";
+import {
+  validateConfig,
+  validateStoredConfig,
+} from "../src/runtime-config.js";
 import { RuntimeStore } from "../src/store.js";
 
 const root = new URL("..", import.meta.url);
@@ -43,7 +47,9 @@ function temporaryDirectory(t) {
 function assertCliError(result, code) {
   assert.notEqual(result.status, 0);
   assert.equal(result.stdout, "");
-  assert.equal(JSON.parse(result.stderr).error.code, code);
+  const payload = JSON.parse(result.stderr);
+  assert.equal(payload.error.code, code);
+  return payload;
 }
 
 test("validateConfig normalizes strings and returns an independent object", () => {
@@ -52,6 +58,7 @@ test("validateConfig normalizes strings and returns an independent object", () =
   const validated = validateConfig(input);
   assert.equal(validated.host, "custom-host");
   assert.equal(validated.scheduler.provider, "openai-codex");
+  assert.equal(validated.compaction.threshold, 0.7);
   assert.notEqual(validated, input);
   assert.notEqual(validated.scheduler, input.scheduler);
   input.scheduler.model = "changed";
@@ -76,6 +83,12 @@ test("validateConfig rejects missing, unknown, sensitive, and invalid fields", (
   const threshold = config();
   threshold.compaction.threshold = 0.49;
   assert.throws(() => validateConfig(threshold), expectCode("INVALID_CONFIG"));
+  const stringThreshold = config();
+  stringThreshold.compaction.threshold = "0.7";
+  assert.throws(
+    () => validateConfig(stringThreshold),
+    expectCode("INVALID_CONFIG"),
+  );
   const accessor = config();
   Object.defineProperty(accessor, "host", {
     enumerable: true,
@@ -84,6 +97,149 @@ test("validateConfig rejects missing, unknown, sensitive, and invalid fields", (
     },
   });
   assert.throws(() => validateConfig(accessor), expectCode("INVALID_CONFIG"));
+});
+
+test("stored 0.5 profile remains readable through API and CLI without rewrite", (t) => {
+  const directory = temporaryDirectory(t);
+  const dbPath = join(directory, "runtime.sqlite");
+  const legacyConfig = config();
+  legacyConfig.compaction.threshold = 0.5;
+  const validatedLegacy = validateStoredConfig(legacyConfig);
+  assert.deepEqual(validatedLegacy, legacyConfig);
+  assert.notEqual(validatedLegacy, legacyConfig);
+
+  const malformedLegacy = JSON.parse(JSON.stringify(legacyConfig));
+  malformedLegacy.scheduler.token = "still invalid";
+  assert.throws(
+    () => validateStoredConfig(malformedLegacy),
+    expectCode("INVALID_CONFIG"),
+  );
+
+  const configJson = JSON.stringify(legacyConfig);
+  const setup = new RuntimeStore(dbPath);
+  setup.close();
+  const database = new DatabaseSync(dbPath);
+  try {
+    database
+      .prepare(`
+        INSERT INTO pm_runtime_profile (
+          id, revision, state, config_json, confirmed_by, confirmation_evidence
+        ) VALUES (1, 4, 'pending', ?, NULL, NULL)
+      `)
+      .run(configJson);
+  } finally {
+    database.close();
+  }
+
+  const reader = new RuntimeStore(dbPath);
+  try {
+    const pending = reader.get();
+    assert.equal(pending.revision, 4);
+    assert.equal(pending.state, "pending");
+    assert.equal(pending.config.compaction.threshold, 0.5);
+  } finally {
+    reader.close();
+  }
+
+  const shown = runCli(["show", "--db", dbPath]);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.equal(JSON.parse(shown.stdout).config.compaction.threshold, 0.5);
+
+  const confirmed = runCli([
+    "confirm",
+    "--db",
+    dbPath,
+    "--revision",
+    "4",
+    "--by",
+    "legacy-user",
+    "--evidence",
+    "legacy approval",
+  ]);
+  assert.equal(confirmed.status, 0, confirmed.stderr);
+  assert.equal(JSON.parse(confirmed.stdout).config.compaction.threshold, 0.5);
+
+  const checked = runCli([
+    "check",
+    "--db",
+    dbPath,
+    "--host",
+    legacyConfig.host,
+    "--revision",
+    "4",
+  ]);
+  assert.equal(checked.status, 0, checked.stderr);
+  assert.equal(JSON.parse(checked.stdout).config.compaction.threshold, 0.5);
+
+  const revoked = runCli([
+    "revoke",
+    "--db",
+    dbPath,
+    "--reason",
+    "legacy configuration retired",
+  ]);
+  assert.equal(revoked.status, 0, revoked.stderr);
+  assert.equal(JSON.parse(revoked.stdout).config.compaction.threshold, 0.5);
+
+  const verify = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.equal(
+      verify
+        .prepare("SELECT config_json FROM pm_runtime_profile WHERE id = 1")
+        .get().config_json,
+      configJson,
+    );
+    assert.equal(
+      verify.prepare("SELECT version FROM pm_runtime_schema WHERE id = 1").get()
+        .version,
+      1,
+    );
+  } finally {
+    verify.close();
+  }
+});
+
+test("new 0.5 proposals are rejected atomically by API and CLI", (t) => {
+  const directory = temporaryDirectory(t);
+  const dbPath = join(directory, "runtime.sqlite");
+  const legacyCandidate = config();
+  legacyCandidate.compaction.threshold = 0.5;
+  const thresholdError = (error) =>
+    error?.code === "INVALID_CONFIG" &&
+    error.message === "compaction.threshold must be 0.7";
+
+  assert.throws(() => validateConfig(legacyCandidate), thresholdError);
+
+  const store = new RuntimeStore(dbPath);
+  let beforeProfile;
+  let beforeHistory;
+  try {
+    store.propose(config());
+    store.confirm({ revision: 1, actor: "user", evidence: "yes" });
+    beforeProfile = store.get();
+    beforeHistory = store.history();
+    assert.throws(() => store.propose(legacyCandidate), thresholdError);
+    assert.deepEqual(store.get(), beforeProfile);
+    assert.deepEqual(store.history(), beforeHistory);
+  } finally {
+    store.close();
+  }
+
+  const configPath = join(directory, "legacy-candidate.json");
+  writeFileSync(configPath, JSON.stringify(legacyCandidate));
+  const failure = assertCliError(
+    runCli(["propose", "--db", dbPath, "--config", configPath]),
+    "INVALID_CONFIG",
+  );
+  assert.equal(failure.error.message, "compaction.threshold must be 0.7");
+
+  const reopened = new RuntimeStore(dbPath);
+  try {
+    assert.deepEqual(reopened.get(), beforeProfile);
+    assert.deepEqual(reopened.history(), beforeHistory);
+  } finally {
+    reopened.close();
+  }
 });
 
 test("store lifecycle requires a fresh proposal after revocation", () => {

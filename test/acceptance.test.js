@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { validateConfig } from "../src/runtime-config.js";
+import * as runtimeConfigModule from "../src/runtime-config.js";
 import { RuntimeStore } from "../src/store.js";
+
+const { validateConfig } = runtimeConfigModule;
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = fileURLToPath(new URL("../src/cli.js", import.meta.url));
@@ -37,7 +39,25 @@ function freshDirectory() {
 
 function candidate(overrides = {}) {
   const value = JSON.parse(readFileSync(examplePath, "utf8"));
-  return { ...value, ...overrides };
+  const compactionOverrides = overrides.compaction ?? {};
+  return {
+    ...value,
+    ...overrides,
+    compaction: {
+      ...value.compaction,
+      ...compactionOverrides,
+      threshold: Object.hasOwn(compactionOverrides, "threshold")
+        ? compactionOverrides.threshold
+        : 0.7,
+    },
+  };
+}
+
+function candidateAtThreshold(threshold, overrides = {}) {
+  return candidate({
+    ...overrides,
+    compaction: { ...(overrides.compaction ?? {}), threshold },
+  });
 }
 
 function expectCode(code) {
@@ -55,6 +75,100 @@ function runCli(args, options = {}) {
 function parseSingleJsonLine(text) {
   assert.equal(text.trim().split("\n").length, 1);
   return JSON.parse(text);
+}
+
+function initializeRuntimeDatabase(dbPath) {
+  const store = new RuntimeStore(dbPath);
+  store.close();
+}
+
+function seedStoredProfile(
+  dbPath,
+  {
+    config,
+    revision = 1,
+    state = "pending",
+    confirmedBy = "legacy-owner",
+    confirmationEvidence = "legacy explicit approval",
+    history = [],
+  },
+) {
+  initializeRuntimeDatabase(dbPath);
+  const db = new DatabaseSync(dbPath);
+  try {
+    const isConfirmed = state === "confirmed";
+    db.prepare("DELETE FROM pm_runtime_history").run();
+    db.prepare("DELETE FROM sqlite_sequence WHERE name = 'pm_runtime_history'").run();
+    db.prepare(`
+      INSERT INTO pm_runtime_profile (
+        id, revision, state, config_json, confirmed_by, confirmation_evidence
+      ) VALUES (1, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        revision = excluded.revision,
+        state = excluded.state,
+        config_json = excluded.config_json,
+        confirmed_by = excluded.confirmed_by,
+        confirmation_evidence = excluded.confirmation_evidence
+    `).run(
+      revision,
+      state,
+      JSON.stringify(config),
+      isConfirmed ? confirmedBy : null,
+      isConfirmed ? confirmationEvidence : null,
+    );
+    const insertHistory = db.prepare(`
+      INSERT INTO pm_runtime_history (id, action, revision, actor, evidence)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const entry of history) {
+      insertHistory.run(
+        entry.id,
+        entry.action,
+        entry.revision,
+        entry.actor,
+        entry.evidence,
+      );
+    }
+  } finally {
+    db.close();
+  }
+}
+
+function rawRuntimeSnapshot(dbPath) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const schema = db
+      .prepare("SELECT version FROM pm_runtime_schema WHERE id = 1")
+      .get();
+    const profile = db
+      .prepare(`
+        SELECT revision, state, config_json, confirmed_by, confirmation_evidence
+        FROM pm_runtime_profile
+        WHERE id = 1
+      `)
+      .get();
+    const history = db
+      .prepare(`
+        SELECT id, action, revision, actor, evidence
+        FROM pm_runtime_history
+        ORDER BY id ASC
+      `)
+      .all();
+    return {
+      schemaVersion: schema.version,
+      profile: profile ? { ...profile } : null,
+      history: history.map((entry) => ({ ...entry })),
+    };
+  } finally {
+    db.close();
+  }
+}
+
+function thresholdError(error) {
+  return (
+    error?.code === "INVALID_CONFIG" &&
+    error?.message === "compaction.threshold must be 0.7"
+  );
 }
 
 function assertCliFailure(result, code) {
@@ -153,6 +267,314 @@ function concurrentProposer(dbPath, host) {
   return { child, ready, result };
 }
 
+test("runtime example remains schema version 1 and declares numeric threshold 0.7", () => {
+  const example = JSON.parse(readFileSync(examplePath, "utf8"));
+  assert.equal(example.schemaVersion, 1);
+  assert.equal(example.compaction.threshold, 0.7);
+  assert.equal(typeof example.compaction.threshold, "number");
+});
+
+test("candidate validation accepts only numeric threshold 0.7 with the exact error message", () => {
+  const accepted = validateConfig(candidateAtThreshold(0.7));
+  assert.equal(accepted.schemaVersion, 1);
+  assert.equal(accepted.compaction.threshold, 0.7);
+
+  for (const threshold of [0.5, 0.6, "0.7"]) {
+    assert.throws(
+      () => validateConfig(candidateAtThreshold(threshold)),
+      thresholdError,
+      `candidate threshold ${JSON.stringify(threshold)} must be rejected`,
+    );
+  }
+});
+
+test("validateStoredConfig accepts numeric 0.5 and 0.7 without rewriting either value", () => {
+  const validateStoredConfig = runtimeConfigModule.validateStoredConfig;
+  assert.equal(typeof validateStoredConfig, "function");
+
+  for (const threshold of [0.5, 0.7]) {
+    const input = candidateAtThreshold(threshold);
+    const validated = validateStoredConfig(input);
+    assert.equal(validated.schemaVersion, 1);
+    assert.equal(validated.compaction.threshold, threshold);
+    assert.notEqual(validated, input);
+    assert.notEqual(validated.compaction, input.compaction);
+  }
+
+  for (const threshold of [0.6, "0.7"]) {
+    assert.throws(
+      () => validateStoredConfig(candidateAtThreshold(threshold)),
+      expectCode("INVALID_CONFIG"),
+    );
+  }
+
+  const malformedLegacy = candidateAtThreshold(0.5);
+  malformedLegacy.scheduler.unexpected = true;
+  assert.throws(
+    () => validateStoredConfig(malformedLegacy),
+    expectCode("INVALID_CONFIG"),
+  );
+});
+
+test("RuntimeStore.propose accepts threshold 0.7 and returns it unchanged", () => {
+  const store = new RuntimeStore(":memory:");
+  try {
+    const proposed = store.propose(candidateAtThreshold(0.7));
+    assert.equal(proposed.revision, 1);
+    assert.equal(proposed.state, "pending");
+    assert.equal(proposed.config.compaction.threshold, 0.7);
+    assert.equal(proposed.config.schemaVersion, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test("refused API proposals leave a confirmed legacy profile, revision, and history unchanged", () => {
+  const directory = freshDirectory();
+  const dbPath = join(directory, "runtime.sqlite");
+  const legacyConfig = candidateAtThreshold(0.5, { host: "legacy-api" });
+  const legacyHistory = [
+    { id: 1, action: "propose", revision: 4, actor: null, evidence: null },
+    {
+      id: 2,
+      action: "confirm",
+      revision: 4,
+      actor: "legacy-owner",
+      evidence: "legacy explicit approval",
+    },
+  ];
+  seedStoredProfile(dbPath, {
+    config: legacyConfig,
+    revision: 4,
+    state: "confirmed",
+    history: legacyHistory,
+  });
+
+  const store = new RuntimeStore(dbPath);
+  try {
+    const beforeProfile = store.get();
+    const beforeHistory = store.history();
+    const beforeRaw = rawRuntimeSnapshot(dbPath);
+    for (const threshold of [0.5, 0.6, "0.7"]) {
+      assert.throws(
+        () => store.propose(candidateAtThreshold(threshold, { host: "refused-api" })),
+        thresholdError,
+      );
+      assert.deepEqual(store.get(), beforeProfile);
+      assert.deepEqual(store.history(), beforeHistory);
+      assert.deepEqual(rawRuntimeSnapshot(dbPath), beforeRaw);
+    }
+  } finally {
+    store.close();
+  }
+});
+
+test("stored numeric thresholds 0.5 and 0.7 work through every RuntimeStore read path", () => {
+  for (const threshold of [0.5, 0.7]) {
+    const getPath = join(freshDirectory(), "get.sqlite");
+    const getConfig = candidateAtThreshold(threshold, { host: `get-${threshold}` });
+    seedStoredProfile(getPath, { config: getConfig, revision: 3 });
+    const getBefore = rawRuntimeSnapshot(getPath);
+    const getStore = new RuntimeStore(getPath);
+    try {
+      assert.equal(getStore.get().config.compaction.threshold, threshold);
+    } finally {
+      getStore.close();
+    }
+    assert.deepEqual(rawRuntimeSnapshot(getPath), getBefore);
+
+    const confirmPath = join(freshDirectory(), "confirm.sqlite");
+    const confirmConfig = candidateAtThreshold(threshold, {
+      host: `confirm-${threshold}`,
+    });
+    seedStoredProfile(confirmPath, { config: confirmConfig, revision: 5 });
+    const confirmStore = new RuntimeStore(confirmPath);
+    try {
+      const confirmed = confirmStore.confirm({
+        revision: 5,
+        actor: "owner",
+        evidence: "explicit approval",
+      });
+      assert.equal(confirmed.state, "confirmed");
+      assert.equal(confirmed.config.compaction.threshold, threshold);
+    } finally {
+      confirmStore.close();
+    }
+    const confirmedRaw = rawRuntimeSnapshot(confirmPath);
+    assert.equal(confirmedRaw.schemaVersion, 1);
+    assert.equal(
+      JSON.parse(confirmedRaw.profile.config_json).compaction.threshold,
+      threshold,
+    );
+
+    const revokePath = join(freshDirectory(), "revoke.sqlite");
+    const revokeConfig = candidateAtThreshold(threshold, {
+      host: `revoke-${threshold}`,
+    });
+    seedStoredProfile(revokePath, {
+      config: revokeConfig,
+      revision: 6,
+      state: "confirmed",
+    });
+    const revokeStore = new RuntimeStore(revokePath);
+    try {
+      const revoked = revokeStore.revoke({ reason: "synthetic change" });
+      assert.equal(revoked.state, "revoked");
+      assert.equal(revoked.config.compaction.threshold, threshold);
+    } finally {
+      revokeStore.close();
+    }
+    assert.equal(
+      JSON.parse(rawRuntimeSnapshot(revokePath).profile.config_json).compaction
+        .threshold,
+      threshold,
+    );
+
+    const assertPath = join(freshDirectory(), "assert.sqlite");
+    const assertConfig = candidateAtThreshold(threshold, {
+      host: `assert-${threshold}`,
+    });
+    seedStoredProfile(assertPath, {
+      config: assertConfig,
+      revision: 7,
+      state: "confirmed",
+    });
+    const assertBefore = rawRuntimeSnapshot(assertPath);
+    const assertStore = new RuntimeStore(assertPath);
+    try {
+      const checked = assertStore.assertConfirmed({
+        host: assertConfig.host,
+        revision: 7,
+      });
+      assert.equal(checked.config.compaction.threshold, threshold);
+    } finally {
+      assertStore.close();
+    }
+    assert.deepEqual(rawRuntimeSnapshot(assertPath), assertBefore);
+  }
+});
+
+test("invalid stored thresholds fail every RuntimeStore read path atomically", () => {
+  const operations = [
+    {
+      name: "get",
+      state: "pending",
+      invoke: (store) => store.get(),
+    },
+    {
+      name: "confirm",
+      state: "pending",
+      invoke: (store) =>
+        store.confirm({ revision: 9, actor: "owner", evidence: "yes" }),
+    },
+    {
+      name: "revoke",
+      state: "pending",
+      invoke: (store) => store.revoke({ reason: "change" }),
+    },
+    {
+      name: "assertConfirmed",
+      state: "confirmed",
+      invoke: (store, config) =>
+        store.assertConfirmed({ host: config.host, revision: 9 }),
+    },
+  ];
+
+  for (const threshold of [0.6, "0.7"]) {
+    for (const operation of operations) {
+      const directory = freshDirectory();
+      const dbPath = join(directory, `${operation.name}.sqlite`);
+      const config = candidateAtThreshold(threshold, {
+        host: `${operation.name}-${String(threshold)}`,
+      });
+      seedStoredProfile(dbPath, {
+        config,
+        revision: 9,
+        state: operation.state,
+      });
+      const before = rawRuntimeSnapshot(dbPath);
+      const store = new RuntimeStore(dbPath);
+      try {
+        assert.throws(
+          () => operation.invoke(store, config),
+          expectCode("INVALID_STATE"),
+          `${operation.name} must reject stored threshold ${JSON.stringify(threshold)}`,
+        );
+      } finally {
+        store.close();
+      }
+      assert.deepEqual(rawRuntimeSnapshot(dbPath), before);
+    }
+  }
+});
+
+test("stored threshold 0.5 keeps strict validation for every other field", () => {
+  const directory = freshDirectory();
+  const dbPath = join(directory, "runtime.sqlite");
+  const malformed = candidateAtThreshold(0.5);
+  malformed.implementer.unexpected = "still invalid";
+  seedStoredProfile(dbPath, { config: malformed });
+  const before = rawRuntimeSnapshot(dbPath);
+  const store = new RuntimeStore(dbPath);
+  try {
+    assert.throws(() => store.get(), expectCode("INVALID_STATE"));
+  } finally {
+    store.close();
+  }
+  assert.deepEqual(rawRuntimeSnapshot(dbPath), before);
+});
+
+test("a threshold 0.7 proposal replaces confirmed stored 0.5 with a new pending revision", () => {
+  const directory = freshDirectory();
+  const dbPath = join(directory, "runtime.sqlite");
+  const legacyConfig = candidateAtThreshold(0.5, { host: "legacy-host" });
+  seedStoredProfile(dbPath, {
+    config: legacyConfig,
+    revision: 12,
+    state: "confirmed",
+    confirmedBy: "legacy-owner",
+    confirmationEvidence: "legacy explicit approval",
+    history: [
+      { id: 1, action: "propose", revision: 12, actor: null, evidence: null },
+      {
+        id: 2,
+        action: "confirm",
+        revision: 12,
+        actor: "legacy-owner",
+        evidence: "legacy explicit approval",
+      },
+    ],
+  });
+
+  const store = new RuntimeStore(dbPath);
+  try {
+    const pending = store.propose(
+      candidateAtThreshold(0.7, { host: "replacement-host" }),
+    );
+    assert.equal(pending.revision, 13);
+    assert.equal(pending.state, "pending");
+    assert.equal(pending.config.compaction.threshold, 0.7);
+    assert.equal(pending.confirmedBy, null);
+    assert.equal(pending.confirmationEvidence, null);
+    assert.deepEqual(store.history(), [
+      { id: 1, action: "propose", revision: 12, actor: null, evidence: null },
+      {
+        id: 2,
+        action: "confirm",
+        revision: 12,
+        actor: "legacy-owner",
+        evidence: "legacy explicit approval",
+      },
+      { id: 3, action: "propose", revision: 13, actor: null, evidence: null },
+    ]);
+  } finally {
+    store.close();
+  }
+  const raw = rawRuntimeSnapshot(dbPath);
+  assert.equal(raw.schemaVersion, 1);
+  assert.equal(JSON.parse(raw.profile.config_json).compaction.threshold, 0.7);
+});
+
 test("candidate validation is strict, normalized, and returns a detached JSON object", () => {
   const input = candidate({ host: "  custom-agent  ", dispatchMode: "manual" });
   input.scheduler.provider = " provider ";
@@ -162,6 +584,7 @@ test("candidate validation is strict, normalized, and returns a detached JSON ob
   assert.equal(validated.host, "custom-agent");
   assert.equal(validated.scheduler.provider, "provider");
   assert.equal(validated.dispatchMode, "manual");
+  assert.equal(validated.compaction.threshold, 0.7);
   assert.equal(validated.compaction.capability, "unsupported");
   assert.notEqual(validated, input);
   assert.notEqual(validated.scheduler, input.scheduler);
@@ -187,7 +610,7 @@ test("missing, malformed, and unknown sensitive candidate fields are rejected wi
   cases.push(nestedSecret);
 
   const badThreshold = candidate();
-  badThreshold.compaction.threshold = "0.5";
+  badThreshold.compaction.threshold = "0.7";
   cases.push(badThreshold);
   cases.push(candidate({ dispatchMode: "automatic" }));
   cases.push(candidate({ host: " ".repeat(3) }));
@@ -601,6 +1024,137 @@ test("CLI performs the complete persisted pending-confirmed-revoked flow", () =>
   const profile = parseSingleJsonLine(shown.stdout);
   assert.equal(profile.state, "revoked");
   assert.equal(profile.confirmedBy, null);
+});
+
+test("CLI proposal threshold rejections are exact and leave a legacy profile plus history unchanged", () => {
+  const directory = freshDirectory();
+  const dbPath = join(directory, "runtime.sqlite");
+  const legacyConfig = candidateAtThreshold(0.5, { host: "legacy-cli" });
+  seedStoredProfile(dbPath, {
+    config: legacyConfig,
+    revision: 4,
+    state: "confirmed",
+    history: [
+      { id: 1, action: "propose", revision: 4, actor: null, evidence: null },
+      {
+        id: 2,
+        action: "confirm",
+        revision: 4,
+        actor: "legacy-owner",
+        evidence: "legacy explicit approval",
+      },
+    ],
+  });
+
+  for (const threshold of [0.5, 0.6, "0.7"]) {
+    const configPath = join(directory, `candidate-${String(threshold)}.json`);
+    writeFileSync(
+      configPath,
+      JSON.stringify(candidateAtThreshold(threshold, { host: "refused-cli" })),
+    );
+    const before = rawRuntimeSnapshot(dbPath);
+    const payload = assertCliFailure(
+      runCli(["propose", "--db", dbPath, "--config", configPath]),
+      "INVALID_CONFIG",
+    );
+    assert.equal(payload.error.message, "compaction.threshold must be 0.7");
+    assert.deepEqual(rawRuntimeSnapshot(dbPath), before);
+  }
+});
+
+test("CLI stored-profile commands accept 0.5 and 0.7 and reject other thresholds atomically", () => {
+  const validOperations = [
+    {
+      name: "show",
+      state: "pending",
+      args: (dbPath) => ["show", "--db", dbPath],
+    },
+    {
+      name: "confirm",
+      state: "pending",
+      args: (dbPath) => [
+        "confirm",
+        "--db",
+        dbPath,
+        "--revision",
+        "8",
+        "--by",
+        "owner",
+        "--evidence",
+        "explicit approval",
+      ],
+    },
+    {
+      name: "revoke",
+      state: "pending",
+      args: (dbPath) => ["revoke", "--db", dbPath, "--reason", "change"],
+    },
+    {
+      name: "check",
+      state: "confirmed",
+      args: (dbPath, config) => [
+        "check",
+        "--db",
+        dbPath,
+        "--host",
+        config.host,
+        "--revision",
+        "8",
+      ],
+    },
+  ];
+
+  for (const threshold of [0.5, 0.7]) {
+    for (const operation of validOperations) {
+      const directory = freshDirectory();
+      const dbPath = join(directory, `${operation.name}.sqlite`);
+      const config = candidateAtThreshold(threshold, {
+        host: `cli-${operation.name}-${threshold}`,
+      });
+      seedStoredProfile(dbPath, {
+        config,
+        revision: 8,
+        state: operation.state,
+      });
+      const before = rawRuntimeSnapshot(dbPath);
+      const result = runCli(operation.args(dbPath, config));
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(
+        parseSingleJsonLine(result.stdout).config.compaction.threshold,
+        threshold,
+      );
+      if (operation.name === "show" || operation.name === "check") {
+        assert.deepEqual(rawRuntimeSnapshot(dbPath), before);
+      } else {
+        assert.equal(
+          JSON.parse(rawRuntimeSnapshot(dbPath).profile.config_json).compaction
+            .threshold,
+          threshold,
+        );
+      }
+    }
+  }
+
+  for (const threshold of [0.6, "0.7"]) {
+    for (const operation of validOperations) {
+      const directory = freshDirectory();
+      const dbPath = join(directory, `${operation.name}.sqlite`);
+      const config = candidateAtThreshold(threshold, {
+        host: `cli-invalid-${operation.name}-${String(threshold)}`,
+      });
+      seedStoredProfile(dbPath, {
+        config,
+        revision: 8,
+        state: operation.state,
+      });
+      const before = rawRuntimeSnapshot(dbPath);
+      assertCliFailure(
+        runCli(operation.args(dbPath, config)),
+        "INVALID_STATE",
+      );
+      assert.deepEqual(rawRuntimeSnapshot(dbPath), before);
+    }
+  }
 });
 
 test("CLI strictly rejects unknown commands, unknown/duplicate/missing options, extra arguments, and bad revisions", () => {

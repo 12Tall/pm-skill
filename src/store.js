@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { validateConfig } from "./runtime-config.js";
+import { validateConfig, validateStoredConfig } from "./runtime-config.js";
 
 const SCHEMA_VERSION = 1;
 const STATES = new Set(["pending", "confirmed", "revoked"]);
@@ -61,7 +61,7 @@ function parseProfile(row) {
 
   let config;
   try {
-    config = validateConfig(JSON.parse(row.config_json));
+    config = validateStoredConfig(JSON.parse(row.config_json));
   } catch {
     throw codedError("INVALID_STATE", "stored runtime profile is invalid");
   }

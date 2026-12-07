@@ -66,7 +66,7 @@ function validateModel(value, name) {
   };
 }
 
-function validateConfigUnchecked(config) {
+function validateConfigUnchecked(config, allowLegacyThreshold) {
   assertObject(config, "config");
   assertExactKeys(config, ROOT_KEYS, "config");
 
@@ -85,8 +85,12 @@ function validateConfigUnchecked(config) {
 
   assertObject(config.compaction, "compaction");
   assertExactKeys(config.compaction, COMPACTION_KEYS, "compaction");
-  if (config.compaction.threshold !== 0.5) {
-    throw invalid("compaction.threshold must be 0.5");
+  const threshold = config.compaction.threshold;
+  if (
+    threshold !== 0.7 &&
+    (!allowLegacyThreshold || threshold !== 0.5)
+  ) {
+    throw invalid("compaction.threshold must be 0.7");
   }
   if (!COMPACTION_CAPABILITIES.has(config.compaction.capability)) {
     throw invalid("compaction.capability is invalid");
@@ -100,17 +104,25 @@ function validateConfigUnchecked(config) {
     implementer,
     tester,
     compaction: {
-      threshold: 0.5,
+      threshold,
       capability: config.compaction.capability,
     },
   };
 }
 
-export function validateConfig(config) {
+function validate(config, allowLegacyThreshold) {
   try {
-    return validateConfigUnchecked(config);
+    return validateConfigUnchecked(config, allowLegacyThreshold);
   } catch (error) {
     if (error?.code === "INVALID_CONFIG") throw error;
     throw invalid("config is invalid");
   }
+}
+
+export function validateConfig(config) {
+  return validate(config, false);
+}
+
+export function validateStoredConfig(config) {
+  return validate(config, true);
 }

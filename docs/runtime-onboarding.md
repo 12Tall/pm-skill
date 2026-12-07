@@ -73,7 +73,7 @@ project-cli.js info ─► dbPath ─► cli.js --db <dbPath>      同一文件�
 | `scheduler` `implementer` `tester` | `{provider, model}` | 按实际填写 |
 | `dispatchMode` | `host` / `manual` | 只记录偏好 |
 | | `external-cli` | 供[本仓库的自进化循环](evolution.md)使用，要求host为`pi` |
-| `compaction.threshold` | `0.5` | v1格式固定值，代码拒绝其它值；不控制pi的70%触发点 |
+| `compaction.threshold` | `0.7` | 新提案只接受此值；已存的`0.5`仍可读取、确认与检查，直到重新提案；只是声明，不控制pi的触发点 |
 | `compaction.capability` | `unknown` / `supported` / `unsupported` | 声明；写`supported`不会启用压缩 |
 
 不放API key、token或endpoint凭据。未声明字段会被拒绝。配置文件是数据，不当命令执行。
