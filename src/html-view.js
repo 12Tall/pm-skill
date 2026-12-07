@@ -1433,7 +1433,7 @@ export function renderPlanHtml(snapshot, options) {
   const rootMeta =
     model.rootId === null
       ? "全部计划"
-      : `分支 ${escapeText(cleanText(model.rootId))}`;
+      : `只含所选分支 ${escapeText(cleanText(model.rootId))}`;
   const questions = checkedOptions.details
     ? renderQuestions(model.openQuestions)
     : "";

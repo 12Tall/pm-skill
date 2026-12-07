@@ -1898,7 +1898,7 @@ export function renderGanttHtml(schedule, options) {
     }
   }
   const rootMeta =
-    model.rootId === null ? "全部计划" : `分支 ${escapeText(cleanText(model.rootId))}`;
+    model.rootId === null ? "全部计划" : `只含所选分支 ${escapeText(cleanText(model.rootId))}`;
   const statusOptions = STATES.map(
     (state) => `<option value="${state}">${STATUS[state].icon} ${STATUS[state].label}</option>`,
   ).join("");

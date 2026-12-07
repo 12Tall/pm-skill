@@ -822,7 +822,7 @@ test("gantt CLI root scope keeps only the selected subtree and validates points-
   const html = readFileSync(output, "utf8");
   assert.match(html, /CLI PLAN/u);
   assert.equal(html.includes("CLI ACTIVE"), false);
-  assert.match(html, /分支 PLAN/u);
+  assert.match(html, /只含所选分支 PLAN/u);
 
   for (const value of ["0", "-1", ".5", "1.2345", "1000.001", "Infinity", "01"]) {
     assertFailure(
