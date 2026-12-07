@@ -28,6 +28,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
+| [Claude只读顾问](docs/claude-advisor.md)（真实调用未验证；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
