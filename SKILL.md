@@ -23,6 +23,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
+| [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 
@@ -30,7 +31,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | 问题/风险台账、宿主协议、UX协议、T016交接 | 候选，未验收 |
 | HTML界面、真实数据导出 | 仅合成样稿，未交付 |
-| 依赖保存、负责人/工期、按计划自动派工、安全暂停/恢复、自动压缩、nightly发布 | 未实现 |
+| 依赖保存、负责人/工期、按计划自动派工、安全暂停/恢复、pi以外宿主的自动压缩、nightly发布 | 未实现 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -61,6 +62,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 工作量与进度 | [工作量协议](docs/workload.md) |
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
+| pi压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
 | 证据清单检查 | [清单API](docs/evidence-inventory.md) |
 | 改进提交/发布预览 | [改进交付](#改进交付)、[离线预览](docs/improvement-preview.md) |
 | 已交付与候选的区别 | [README](README.md#还不能做什么) |
@@ -250,7 +252,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | --- | --- |
 | 由谁触发 | 宿主；提示词或SQLite记录不能保证 |
 | 技能记录的阈值 | 0.7（运行配置的声明值，不触发压缩） |
-| 本仓库的新需求 | 70%（pi开发设置已配置）、每session ≤ 5次（未实现），见[README](README.md#还不能做什么) |
+| pi | 70%触发、每session ≤ 5次，见[压缩次数上限](docs/compaction-limit.md) |
 | 宿主无用量/压缩接口 | 报告“不支持/未验证” |
 | 手工摘要或手动压缩 | ≠ 自动策略已实现 |
 | 改宿主设置后 | 核验当前会话已加载；磁盘配置 ≠ 已生效 |

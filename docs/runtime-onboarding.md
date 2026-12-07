@@ -92,8 +92,8 @@ project-cli.js info ─► dbPath ─► cli.js --db <dbPath>      同一文件�
 
 | 需求 | 状态 |
 | --- | --- |
-| 用量达到70%时压缩 | pi开发设置已配置；未在真实会话中观察到触发 |
-| 每session ≤ 5次、到上限提醒并保存现场 | 未实现，见[README](../README.md#还不能做什么) |
+| 用量达到70%时压缩 | 已配置；真实pi进程 + 本地假模型：190399不触发，190400触发 |
+| 每session ≤ 5次、到上限提醒并保存现场 | 已实现，见[压缩次数上限](compaction-limit.md) |
 
 $$\text{触发：} \text{contextTokens} > \text{contextWindow} - \text{reserveTokens} = 272000 - 81601 = 190399$$
 

@@ -27,7 +27,7 @@ REF='<已审查交付的完整提交ID>'
 DEST='/绝对路径/新的-pm-skill'
 git rev-parse --verify "$REF^{commit}"
 mkdir -- "$DEST"
-git archive --format=tar "$REF" README.md SKILL.md package.json src config docs examples scripts test \
+git archive --format=tar "$REF" README.md SKILL.md package.json src hosts config docs examples scripts test \
   | tar -xf - -C "$DEST"
 ```
 
@@ -36,6 +36,7 @@ git archive --format=tar "$REF" README.md SKILL.md package.json src config docs 
 ├── SKILL.md      智能体入口        └── .pm/project.sqlite   该项目自己的数据库
 ├── package.json  ESM声明
 ├── src/          CLI与核心
+├── hosts/        宿主扩展（pi，可选）
 ├── config/ docs/ 示例配置与协议
 └── examples/ scripts/ test/   可选，不会自动运行
 ```

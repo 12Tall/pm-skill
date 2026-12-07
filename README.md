@@ -27,6 +27,7 @@ flowchart LR
 | 显式v1依赖图的只读拓扑与下游影响查询 | [`dependencies` / `impact`](docs/project-database.md#只读依赖与影响查询) | 每次传入图文件；不持久化、不推断父子边、不排期或预测 |
 | 叶子1/2/3/5/8点，汇总进度 | [工作量与进度](docs/workload.md) | 验收后才计完成；缺权重不给百分比 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；自选命令使用当前用户权限 |
+| pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
 | 改进前后对比预览 | [预览CLI/API](docs/improvement-preview.md) | 已审阅JSON→Markdown/JSON；不核验、不打包、不发布 |
 
@@ -39,17 +40,17 @@ flowchart LR
 | 宿主/UX/交接协议（T009/HP001、T012/U045、T016） | 候选，未过门禁，不启用 |
 | 依赖持久化/编辑、负责人、工期、预测 | 未实现；现有查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
 | 按计划自动派工、安全暂停/恢复 | 未实现 |
-| 上下文压缩策略 | 需求已确认，未实现，见下表 |
+| pi以外宿主的压缩策略 | 未实现；pi见下表 |
 | 跨宿主验证 | 未完成；开发顺序pi → Claude Code |
 | nightly打包与发布 | 未实现 |
 
-| 压缩需求 | 已确认的值 |
+| 压缩需求（pi已实现） | 已确认的值 |
 | --- | --- |
 | 触发阈值 | 70% |
 | 每个session上限 | 自动 + 手动 ≤ 5次 |
 | 计数 | 普通对话不清零；新session归零 |
 | 达到上限 | 提醒新开session，保存恢复现场 |
-| 现状 | 本仓库pi开发设置已为70%；运行配置新提案为0.7；次数上限与提醒未实现 |
+| 现状 | 本仓库已启用；真实pi进程 + 假模型验证190400自动触发、第6次取消 |
 
 ## 开始使用
 
@@ -117,6 +118,7 @@ sequenceDiagram
 | `npm run test:entrypoints` | 测试入口 | 同上 |
 | `npm run test:journey` | 使用流程 | 另需显式包路径与全新合成根 |
 | [无头与自进化测试](docs/evolution.md#测试) | 六个文件 | 沙箱用例需bubblewrap |
+| [压缩上限测试](docs/compaction-limit.md#限制) | 三个文件 | 真实pi用例需已安装pi |
 
 详见[测试入口指南](docs/testing.md)。
 
@@ -175,7 +177,7 @@ C="$SKILL_HOME/src/project-cli.js"
 
 | 内容 | 上传 / 打包 |
 | --- | --- |
-| `src/` `test/` `docs/` `SKILL.md` | 是 |
+| `src/` `hosts/` `test/` `docs/` `SKILL.md` | 是 |
 | `.pm/`数据库、会话、凭据、日志 | **否** |
 | `.pi/`开发宿主设置 | 不进技能包 |
 
