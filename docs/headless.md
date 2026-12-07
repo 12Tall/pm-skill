@@ -136,6 +136,34 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 
 输出在`DIR/out/`，状态在`DIR/state.json`。契约：[T-037](tasks/037-task-queue.md)。
 
+### 有余量时自动并行
+
+```sh
+node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-concurrency 6
+```
+
+```
+可启动数 = min( 上限 − 运行数, CPU余量, 内存余量, 磁盘余量, 接口余量 )      只取互不冲突的任务
+```
+
+| 余量 | 怎么算 |
+| --- | --- |
+| 上限 | `--max-concurrency`，1–64，默认8 |
+| CPU | 核数 × 0.75 − 1分钟负载 |
+| 内存 | 每个任务留1 GiB，另留2 GiB |
+| 磁盘 | 队列目录所在磁盘少于2 GiB就不启动 |
+| 接口（同一模型服务商或同一命令） | 从2个开始；连续成功就加1，最多16；`model_error`减半并冷却1–15分钟 |
+
+| 情况 | 结果 |
+| --- | --- |
+| 机器变忙或接口冷却 | 不启动新任务；运行中的不受影响；恢复后自动继续 |
+| 没有任务在运行 | 至少启动1个，除非磁盘不足或接口冷却 |
+| 想知道为什么没启动 | `queue status`的`capacity.reasons` |
+| 接口的真实剩余额度 | 查不到；只按已发生的成功和失败推断 |
+| 不写`auto` | 与以前相同，默认1个 |
+
+契约：[T-038](tasks/038-auto-concurrency.md)。
+
 ## 结果
 
 | 退出码 | `run` | `jobs` |

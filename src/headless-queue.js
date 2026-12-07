@@ -27,6 +27,11 @@ import {
 import { commonGitDir, validateTask } from "./headless.js";
 import { validateJobs } from "./headless-jobs.js";
 import {
+  decideSlots,
+  readMachine as readCapacityMachine,
+  recordResult,
+} from "./capacity.js";
+import {
   canonicalProspectivePath,
   findConflicts,
   pathContains,
@@ -41,6 +46,19 @@ const RESPONSE_CONTRACT = "pm.task-queue-response";
 const MANUAL_HOLD = "@user";
 const REQUEST_TIMEOUT_MS = 10_000;
 const POLL_MS = 40;
+const MACHINE_CACHE_MS = 1_000;
+const DEFAULT_MAX_CONCURRENCY = 8;
+const MAX_AUTO_CONCURRENCY = 64;
+const CAPACITY_REASON_CODES = new Set([
+  "max",
+  "cpu",
+  "memory",
+  "disk",
+  "interface",
+  "cooldown",
+  "unknown",
+]);
+const CAPACITY_COOLDOWNS = new Set([60_000, 120_000, 240_000, 480_000, 900_000]);
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const QUEUE_JOB_KEYS = [
   "name",
@@ -74,7 +92,16 @@ const STATE_KEYS = [
   "nextSequence",
   "nextBatch",
   "jobs",
+  "capacity",
 ];
+const CAPACITY_KEYS = ["max", "interfaces", "reasons"];
+const CAPACITY_INTERFACE_KEYS = [
+  "limit",
+  "successes",
+  "cooldownUntil",
+  "cooldownMs",
+];
+const CAPACITY_REASON_KEYS = ["code", "interface", "detail"];
 const STATE_JOB_KEYS = [
   "name",
   "task",
@@ -399,6 +426,92 @@ function validateStoredConflict(value) {
   }
 }
 
+function requireStoredKeys(value, keys) {
+  if (keys.some((key) => !Object.hasOwn(value, key))) throw invalidState();
+}
+
+function validateStoredCapacity(value) {
+  const capacity = plainDataObject(value, CAPACITY_KEYS, "stored capacity");
+  requireStoredKeys(capacity, CAPACITY_KEYS);
+  if (
+    !Number.isSafeInteger(capacity.max) ||
+    capacity.max < 1 ||
+    capacity.max > MAX_AUTO_CONCURRENCY
+  ) {
+    throw invalidState();
+  }
+
+  if (
+    capacity.interfaces === null ||
+    typeof capacity.interfaces !== "object" ||
+    Array.isArray(capacity.interfaces)
+  ) {
+    throw invalidState();
+  }
+  const prototype = Object.getPrototypeOf(capacity.interfaces);
+  if (prototype !== Object.prototype && prototype !== null) throw invalidState();
+  for (const key of Reflect.ownKeys(capacity.interfaces)) {
+    const descriptor = Object.getOwnPropertyDescriptor(capacity.interfaces, key);
+    if (
+      typeof key !== "string" ||
+      key.trim().length === 0 ||
+      key.includes("\0") ||
+      !descriptor?.enumerable ||
+      !("value" in descriptor)
+    ) {
+      throw invalidState();
+    }
+    const entry = plainDataObject(
+      descriptor.value,
+      CAPACITY_INTERFACE_KEYS,
+      "stored capacity interface",
+    );
+    requireStoredKeys(entry, CAPACITY_INTERFACE_KEYS);
+    if (
+      !Number.isSafeInteger(entry.limit) ||
+      entry.limit < 1 ||
+      entry.limit > 16 ||
+      !Number.isSafeInteger(entry.successes) ||
+      entry.successes < 0 ||
+      Object.is(entry.successes, -0) ||
+      entry.successes >= entry.limit ||
+      (entry.cooldownUntil !== null &&
+        (!Number.isSafeInteger(entry.cooldownUntil) ||
+          entry.cooldownUntil < 0 ||
+          Object.is(entry.cooldownUntil, -0))) ||
+      !CAPACITY_COOLDOWNS.has(entry.cooldownMs) ||
+      (entry.cooldownUntil === null && entry.cooldownMs !== 60_000)
+    ) {
+      throw invalidState();
+    }
+  }
+
+  const reasons = denseArray(capacity.reasons, "stored capacity reasons");
+  for (const value of reasons) {
+    const reason = plainDataObject(
+      value,
+      CAPACITY_REASON_KEYS,
+      "stored capacity reason",
+    );
+    requireStoredKeys(reason, CAPACITY_REASON_KEYS);
+    const interfaceReason =
+      reason.code === "interface" || reason.code === "cooldown";
+    if (
+      !CAPACITY_REASON_CODES.has(reason.code) ||
+      (interfaceReason
+        ? !(
+            typeof reason.interface === "string" &&
+            reason.interface.trim().length > 0 &&
+            !reason.interface.includes("\0")
+          )
+        : reason.interface !== null) ||
+      typeof reason.detail !== "string"
+    ) {
+      throw invalidState();
+    }
+  }
+}
+
 function validateStoredJob(value, names, sequences) {
   const job = plainDataObject(value, STATE_JOB_KEYS, "stored queue job");
   if (!NAME_PATTERN.test(job.name) || names.has(job.name)) throw invalidState();
@@ -461,6 +574,14 @@ function loadState(dir) {
     !Array.isArray(value.jobs)
   ) {
     throw invalidState();
+  }
+  if (Object.hasOwn(value, "capacity")) {
+    try {
+      validateStoredCapacity(value.capacity);
+    } catch (error) {
+      if (error?.code === "INVALID_ARGUMENT") throw invalidState();
+      throw error;
+    }
   }
   const names = new Set();
   const sequences = new Set();
@@ -1030,13 +1151,34 @@ function publicJob(job) {
   };
 }
 
+function publicCapacity(capacity) {
+  const interfaces = {};
+  for (const key of Reflect.ownKeys(capacity.interfaces)) {
+    const entry = capacity.interfaces[key];
+    Object.defineProperty(interfaces, key, {
+      value: {
+        limit: entry.limit,
+        cooldownUntil: entry.cooldownUntil,
+      },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return {
+    max: capacity.max,
+    interfaces,
+    reasons: capacity.reasons.map((reason) => ({ ...reason })),
+  };
+}
+
 function publicStatus(dir, state, active = null) {
   let runnerActive = active;
   if (runnerActive === null) {
     const record = readRunnerRecord(dir);
     runnerActive = runnerRecordActive(record);
   }
-  return {
+  const status = {
     dir,
     runner: { active: runnerActive },
     jobs: [...state.jobs]
@@ -1047,6 +1189,10 @@ function publicStatus(dir, state, active = null) {
       .sort((left, right) => left.sequence - right.sequence)
       .map((job) => job.name),
   };
+  if (Object.hasOwn(state, "capacity")) {
+    status.capacity = publicCapacity(state.capacity);
+  }
+  return status;
 }
 
 export function queueStatus(dirValue) {
@@ -1483,6 +1629,51 @@ function dependenciesFinished(job, byName) {
   return true;
 }
 
+function jobInterface(job) {
+  if (Object.hasOwn(job.task, "command")) {
+    return `command:${basename(job.task.command[0])}`;
+  }
+  return `pi:${job.task.model.slice(0, job.task.model.indexOf("/"))}`;
+}
+
+function capacityMilliseconds(now) {
+  const value = nowMilliseconds(now);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw invalid("queue clock returned an invalid capacity time");
+  }
+  return value;
+}
+
+function unknownMachine() {
+  return {
+    cpus: null,
+    load1: null,
+    memoryTotal: null,
+    memoryAvailable: null,
+    diskAvailable: null,
+  };
+}
+
+function machineReading(value) {
+  try {
+    decideSlots({
+      machine: value,
+      running: [],
+      limits: { max: 1 },
+      interfaces: {},
+      candidates: [],
+      now: 0,
+    });
+    return value;
+  } catch {
+    return unknownMachine();
+  }
+}
+
+function sameReasons(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function startExitCode(state) {
   if (state.jobs.some((job) =>
     job.state === "needs_decision" ||
@@ -1498,13 +1689,35 @@ function startExitCode(state) {
 function validateRunQueueOptions(value) {
   const options = plainDataObject(
     value,
-    ["dir", "jobs", "concurrency", "exitWhenIdle", "onState", "signal"],
+    [
+      "dir",
+      "jobs",
+      "concurrency",
+      "maxConcurrency",
+      "exitWhenIdle",
+      "onState",
+      "signal",
+    ],
     "queue run options",
   );
   if (!Object.hasOwn(options, "dir")) throw invalid("queue run options.dir is required");
   const concurrency = options.concurrency ?? 1;
-  if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+  const automatic = concurrency === "auto";
+  if (!automatic && (!Number.isSafeInteger(concurrency) || concurrency < 1)) {
     throw invalid("queue run options.concurrency is invalid");
+  }
+  let maxConcurrency = null;
+  if (automatic) {
+    maxConcurrency = options.maxConcurrency ?? DEFAULT_MAX_CONCURRENCY;
+    if (
+      !Number.isSafeInteger(maxConcurrency) ||
+      maxConcurrency < 1 ||
+      maxConcurrency > MAX_AUTO_CONCURRENCY
+    ) {
+      throw invalid("queue run options.maxConcurrency is invalid");
+    }
+  } else if (Object.hasOwn(options, "maxConcurrency")) {
+    throw invalid("queue run options.maxConcurrency requires automatic concurrency");
   }
   const exitWhenIdle = options.exitWhenIdle ?? false;
   if (typeof exitWhenIdle !== "boolean") {
@@ -1531,16 +1744,29 @@ function validateRunQueueOptions(value) {
       { baseDir: "/" },
     ).jobs;
   }
-  return { dir: options.dir, jobs, concurrency, exitWhenIdle, onState, signal };
+  return {
+    dir: options.dir,
+    jobs,
+    concurrency,
+    maxConcurrency,
+    exitWhenIdle,
+    onState,
+    signal,
+  };
 }
 
 function validateQueueDeps(value) {
-  const deps = plainDataObject(value, ["runWorker", "now", "sleep"], "queue deps");
+  const deps = plainDataObject(
+    value,
+    ["runWorker", "readMachine", "now", "sleep"],
+    "queue deps",
+  );
   for (const key of Reflect.ownKeys(deps)) {
     if (typeof deps[key] !== "function") throw invalid(`queue deps.${key} is invalid`);
   }
   return {
     runWorker: deps.runWorker ?? null,
+    readMachine: deps.readMachine ?? readCapacityMachine,
     now: deps.now ?? Date.now,
     sleep: deps.sleep ?? defaultSleep,
   };
@@ -1571,6 +1797,19 @@ export async function runQueue(optionsValue, depsValue = {}) {
         addJobsToState(draft, options.jobs, located.dir);
         changed = true;
       }
+      if (options.concurrency === "auto") {
+        draft.capacity = {
+          max: options.maxConcurrency,
+          interfaces: Object.hasOwn(draft, "capacity")
+            ? draft.capacity.interfaces
+            : {},
+          reasons: [],
+        };
+        changed = true;
+      } else if (Object.hasOwn(draft, "capacity")) {
+        delete draft.capacity;
+        changed = true;
+      }
       if (changed) {
         saveState(located.dir, draft, deps.now);
         state = draft;
@@ -1590,6 +1829,8 @@ export async function runQueue(optionsValue, depsValue = {}) {
   let stateOutputEnabled = options.onState !== null;
   let failed = false;
   let failure = null;
+  let cachedMachine = null;
+  let machineReadAt = null;
 
   function rememberFailure(error) {
     stopping = true;
@@ -1633,14 +1874,44 @@ export async function runQueue(optionsValue, depsValue = {}) {
   options.signal?.addEventListener("abort", externalSignal, { once: true });
   if (options.signal?.aborted) handleSignal();
 
+  async function readMachineForSchedule() {
+    const now = capacityMilliseconds(deps.now);
+    if (
+      cachedMachine === null ||
+      machineReadAt === null ||
+      now < machineReadAt ||
+      now - machineReadAt >= MACHINE_CACHE_MS
+    ) {
+      machineReadAt = now;
+      try {
+        cachedMachine = machineReading(await deps.readMachine({ path: dir }));
+      } catch {
+        cachedMachine = unknownMachine();
+      }
+    }
+    return { machine: cachedMachine, now };
+  }
+
   async function finalizeCompletion(completion) {
     const job = requireJob(state, completion.name);
     if (job.out === null) job.out = writeJobOutput(dir, job, completion.result);
     if (job.result === null) {
-      job.result = resultMetadata(completion.result);
-      job.state = completion.result.ok === true ? "done" : "failed";
-      job.reason = completion.result.ok === true ? null : completion.result.reason ?? "failed";
-      job.finishedAt = nowIso(deps.now);
+      const metadata = resultMetadata(completion.result);
+      let finishedAt = null;
+      if (Object.hasOwn(state, "capacity")) {
+        const finishedAtMilliseconds = capacityMilliseconds(deps.now);
+        finishedAt = new Date(finishedAtMilliseconds).toISOString();
+        state.capacity.interfaces = recordResult(state.capacity.interfaces, {
+          interface: jobInterface(job),
+          ok: metadata.ok,
+          reason: metadata.ok ? null : metadata.reason ?? "failed",
+          finishedAt: finishedAtMilliseconds,
+        });
+      }
+      job.result = metadata;
+      job.state = metadata.ok ? "done" : "failed";
+      job.reason = metadata.ok ? null : metadata.reason ?? "failed";
+      job.finishedAt = finishedAt ?? nowIso(deps.now);
     }
     saveState(dir, state, deps.now);
     await emit();
@@ -1680,7 +1951,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
     }
   }
 
-  async function schedule() {
+  async function scheduleNumeric() {
     const byName = new Map(state.jobs.map((job) => [job.name, job]));
     while (!stopping && active.size < options.concurrency) {
       const job = state.jobs
@@ -1698,6 +1969,72 @@ export async function runQueue(optionsValue, depsValue = {}) {
       saveState(dir, state, deps.now);
       launch(job);
       await emit();
+    }
+  }
+
+  async function scheduleAutomatic() {
+    if (stopping) return;
+    const byName = new Map(state.jobs.map((job) => [job.name, job]));
+    const eligible = state.jobs
+      .filter((job) => job.state === "queued")
+      .sort((left, right) => left.sequence - right.sequence)
+      .filter((job) => dependenciesFinished(job, byName));
+    const running = state.jobs
+      .filter((job) => job.state === "running")
+      .map((job) => {
+        const startedAt = Date.parse(job.startedAt);
+        if (!Number.isSafeInteger(startedAt) || startedAt < 0) {
+          throw invalidState("task queue running timestamp is invalid");
+        }
+        return {
+          name: job.name,
+          interface: jobInterface(job),
+          startedAt,
+        };
+      });
+    const reading = await readMachineForSchedule();
+    const decision = decideSlots({
+      machine: reading.machine,
+      running,
+      limits: { max: state.capacity.max },
+      interfaces: state.capacity.interfaces,
+      candidates: eligible.map((job) => ({
+        name: job.name,
+        interface: jobInterface(job),
+      })),
+      now: reading.now,
+    });
+    const selected = decision.start.map((name) => {
+      const job = byName.get(name);
+      if (!job || job.state !== "queued") throw invalidState();
+      return job;
+    });
+    let changed = !sameReasons(state.capacity.reasons, decision.reasons);
+    state.capacity.reasons = decision.reasons;
+    const startedAt = selected.length > 0
+      ? new Date(reading.now).toISOString()
+      : null;
+    for (const job of selected) {
+      job.state = "running";
+      job.reason = null;
+      job.attempts += 1;
+      job.startedAt = startedAt;
+      job.finishedAt = null;
+      job.result = null;
+      job.out = null;
+      changed = true;
+    }
+    if (!changed) return;
+    saveState(dir, state, deps.now);
+    for (const job of selected) launch(job);
+    await emit();
+  }
+
+  async function schedule() {
+    if (options.concurrency === "auto") {
+      await scheduleAutomatic();
+    } else {
+      await scheduleNumeric();
     }
   }
 

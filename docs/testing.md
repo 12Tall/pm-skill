@@ -23,6 +23,7 @@ flowchart LR
 | [甘特网页测试](gantt-view.md#结果) | 日期规则与页面 | 三个文件 |
 | [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
 | [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js` |
+| [自动并行测试](headless.md#有余量时自动并行) | 余量判断、接口冷却、队列接入 | `test/capacity*.test.js test/headless-capacity*.test.js` |
 | [Claude顾问测试](claude-advisor.md) | 伪CLI，不调用模型 | 两个文件 |
 | [依赖保存测试](project-database.md#保存依赖) | 变更、查询、备份、损坏 | 两个文件 |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |

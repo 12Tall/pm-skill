@@ -41,7 +41,12 @@ const JOB_OPTIONS = new Set([
   "max-time",
 ]);
 const JOB_FLAGS = new Set(["stop-on-fail"]);
-const QUEUE_START_OPTIONS = new Set(["dir", "file", "concurrency"]);
+const QUEUE_START_OPTIONS = new Set([
+  "dir",
+  "file",
+  "concurrency",
+  "max-concurrency",
+]);
 const QUEUE_START_FLAGS = new Set(["exit-when-idle"]);
 const QUEUE_ADD_OPTIONS = new Set(["dir", "file"]);
 const QUEUE_DECIDE_OPTIONS = new Set(["dir", "job", "action"]);
@@ -65,7 +70,7 @@ function helpPayload() {
       ],
       jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail]",
       queue: [
-        "queue start --dir DIR [--file JOBS.json] [--concurrency N] [--exit-when-idle]",
+        "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
         "queue add --dir DIR --file JOBS.json",
         "queue decide --dir DIR --job NAME --action after|first|drop",
         "queue hold|resume|retry --dir DIR --job NAME",
@@ -405,23 +410,45 @@ async function runQueueCommand(parsed, deps) {
     const source = readJobsDocument(options.file);
     jobs = validateQueueJobs(source.value, { baseDir: source.baseDir });
   }
-  const runner = deps.runQueue ?? runQueue;
-  const outcome = await runner(
-    {
-      dir: options.dir,
-      jobs,
-      concurrency: integerValue(options.concurrency, 1, "concurrency", {
+  const automatic = options.concurrency === "auto";
+  if (!automatic && Object.hasOwn(options, "max-concurrency")) {
+    throw cliError(
+      "INVALID_ARGUMENT",
+      "max-concurrency requires --concurrency auto",
+    );
+  }
+  const concurrency = automatic
+    ? "auto"
+    : integerValue(options.concurrency, 1, "concurrency", { positive: true });
+  const maxConcurrency = automatic
+    ? integerValue(options["max-concurrency"], 8, "max-concurrency", {
         positive: true,
-      }),
-      exitWhenIdle: options["exit-when-idle"] === true,
-      onState:
-        typeof deps.writeLine === "function"
-          ? (entry) => deps.writeLine(entry)
-          : null,
-      signal: deps.signal ?? null,
-    },
+      })
+    : null;
+  if (maxConcurrency !== null && maxConcurrency > 64) {
+    throw cliError("INVALID_ARGUMENT", "max-concurrency is invalid");
+  }
+
+  const runner = deps.runQueue ?? runQueue;
+  const runOptions = {
+    dir: options.dir,
+    jobs,
+    concurrency,
+    exitWhenIdle: options["exit-when-idle"] === true,
+    onState:
+      typeof deps.writeLine === "function"
+        ? (entry) => deps.writeLine(entry)
+        : null,
+    signal: deps.signal ?? null,
+  };
+  if (automatic) runOptions.maxConcurrency = maxConcurrency;
+  const outcome = await runner(
+    runOptions,
     {
       ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
+      ...(typeof deps.readMachine === "function"
+        ? { readMachine: deps.readMachine }
+        : {}),
       ...(typeof deps.now === "function" ? { now: deps.now } : {}),
       ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
     },

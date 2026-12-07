@@ -72,6 +72,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
+| 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
 | pi压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
 | 证据清单检查 | [清单API](docs/evidence-inventory.md) |
 | 改进提交/发布预览 | [改进交付](#改进交付)、[离线预览](docs/improvement-preview.md) |
