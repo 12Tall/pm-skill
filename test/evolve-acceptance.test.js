@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   rmSync,
   symlinkSync,
@@ -43,6 +44,57 @@ function temporaryDirectory(t, prefix = "pm-evolve-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
   return directory;
+}
+
+function snapshotProjectFiles(root) {
+  const snapshot = {};
+  const visit = (directory, relative = "") => {
+    const entries = readdirSync(directory, { withFileTypes: true }).sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+    for (const entry of entries) {
+      if (relative === "" && entry.name === ".git") continue;
+      const relativePath = relative ? `${relative}/${entry.name}` : entry.name;
+      const absolutePath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        snapshot[relativePath] = "directory";
+        visit(absolutePath, relativePath);
+      } else if (entry.isSymbolicLink()) {
+        snapshot[relativePath] = `symlink:${readlinkSync(absolutePath)}`;
+      } else {
+        snapshot[relativePath] = `file:${readFileSync(absolutePath).toString("base64")}`;
+      }
+    }
+  };
+  visit(root);
+  return snapshot;
+}
+
+function createForeignRepository(
+  t,
+  { name = "not-pm-skill", includeSkill = true, includeEvolve = true, malformedPackage = false } = {},
+) {
+  const project = temporaryDirectory(t, "pm-evolve-foreign-");
+  git(project, ["init", "-b", "main"]);
+  git(project, ["config", "user.email", "foreign@example.invalid"]);
+  git(project, ["config", "user.name", "Foreign Repository"]);
+  writeFileSync(join(project, ".gitignore"), ".pm/\n");
+  writeFileSync(
+    join(project, "package.json"),
+    malformedPackage ? "{not-json\n" : `${JSON.stringify({ name, private: true, type: "module" })}\n`,
+  );
+  writeFileSync(join(project, "README.md"), "foreign repository\n");
+  if (includeSkill) writeFileSync(join(project, "SKILL.md"), "# Foreign skill marker\n");
+  if (includeEvolve) {
+    mkdirSync(join(project, "src"));
+    writeFileSync(join(project, "src", "evolve.js"), "export const foreign = true;\n");
+  }
+  git(project, ["add", "."]);
+  git(project, ["commit", "-m", "foreign base"]);
+
+  mkdirSync(join(project, ".pm", "project.sqlite"), { recursive: true });
+  writeFileSync(join(project, ".pm", "sentinel.txt"), "database must not be opened\n");
+  return project;
 }
 
 function findExecutable(name, pathValue = process.env.PATH ?? "") {
@@ -134,7 +186,25 @@ function createProjectFixture(
   git(project, ["config", "user.name", "Acceptance Test"]);
   writeFileSync(join(project, ".gitignore"), ".pm/\n*.ignored\n");
   mkdirSync(join(project, "src"));
+  mkdirSync(join(project, "test"));
   writeFileSync(join(project, "README.md"), "fixture\n");
+  writeFileSync(join(project, "SKILL.md"), "# Synthetic pm-skill fixture\n");
+  writeFileSync(
+    join(project, "package.json"),
+    `${JSON.stringify({
+      name: "pm-skill",
+      private: true,
+      type: "module",
+      scripts: {
+        test: "node --test --test-reporter=tap test/base.test.js",
+      },
+    })}\n`,
+  );
+  writeFileSync(
+    join(project, "test", "base.test.js"),
+    `import assert from "node:assert/strict"; import test from "node:test"; test("base", () => assert.equal(1, 1));\n`,
+  );
+  writeFileSync(join(project, "src", "evolve.js"), "export const fixture = true;\n");
   writeFileSync(join(project, "src", "feature.js"), "export const value = 1;\n");
   writeFileSync(join(project, "src", "other.js"), "export const other = 1;\n");
   writeFileSync(join(project, "dirty.bin"), ORIGINAL_DIRTY_BYTES);
@@ -244,6 +314,7 @@ function createCycleHarness(options = {}) {
     const call = {
       model: task.model,
       mode: task.mode,
+      sandbox: task.sandbox,
       cwd: task.cwd,
       prompt: task.prompt,
     };
@@ -462,6 +533,7 @@ test("protected-path classification is conservative and plan/reply validation is
     "package-lock.json",
     "src/headless.js",
     "src/headless-helper.js",
+    "src/headless-jobs.js",
     "src/evolve.js",
     "src/evolve-cli.js",
     "test/unit.test.js",
@@ -673,6 +745,74 @@ test("checkScope detects ordinary success plus out-of-scope, ignored, deleted, r
   });
 });
 
+test("cycle and eligible reject non-pm-skill repositories before database, file, gate, or model activity", async (t) => {
+  const cases = [
+    {
+      label: "wrong package name",
+      options: { name: "another-project" },
+    },
+    {
+      label: "missing SKILL.md",
+      options: { name: "pm-skill", includeSkill: false },
+    },
+    {
+      label: "missing src/evolve.js",
+      options: { name: "pm-skill", includeEvolve: false },
+    },
+    {
+      label: "malformed package.json",
+      options: { malformedPackage: true },
+    },
+  ];
+
+  for (const [index, fixtureCase] of cases.entries()) {
+    const project = createForeignRepository(t, fixtureCase.options);
+    const before = snapshotProjectFiles(project);
+    let workerCalls = 0;
+    let gateCalls = 0;
+    await assert.rejects(
+      runCycle(
+        { project },
+        {
+          runWorker: async () => {
+            workerCalls += 1;
+            throw new Error("foreign repositories must not invoke a model");
+          },
+          runGate: async () => {
+            gateCalls += 1;
+            throw new Error("foreign repositories must not run a gate");
+          },
+        },
+      ),
+      (error) => error?.code === "NOT_THIS_REPO",
+      fixtureCase.label,
+    );
+    assert.equal(workerCalls, 0, fixtureCase.label);
+    assert.equal(gateCalls, 0, fixtureCase.label);
+    assert.deepEqual(snapshotProjectFiles(project), before, fixtureCase.label);
+    assert.equal(existsSync(join(project, ".pm", "evolve")), false);
+    assert.equal(existsSync(join(project, ".git", "FETCH_HEAD")), false);
+
+    const eligible = runNode(evolveCli, ["eligible", "--project", project]);
+    assert.equal(eligible.status, 1, `${fixtureCase.label}: ${eligible.stderr}`);
+    assert.equal(eligible.stdout, "");
+    assert.equal(parseSingleJsonLine(eligible.stderr).error.code, "NOT_THIS_REPO");
+    assert.deepEqual(snapshotProjectFiles(project), before, fixtureCase.label);
+    assert.equal(existsSync(join(project, ".pm", "evolve")), false);
+    assert.equal(existsSync(join(project, ".git", "FETCH_HEAD")), false);
+
+    if (index === 0) {
+      const cycle = runNode(evolveCli, ["cycle", "--project", project]);
+      assert.equal(cycle.status, 1, cycle.stderr);
+      assert.equal(cycle.stdout, "");
+      assert.equal(parseSingleJsonLine(cycle.stderr).error.code, "NOT_THIS_REPO");
+      assert.deepEqual(snapshotProjectFiles(project), before);
+      assert.equal(existsSync(join(project, ".pm", "evolve")), false);
+      assert.equal(existsSync(join(project, ".git", "FETCH_HEAD")), false);
+    }
+  }
+});
+
 test("runCycle preflight rejects an unready runtime and an existing lock without invoking workers", async (t) => {
   const unready = createProjectFixture(t);
   const runtime = new RuntimeStore(projectDatabasePath(unready.project));
@@ -823,6 +963,10 @@ test("ready cycle uses configured role models, never pushes, excludes dirty main
   assert.deepEqual(
     workerCalls.map(({ model }) => model),
     [MODELS.scheduler, MODELS.implementer, MODELS.tester, MODELS.scheduler],
+  );
+  assert.deepEqual(
+    workerCalls.map(({ sandbox }) => sandbox),
+    ["bwrap", "bwrap", "bwrap", "bwrap"],
   );
   const testerCall = workerCalls.find(({ model }) => model === MODELS.tester);
   assert.equal(testerCall.prompt.includes("IMPLEMENTER_PRIVATE_SENTINEL"), false);
@@ -1338,6 +1482,7 @@ test("runGate executes regression and evolved tests in a cleared, network-isolat
   writeFileSync(
     join(tree, "package.json"),
     `${JSON.stringify({
+      name: "pm-skill",
       private: true,
       type: "module",
       scripts: { test: "node --test --test-reporter=tap test/base.test.js" },

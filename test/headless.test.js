@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
+  chmodSync,
   constants,
   existsSync,
   lstatSync,
@@ -48,6 +49,63 @@ function findExecutable(name) {
     }
   }
   return null;
+}
+
+async function waitUntil(predicate, timeoutMs, intervalMs = 20) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return predicate();
+}
+
+function processExists(pid) {
+  try {
+    process.kill(pid, 0);
+    if (process.platform === "linux") {
+      try {
+        const fields = readFileSync(`/proc/${pid}/stat`, "utf8").split(" ");
+        if (fields[2] === "Z") return false;
+      } catch {}
+    }
+    return true;
+  } catch (error) {
+    if (error?.code === "ESRCH") return false;
+    throw error;
+  }
+}
+
+function exitedMainFixture(directory, prefix) {
+  const descendant = join(directory, `${prefix}-descendant.mjs`);
+  const parent = join(directory, `${prefix}-parent.mjs`);
+  const ready = join(directory, `${prefix}-ready`);
+  const pidFile = join(directory, `${prefix}-pids.json`);
+  writeFileSync(
+    descendant,
+    [
+      'import { writeFileSync } from "node:fs";',
+      'process.on("SIGTERM", () => {});',
+      'writeFileSync(process.argv[2], String(process.pid));',
+      'setInterval(() => {}, 1000);',
+      '',
+    ].join("\n"),
+  );
+  writeFileSync(
+    parent,
+    [
+      'import { spawn } from "node:child_process";',
+      'import { writeFileSync } from "node:fs";',
+      'const descendant = spawn(process.execPath, [process.argv[2], process.argv[3]], {',
+      '  stdio: ["ignore", "inherit", "inherit"],',
+      '});',
+      'descendant.unref();',
+      'writeFileSync(process.argv[4], JSON.stringify({ parent: process.pid, descendant: descendant.pid }));',
+      'process.exit(0);',
+      '',
+    ].join("\n"),
+  );
+  return { parent, descendant, ready, pidFile };
 }
 
 function sandboxNodeRoot() {
@@ -163,20 +221,48 @@ function validTask(cwd, overrides = {}) {
   };
 }
 
-test("validateTask is closed, normalizes cwd, and enforces CLI and prompt limits", (t) => {
+test("validateTask accepts the pi preset and arbitrary command shapes", (t) => {
   const directory = temporaryDirectory(t);
   const link = join(directory, "link");
   writeFileSync(join(directory, "marker"), "x");
   symlinkSync(directory, link);
 
-  const checked = validateTask(validTask(link));
+  const checked = validateTask(validTask(link, { timeoutSeconds: 0 }));
   assert.equal(checked.cwd, directory);
+  assert.equal(checked.timeoutSeconds, 0);
+  assert.equal(checked.sandbox, "bwrap");
   assert.notEqual(checked, validTask(link));
+
+  const command = validateTask({
+    command: [process.execPath, "worker.mjs", "{prompt}"],
+    cwd: link,
+    prompt: "command prompt",
+  });
+  assert.deepEqual(command, {
+    command: [process.execPath, "worker.mjs", "{prompt}"],
+    cwd: directory,
+    prompt: "command prompt",
+    timeoutSeconds: 1800,
+  });
+  assert.equal(
+    validateTask({ command: [process.execPath], cwd: directory }).prompt,
+    null,
+  );
+
   assert.throws(() => validateTask({ ...validTask(directory), extra: true }), expectCode("INVALID_ARGUMENT"));
   assert.throws(() => validateTask({ ...validTask(directory), cli: "other" }), expectCode("UNSUPPORTED_CLI"));
   assert.throws(() => validateTask({ ...validTask(directory), prompt: " \n " }), expectCode("INVALID_ARGUMENT"));
   assert.throws(() => validateTask({ ...validTask(directory), prompt: "x\0y" }), expectCode("INVALID_ARGUMENT"));
-  assert.throws(() => validateTask({ ...validTask(directory), timeoutSeconds: 7201 }), expectCode("INVALID_ARGUMENT"));
+  assert.throws(() => validateTask({ ...validTask(directory), timeoutSeconds: 2_147_484 }), expectCode("INVALID_ARGUMENT"));
+  assert.throws(
+    () => validateTask({ command: [process.execPath, "{prompt}"], cwd: directory }),
+    expectCode("INVALID_ARGUMENT"),
+  );
+  assert.throws(
+    () => validateTask({ command: [process.execPath], cwd: directory, cli: "pi" }),
+    expectCode("INVALID_ARGUMENT"),
+  );
+  assert.throws(() => buildWorkerArgv(command), expectCode("INVALID_ARGUMENT"));
 });
 
 test("buildWorkerArgv has the exact fixed order and mode-specific tools", (t) => {
@@ -509,6 +595,320 @@ test("runWorker reports asynchronous spawn failure", async (t) => {
   });
   assert.equal(result.ok, false);
   assert.equal(result.reason, "spawn_failed");
+});
+
+test("sandbox none launches pi directly without requiring bwrap", async (t) => {
+  const directory = temporaryDirectory(t);
+  const bin = join(directory, "bin");
+  mkdirSync(bin);
+  const pi = join(bin, "pi");
+  writeFileSync(
+    pi,
+    `#!${process.execPath}\n` +
+      [
+        "const records = [",
+        "  { type: 'agent_start' },",
+        "  { type: 'message_end', message: { role: 'assistant', provider: 'fake', model: 'model', stopReason: 'stop', content: [{ type: 'text', text: 'direct' }], usage: {} } },",
+        "  { type: 'agent_settled', aborted: false },",
+        "];",
+        "process.stdout.write(records.map(JSON.stringify).join('\\n') + '\\n');",
+        "",
+      ].join("\n"),
+  );
+  chmodSync(pi, 0o755);
+  const previousPath = process.env.PATH;
+  process.env.PATH = bin;
+  try {
+    const result = await runWorker(validTask(directory, { sandbox: "none" }));
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "direct");
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+  }
+});
+
+test("runWorker executes arbitrary commands with prompt placeholders or stdin", async (t) => {
+  const directory = temporaryDirectory(t);
+  const script = join(directory, "command.mjs");
+  writeFileSync(
+    script,
+    [
+      "let stdin = '';",
+      "for await (const chunk of process.stdin) stdin += chunk;",
+      "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), stdin }));",
+      "",
+    ].join("\n"),
+  );
+
+  const placeholder = await runWorker({
+    command: [process.execPath, script, "before", "{prompt}", "after"],
+    cwd: directory,
+    prompt: "placed",
+    timeoutSeconds: 10,
+  });
+  assert.equal(placeholder.ok, true);
+  assert.deepEqual(JSON.parse(placeholder.text), {
+    args: ["before", "placed", "after"],
+    stdin: "",
+  });
+  assert.equal(placeholder.model, null);
+  assert.deepEqual(placeholder.usage, {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    cost: 0,
+  });
+
+  const stdin = await runWorker({
+    command: [process.execPath, script, "stdin"],
+    cwd: directory,
+    prompt: "sent on stdin",
+    timeoutSeconds: 10,
+  });
+  assert.equal(stdin.ok, true);
+  assert.deepEqual(JSON.parse(stdin.text), {
+    args: ["stdin"],
+    stdin: "sent on stdin",
+  });
+});
+
+test("runWorker tolerates child EPIPE and supports abort before and during a command", async (t) => {
+  const directory = temporaryDirectory(t);
+  const closesStdin = join(directory, "closes-stdin.mjs");
+  writeFileSync(
+    closesStdin,
+    "process.stdin.destroy(); setTimeout(() => process.stdout.write('closed'), 20);\n",
+  );
+  const epipe = await runWorker({
+    command: [process.execPath, closesStdin],
+    cwd: directory,
+    prompt: "x".repeat(2_000_000),
+    timeoutSeconds: 10,
+  });
+  assert.equal(epipe.ok, true);
+  assert.equal(epipe.text, "closed");
+
+  const before = new AbortController();
+  before.abort();
+  let launches = 0;
+  const stoppedBefore = await runWorker(
+    { command: [process.execPath, "unused.mjs"], cwd: directory },
+    {
+      signal: before.signal,
+      launch: () => {
+        launches += 1;
+        return { command: process.execPath, args: [] };
+      },
+    },
+  );
+  assert.equal(launches, 0);
+  assert.equal(stoppedBefore.reason, "stopped");
+
+  const waits = join(directory, "waits.mjs");
+  writeFileSync(waits, "setInterval(() => {}, 1000);\n");
+  const during = new AbortController();
+  const pending = runWorker(
+    {
+      command: [process.execPath, waits],
+      cwd: directory,
+      timeoutSeconds: 0,
+    },
+    { signal: during.signal, killGraceMs: 20 },
+  );
+  setTimeout(() => during.abort(), 30);
+  const stoppedDuring = await pending;
+  assert.equal(stoppedDuring.ok, false);
+  assert.equal(stoppedDuring.reason, "stopped");
+});
+
+test("runWorker timeout cleans descendants that retain stdout after the main process exits", { timeout: 10000 }, async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX process-group signalling is required by this contract");
+    return;
+  }
+  const directory = temporaryDirectory(t);
+  const fixture = exitedMainFixture(directory, "timeout-pipe-holder");
+  const pending = runWorker(
+    {
+      command: [
+        process.execPath,
+        fixture.parent,
+        fixture.descendant,
+        fixture.ready,
+        fixture.pidFile,
+      ],
+      cwd: directory,
+      timeoutSeconds: 2,
+    },
+    { killGraceMs: 50 },
+  );
+  assert.equal(
+    await waitUntil(
+      () => existsSync(fixture.ready) && existsSync(fixture.pidFile),
+      1500,
+    ),
+    true,
+  );
+  const pids = JSON.parse(readFileSync(fixture.pidFile, "utf8"));
+  t.after(() => {
+    for (const pid of [pids.parent, pids.descendant]) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+  assert.equal(
+    await waitUntil(
+      () => !processExists(pids.parent) && processExists(pids.descendant),
+      1000,
+    ),
+    true,
+    "the main process must exit while its descendant still owns stdout",
+  );
+
+  const result = await pending;
+  assert.equal(result.reason, "timeout");
+  assert.equal(result.exitCode, 0);
+  assert.equal(
+    await waitUntil(
+      () => !processExists(pids.parent) && !processExists(pids.descendant),
+      3000,
+    ),
+    true,
+    "timeout must leave no process in the command group",
+  );
+});
+
+test("runWorker abort cleans descendants that retain stdout after the main process exits", { timeout: 10000 }, async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX process-group signalling is required by this contract");
+    return;
+  }
+  const directory = temporaryDirectory(t);
+  const fixture = exitedMainFixture(directory, "abort-pipe-holder");
+  const controller = new AbortController();
+  const pending = runWorker(
+    {
+      command: [
+        process.execPath,
+        fixture.parent,
+        fixture.descendant,
+        fixture.ready,
+        fixture.pidFile,
+      ],
+      cwd: directory,
+      timeoutSeconds: 0,
+    },
+    { signal: controller.signal, killGraceMs: 50 },
+  );
+  assert.equal(
+    await waitUntil(
+      () => existsSync(fixture.ready) && existsSync(fixture.pidFile),
+      3000,
+    ),
+    true,
+  );
+  const pids = JSON.parse(readFileSync(fixture.pidFile, "utf8"));
+  t.after(() => {
+    for (const pid of [pids.parent, pids.descendant]) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+  assert.equal(
+    await waitUntil(
+      () => !processExists(pids.parent) && processExists(pids.descendant),
+      1000,
+    ),
+    true,
+    "the main process must exit while its descendant still owns stdout",
+  );
+
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.reason, "stopped");
+  assert.equal(result.exitCode, 0);
+  assert.equal(
+    await waitUntil(
+      () => !processExists(pids.parent) && !processExists(pids.descendant),
+      3000,
+    ),
+    true,
+    "abort must leave no process in the command group",
+  );
+});
+
+test("headless CLI runs an arbitrary command and passes sandbox none to pi", async (t) => {
+  const parent = temporaryDirectory(t);
+  const cwd = join(parent, "work");
+  const prompt = join(parent, "prompt.txt");
+  const script = join(parent, "echo.mjs");
+  const commandOut = join(parent, "command.txt");
+  const piOut = join(parent, "pi.txt");
+  mkdirSync(cwd);
+  writeFileSync(prompt, "CLI stdin");
+  writeFileSync(
+    script,
+    "let text = ''; for await (const chunk of process.stdin) text += chunk; process.stdout.write(text);\n",
+  );
+
+  const command = await runCli([
+    "run",
+    "--cwd",
+    cwd,
+    "--out",
+    commandOut,
+    "--prompt-file",
+    prompt,
+    "--timeout",
+    "0",
+    "--",
+    process.execPath,
+    script,
+  ]);
+  assert.equal(command.exitCode, 0);
+  assert.equal(readFileSync(commandOut, "utf8"), "CLI stdin");
+
+  let observed = null;
+  const preset = await runCli(
+    [
+      "run",
+      "--model",
+      "fake/model",
+      "--mode",
+      "read-only",
+      "--sandbox",
+      "none",
+      "--cwd",
+      cwd,
+      "--prompt-file",
+      prompt,
+      "--out",
+      piOut,
+    ],
+    {
+      runWorker: async (task) => {
+        observed = task;
+        return {
+          ok: true,
+          reason: null,
+          text: "pi",
+          stderr: "",
+          exitCode: 0,
+          signal: null,
+          durationMs: 1,
+          model: task.model,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+          turns: 1,
+        };
+      },
+    },
+  );
+  assert.equal(preset.exitCode, 0);
+  assert.equal(observed.sandbox, "none");
 });
 
 test("headless CLI writes only successful output outside cwd and refuses replacement", async (t) => {

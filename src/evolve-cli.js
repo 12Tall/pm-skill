@@ -145,13 +145,14 @@ function scopedEligible(evolve, store, rootId) {
 export async function run(argv, deps = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return { result: helpPayload(), exitCode: 0 };
-  const project = pathValue(parsed.options.project, "project");
+  const projectValue = pathValue(parsed.options.project, "project");
+  const evolve = await import("./evolve.js");
+  const project = evolve.assertThisRepository(projectValue);
   const root = idValue(parsed.options.root ?? null, "root");
   const node = idValue(parsed.options.node ?? null, "node");
   const timeoutSeconds = timeoutValue(parsed.options.timeout);
 
   prepareSqliteCli();
-  const evolve = await import("./evolve.js");
   if (parsed.command === "eligible") {
     const { ProjectStore } = await import("./project-store.js");
     const store = new ProjectStore(project);

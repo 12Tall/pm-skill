@@ -188,6 +188,7 @@ test("validateTask is closed, normalizes cwd, enforces UTF-8 limits, and buildWo
   assert.deepEqual(checked, {
     ...input,
     cwd: realpathSync(cwd),
+    sandbox: "bwrap",
     timeoutSeconds: 1800,
   });
   input.prompt = "mutated";
@@ -235,23 +236,93 @@ test("validateTask is closed, normalizes cwd, enforces UTF-8 limits, and buildWo
     100000,
   );
 
+  assert.equal(validateTask(baseTask(cwd, { timeoutSeconds: 0 })).timeoutSeconds, 0);
+  assert.equal(
+    validateTask(baseTask(cwd, { timeoutSeconds: 2147483 })).timeoutSeconds,
+    2147483,
+  );
+  assert.equal(validateTask(baseTask(cwd, { sandbox: "none" })).sandbox, "none");
+
   const invalidCases = [
     { ...baseTask(cwd), extra: true },
     { ...baseTask(cwd), cli: "other" },
     { ...baseTask(cwd), model: "missing-slash" },
     { ...baseTask(cwd), model: "/missing" },
     { ...baseTask(cwd), mode: "unsafe" },
+    { ...baseTask(cwd), sandbox: "unsafe" },
     { ...baseTask(cwd), cwd: "relative" },
     { ...baseTask(cwd), prompt: "   " },
     { ...baseTask(cwd), prompt: "nul\0byte" },
     { ...baseTask(cwd), prompt: `${exactUtf8}x` },
-    { ...baseTask(cwd), timeoutSeconds: 0 },
-    { ...baseTask(cwd), timeoutSeconds: 7201 },
+    { ...baseTask(cwd), timeoutSeconds: -1 },
+    { ...baseTask(cwd), timeoutSeconds: 2147484 },
     { ...baseTask(cwd), timeoutSeconds: 1.5 },
   ];
   for (const value of invalidCases) {
     const expected = value.cli === "other" ? "UNSUPPORTED_CLI" : "INVALID_ARGUMENT";
     assert.throws(() => validateTask(value), expectCode(expected));
+  }
+});
+
+test("validateTask accepts only the closed custom-command shape and applies prompt transport limits", (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "work");
+  const alias = join(directory, "alias");
+  mkdirSync(cwd);
+  symlinkSync(cwd, alias, "dir");
+
+  const input = {
+    command: [process.execPath, "worker.mjs", "x{prompt}"],
+    cwd: alias,
+  };
+  const checked = validateTask(input);
+  assert.notEqual(checked, input);
+  assert.deepEqual(checked, {
+    command: [process.execPath, "worker.mjs", "x{prompt}"],
+    cwd: realpathSync(cwd),
+    prompt: null,
+    timeoutSeconds: 1800,
+  });
+  input.command[1] = "mutated";
+  assert.equal(checked.command[1], "worker.mjs");
+  assert.throws(() => buildWorkerArgv(checked), expectCode("INVALID_ARGUMENT"));
+
+  const largePrompt = "x".repeat(1024 * 1024);
+  const stdinTask = validateTask({
+    command: [process.execPath, "worker.mjs"],
+    cwd,
+    prompt: largePrompt,
+    timeoutSeconds: 0,
+  });
+  assert.equal(stdinTask.prompt.length, largePrompt.length);
+  assert.equal(stdinTask.timeoutSeconds, 0);
+
+  assert.throws(
+    () =>
+      validateTask({
+        command: [process.execPath, "worker.mjs", "{prompt}"],
+        cwd,
+        prompt: "😀".repeat(25000) + "x",
+      }),
+    expectCode("INVALID_ARGUMENT"),
+  );
+
+  const invalid = [
+    { command: [], cwd },
+    { command: [""], cwd },
+    { command: [process.execPath, 1], cwd },
+    { command: [process.execPath, "nul\0arg"], cwd },
+    { command: [process.execPath, "{prompt}"], cwd },
+    { command: [process.execPath], cwd, prompt: " " },
+    { command: [process.execPath], cwd, prompt: "nul\0prompt" },
+    { command: [process.execPath], cwd, model: "provider/model" },
+    { command: [process.execPath], cwd, cli: "pi" },
+    { command: [process.execPath], cwd, mode: "write" },
+    { command: [process.execPath], cwd, sandbox: "none" },
+    { command: [process.execPath], cwd, unknown: true },
+  ];
+  for (const value of invalid) {
+    assert.throws(() => validateTask(value), expectCode("INVALID_ARGUMENT"));
   }
 });
 
@@ -648,6 +719,188 @@ test("runWorker rejects exit-zero model errors, wrong models, malformed output, 
   assert.equal(missing.reason, "spawn_failed");
 });
 
+test("runWorker custom commands support prompt argv replacement, stdin prompts, and no prompt", async (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  const script = join(directory, "capture.mjs");
+  mkdirSync(cwd);
+  writeFileSync(
+    script,
+    `
+      let stdin = "";
+      for await (const chunk of process.stdin) stdin += chunk;
+      process.stdout.write(JSON.stringify({
+        argv: process.argv.slice(2),
+        stdin,
+        inherited: process.env.T027_CUSTOM_ENV ?? null,
+      }));
+    `,
+  );
+
+  const previous = process.env.T027_CUSTOM_ENV;
+  process.env.T027_CUSTOM_ENV = "visible-to-custom-command";
+  try {
+    const viaArgv = await runWorker({
+      command: [
+        process.execPath,
+        script,
+        "before",
+        "{prompt}",
+        "x{prompt}",
+        "{prompt}",
+      ],
+      cwd,
+      prompt: "argv prompt",
+      timeoutSeconds: 5,
+    });
+    assert.equal(viaArgv.ok, true);
+    assert.equal(viaArgv.reason, null);
+    assert.deepEqual(JSON.parse(viaArgv.text), {
+      argv: ["before", "argv prompt", "x{prompt}", "argv prompt"],
+      stdin: "",
+      inherited: "visible-to-custom-command",
+    });
+    assert.equal(viaArgv.model, null);
+    assert.equal(viaArgv.turns, 0);
+    assert.deepEqual(viaArgv.usage, {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      cost: 0,
+    });
+
+    const viaStdin = await runWorker({
+      command: [process.execPath, script, "stdin"],
+      cwd,
+      prompt: "stdin prompt 😀",
+      timeoutSeconds: 5,
+    });
+    assert.equal(viaStdin.ok, true);
+    assert.deepEqual(JSON.parse(viaStdin.text), {
+      argv: ["stdin"],
+      stdin: "stdin prompt 😀",
+      inherited: "visible-to-custom-command",
+    });
+
+    const withoutPrompt = await runWorker({
+      command: [process.execPath, script, "no-prompt"],
+      cwd,
+      timeoutSeconds: 5,
+    });
+    assert.equal(withoutPrompt.ok, true);
+    assert.deepEqual(JSON.parse(withoutPrompt.text), {
+      argv: ["no-prompt"],
+      stdin: "",
+      inherited: "visible-to-custom-command",
+    });
+  } finally {
+    if (previous === undefined) delete process.env.T027_CUSTOM_ENV;
+    else process.env.T027_CUSTOM_ENV = previous;
+  }
+});
+
+test("a custom command may exit zero with completely empty stdout", async (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  const script = join(directory, "empty.mjs");
+  mkdirSync(cwd);
+  writeFileSync(script, "process.exitCode = 0;\n");
+
+  const result = await runWorker({
+    command: [process.execPath, script],
+    cwd,
+    timeoutSeconds: 5,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.reason, null);
+  assert.equal(result.text, "");
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.signal, null);
+});
+
+test("timeoutSeconds zero works for pi and leaves a custom command unbounded until an explicit release", { timeout: 10000 }, async (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  const script = join(directory, "wait.mjs");
+  const ready = join(directory, "ready");
+  const release = join(directory, "release");
+  mkdirSync(cwd);
+
+  const emitter = writeEmitter(directory);
+  const piResult = await runWorker(baseTask(cwd, { timeoutSeconds: 0 }), {
+    launch: payloadLaunch(
+      emitter,
+      jsonl([
+        assistantEvent({ text: "zero-timeout pi" }),
+        { type: "agent_settled", aborted: false },
+      ]),
+    )(),
+  });
+  assert.equal(piResult.ok, true);
+  assert.equal(piResult.text, "zero-timeout pi");
+
+  writeFileSync(
+    script,
+    `
+      import { existsSync, writeFileSync } from "node:fs";
+      writeFileSync(process.argv[2], "ready");
+      while (!existsSync(process.argv[3])) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      process.stdout.write("released");
+    `,
+  );
+
+  const controller = new AbortController();
+  const safetyTimer = setTimeout(() => controller.abort(), 5000);
+  const pending = runWorker(
+    {
+      command: [process.execPath, script, ready, release],
+      cwd,
+      timeoutSeconds: 0,
+    },
+    { signal: controller.signal, killGraceMs: 100 },
+  ).then(
+    (result) => ({ result, error: null }),
+    (error) => ({ result: null, error }),
+  );
+  const becameReady = await waitUntil(() => existsSync(ready), 2000);
+  if (becameReady) writeFileSync(release, "go");
+  const outcome = await pending;
+  clearTimeout(safetyTimer);
+  if (outcome.error) throw outcome.error;
+  const result = outcome.result;
+  assert.equal(becameReady, true, "the child must reach the release handshake");
+  assert.equal(result.ok, true);
+  assert.equal(result.reason, null);
+  assert.equal(result.text, "released");
+});
+
+test("large stdin tolerates a child that closes its input pipe early", { timeout: 10000 }, async (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  const script = join(directory, "close-stdin.mjs");
+  mkdirSync(cwd);
+  writeFileSync(
+    script,
+    `
+      process.stdin.destroy();
+      process.stdout.write("closed early");
+    `,
+  );
+
+  const result = await runWorker({
+    command: [process.execPath, script],
+    cwd,
+    prompt: "x".repeat(8 * 1024 * 1024),
+    timeoutSeconds: 5,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.reason, null);
+  assert.equal(result.text, "closed early");
+});
+
 test(
   "runWorker timeout terminates the entire process group, including a SIGTERM-resistant grandchild",
   { timeout: 10000 },
@@ -720,6 +973,112 @@ test(
   },
 );
 
+test("AbortSignal stops both task shapes, does not launch when already aborted, and removes the whole custom-command group", { timeout: 12000 }, async (t) => {
+  if (process.platform === "win32") {
+    t.skip("POSIX process-group signalling is required by this contract");
+    return;
+  }
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  mkdirSync(cwd);
+
+  const piController = new AbortController();
+  piController.abort();
+  let launches = 0;
+  const stoppedPi = await runWorker(baseTask(cwd), {
+    signal: piController.signal,
+    launch: () => {
+      launches += 1;
+      throw new Error("an already-aborted pi task must not launch");
+    },
+  });
+  assert.equal(launches, 0);
+  assert.equal(stoppedPi.ok, false);
+  assert.equal(stoppedPi.reason, "stopped");
+
+  const customMarker = join(directory, "pre-aborted-custom-ran");
+  const customScript = join(directory, "pre-aborted-custom.mjs");
+  writeFileSync(
+    customScript,
+    `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(customMarker)}, "ran");`,
+  );
+  const customController = new AbortController();
+  customController.abort();
+  const stoppedCustom = await runWorker(
+    { command: [process.execPath, customScript], cwd, timeoutSeconds: 0 },
+    { signal: customController.signal },
+  );
+  assert.equal(stoppedCustom.ok, false);
+  assert.equal(stoppedCustom.reason, "stopped");
+  assert.equal(existsSync(customMarker), false);
+
+  const grandchildScript = join(directory, "abort-grandchild.mjs");
+  const parentScript = join(directory, "abort-parent.mjs");
+  const grandchildReady = join(directory, "abort-grandchild-ready");
+  const pidFile = join(directory, "abort-pids.json");
+  writeFileSync(
+    grandchildScript,
+    `
+      import { writeFileSync } from "node:fs";
+      writeFileSync(process.argv[2], String(process.pid));
+      setInterval(() => {}, 1000);
+    `,
+  );
+  writeFileSync(
+    parentScript,
+    `
+      import { spawn } from "node:child_process";
+      import { existsSync, writeFileSync } from "node:fs";
+      const child = spawn(process.execPath, [process.argv[2], process.argv[3]], {
+        stdio: "ignore",
+      });
+      const deadline = Date.now() + 2000;
+      while (!existsSync(process.argv[3]) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      writeFileSync(process.argv[4], JSON.stringify({ parent: process.pid, grandchild: child.pid }));
+      setInterval(() => {}, 1000);
+    `,
+  );
+
+  const controller = new AbortController();
+  const pending = runWorker(
+    {
+      command: [
+        process.execPath,
+        parentScript,
+        grandchildScript,
+        grandchildReady,
+        pidFile,
+      ],
+      cwd,
+      timeoutSeconds: 0,
+    },
+    { signal: controller.signal, killGraceMs: 100 },
+  );
+  assert.equal(await waitUntil(() => existsSync(pidFile), 3000), true);
+  const pids = JSON.parse(readFileSync(pidFile, "utf8"));
+  t.after(() => {
+    for (const pid of [pids.parent, pids.grandchild]) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {}
+    }
+  });
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "stopped");
+  assert.equal(
+    await waitUntil(
+      () => !processExists(pids.parent) && !processExists(pids.grandchild),
+      3000,
+    ),
+    true,
+    "abort must leave neither the command nor its descendant running",
+  );
+});
+
 test("default launch refuses a missing sandbox and never falls back to the available pi executable", async (t) => {
   const directory = temporaryDirectory(t);
   const cwd = join(directory, "cwd");
@@ -747,6 +1106,84 @@ test("default launch refuses a missing sandbox and never falls back to the avail
     else process.env.HOME = previousHome;
   }
   assert.equal(existsSync(marker), false);
+});
+
+test("sandbox none explicitly runs pi without bwrap while the default still has no silent fallback", async (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "cwd");
+  const bin = join(directory, "bin");
+  const home = join(directory, "home");
+  const marker = join(directory, "pi-argv.json");
+  const promptFile = join(directory, "prompt.txt");
+  const outFile = join(directory, "cli-output.txt");
+  mkdirSync(cwd);
+  mkdirSync(bin);
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+  writeFileSync(promptFile, "direct prompt");
+  executableNodeScript(
+    join(bin, "pi"),
+    `
+      const { writeFileSync } = require("node:fs");
+      const argv = process.argv.slice(2);
+      writeFileSync(${JSON.stringify(marker)}, JSON.stringify(argv));
+      const index = argv.indexOf("--model");
+      const requested = argv[index + 1];
+      const slash = requested.indexOf("/");
+      process.stdout.write(JSON.stringify({
+        type: "message_end",
+        message: {
+          role: "assistant",
+          provider: requested.slice(0, slash),
+          model: requested.slice(slash + 1),
+          stopReason: "stop",
+          content: [{ type: "text", text: "direct pi output" }],
+          usage: {},
+        },
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({ type: "agent_settled", aborted: false }) + "\\n");
+    `,
+  );
+
+  const previousPath = process.env.PATH;
+  const previousHome = process.env.HOME;
+  process.env.PATH = bin;
+  process.env.HOME = home;
+  try {
+    const result = await runWorker(baseTask(cwd, { sandbox: "none" }));
+    assert.equal(result.ok, true);
+    assert.equal(result.text, "direct pi output");
+    assert.deepEqual(
+      JSON.parse(readFileSync(marker, "utf8")),
+      buildWorkerArgv(validateTask(baseTask(cwd, { sandbox: "none" }))),
+    );
+
+    const cliResult = runNode(
+      headlessCli,
+      [
+        "run",
+        "--model",
+        "provider/model",
+        "--mode",
+        "read-only",
+        "--sandbox",
+        "none",
+        "--cwd",
+        cwd,
+        "--prompt-file",
+        promptFile,
+        "--out",
+        outFile,
+      ],
+      { env: { PATH: bin, HOME: home } },
+    );
+    assert.equal(cliResult.status, 0, cliResult.stderr);
+    assert.equal(readFileSync(outFile, "utf8"), "direct pi output");
+  } finally {
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+  }
 });
 
 test("headless CLI enforces strict arguments and output placement, writes 0600 on success, and uses exit 2 for worker failure", (t) => {
@@ -870,4 +1307,79 @@ test("headless CLI enforces strict arguments and output placement, writes 0600 o
     assert.ok(argv.includes("--clearenv"));
     assert.ok(argv.includes("--new-session"));
   }
+});
+
+test("headless CLI treats every argument after the first separator as custom-command argv", (t) => {
+  const directory = temporaryDirectory(t);
+  const cwd = join(directory, "project");
+  const script = join(directory, "argv.mjs");
+  const promptFile = join(directory, "prompt.txt");
+  const outFile = join(directory, "custom-output.txt");
+  const shellMarker = join(directory, "must-not-be-created");
+  mkdirSync(cwd);
+  writeFileSync(promptFile, "separator prompt");
+  writeFileSync(
+    script,
+    `
+      let stdin = "";
+      for await (const chunk of process.stdin) stdin += chunk;
+      process.stdout.write(JSON.stringify({ argv: process.argv.slice(2), stdin }));
+    `,
+  );
+
+  const commandArgv = [
+    process.execPath,
+    script,
+    "--model",
+    "not/a-cli-option",
+    "--timeout",
+    "999999",
+    "--sandbox",
+    "bwrap",
+    "--out",
+    "pretend-output",
+    "--unknown",
+    "value",
+    `$(touch ${shellMarker})`,
+    "--",
+    "{prompt}",
+  ];
+  const result = runNode(headlessCli, [
+    "run",
+    "--cwd",
+    cwd,
+    "--out",
+    outFile,
+    "--prompt-file",
+    promptFile,
+    "--timeout",
+    "0",
+    "--",
+    ...commandArgv,
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  const report = parseSingleJsonLine(result.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.model, null);
+  assert.equal(report.out, outFile);
+  assert.deepEqual(JSON.parse(readFileSync(outFile, "utf8")), {
+    argv: [
+      "--model",
+      "not/a-cli-option",
+      "--timeout",
+      "999999",
+      "--sandbox",
+      "bwrap",
+      "--out",
+      "pretend-output",
+      "--unknown",
+      "value",
+      `$(touch ${shellMarker})`,
+      "--",
+      "separator prompt",
+    ],
+    stdin: "",
+  });
+  assert.equal(statSync(outFile).mode & 0o777, 0o600);
+  assert.equal(existsSync(shellMarker), false);
 });

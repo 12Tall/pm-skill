@@ -1,86 +1,133 @@
-# 无头子智能体与自进化
+# 无头子智能体
 
-两个独立入口：
-
-- `src/headless-cli.js`：把**一个**任务派给无头子智能体，只读或动手。
-- `src/evolve-cli.js`：本技能的自进化循环，一条命令处理计划库里的**一项**。
-
-派工方式参考 [nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。完整接口见[T-026契约](tasks/026-headless-evolution.md)。
-
-## 前提
-
-- Linux，`bwrap`（bubblewrap，需支持`--tmp-overlay`）和`pi`在PATH中，pi已登录所用模型。缺少沙箱时直接报错，不会改为无沙箱运行。
-- 目前只接入pi。其它CLI返回`UNSUPPORTED_CLI`，不猜参数。
-- 调用模型会消耗用户额度，派工前须有用户对模型和用途的确认，见[运行配置](runtime-onboarding.md)。
-
-## 派一个任务
-
-子智能体只看得到任务说明。写清要读的文件、要做什么、完成标准、回复格式；动手的活再写明只许改哪些文件。只写现象，不写猜测。
-
-```sh
-node src/headless-cli.js run --model openai-codex/gpt-5.6-sol --mode read-only \
-  --cwd /绝对路径/工作树 --prompt-file /绝对路径/任务.txt --out /绝对路径/报告.md
+```mermaid
+flowchart LR
+  U[用户] --> R["run：一个任务"]
+  U --> J["jobs：多任务 / 循环"]
+  J --> R
+  R -->|pi预设| P["pi（默认bwrap沙箱）"]
+  R -->|"-- 自选命令"| C["任意CLI / 脚本"]
+  P --> O[输出文件 + JSON结果]
+  C --> O
 ```
 
-- `read-only`：只有读取类工具，并且目录由操作系统以只读挂载。
-- `write`：可以改`--cwd`内的文件。请给它单独的Git worktree，不要给主检出。
-- 同时派几个时，各用各的worktree，文件不重叠。审代码换一个上下文，最好换一个模型。
-- 退出0才是成功：要求进程正常结束、会话已结束、模型正常停止、实际模型等于请求模型、有回复内容。退出2表示子智能体失败，看`reason`；退出1表示参数或环境错误。
-- 这个入口**不检查改了哪些文件**。收活后自己看`git status`并跑测试。自进化循环会自动检查。
+接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
 
-## 自进化：一条命令一个循环
+## 选哪种
 
-```sh
-SKILL_HOME='/绝对路径/干净的技能目录'
-PROJECT='/绝对路径/被改进的仓库'
-node "$SKILL_HOME/src/evolve-cli.js" eligible --project "$PROJECT" --root IMPR-ROOT
-node "$SKILL_HOME/src/evolve-cli.js" cycle --project "$PROJECT" --root IMPR-ROOT --push
-```
-
-`eligible`只列出可选项，不调用模型。`cycle`依次执行：规划模型选一项 → 实现模型写代码 → 另一上下文写测试 → 代码运行门禁 → 规划模型验收 → 提交、推送、回写计划库。门禁或验收不通过时最多返工一次，然后停止。
-
-`--push`才会推送到`origin/main`并快进本地main；不带时停在本地分支`evolve/<runId>`。用`--node ID`指定一项，`--timeout`设每个子智能体的秒数。
-
-| 状态 | 含义 | 计划库 |
+| | pi预设 | 自选命令 |
 | --- | --- | --- |
-| `delivered` | 已推送并核对远端SHA | 整项完成时转`done`，否则保留状态并记录 |
-| `ready` | 通过检查，未要求推送 | 只记录 |
-| `needs_user` | 规划模型认为需要用户决定 | 新增待答问题，用`next`查看 |
-| `rejected` | 越界、返工后仍不通过，或疑似含密钥 | 节点转`blocked` |
-| `worker_failed` | 模型或进程出错，见`phase`、`reason` | 只记录 |
-| `baseline_failed` | 改动前测试就不通过 | 只记录 |
-| `stale_remote` / `push_failed` | 远端已变 / 推送被拒，未强推 | 只记录 |
-| `no_work` | 没有可选项 | 不变 |
+| 写法 | `--model P/ID --mode read-only\|write` | `-- COMMAND ARGS...` |
+| 能用的CLI | pi | 任意 |
+| 权限 | `read-only`：只读工具+只读挂载；`write`：可改`--cwd` | 由命令自己的参数决定 |
+| 沙箱 | `--sandbox bwrap`（默认，仅Linux）或`none` | 无，使用当前用户权限 |
+| 任务说明 | `--prompt-file`必填 | 可选：`{prompt}`占位，否则经stdin |
+| 成功条件 | 退出0 ∧ 会话结束 ∧ 正常停止 ∧ 实际模型=请求模型 ∧ 有回复 | 退出0 |
 
-除`delivered`外，工作成果留在`evolve/<runId>`分支，日志在`.pm/evolve/<runId>/`（不入Git）。
-
-同一项目同时只能有一个循环。进程被强制杀死后会留下空目录`.pm/evolve/lock`，确认没有循环在运行后再删除它，并用`git worktree prune`清理登记。
-
-### 循环不能做的事
-
-- 不能改自己的门禁（`src/headless*.js`、`src/evolve*.js`）、已有测试、`package.json`、`AGENTS.md`、CI、`.pm/`、`.pi/`。这些由人改。
-- 不能碰主检出里未提交的文件。
-- 不强推，不发release，不确认工作量，不替用户回答问题。
-- 新测试放在`test/evolved/`，之后每个循环都会全部重跑。`npm test`的固定清单不变。
-
-### 让下一轮用上新版本
-
-循环运行的是`SKILL_HOME`里的代码，不会在运行中替换自己。技能目录是本仓库的克隆时：
+## `run`：一个任务
 
 ```sh
-git -C "$SKILL_HOME" pull --ff-only
+H=/绝对路径/pm-skill/src/headless-cli.js
+
+# pi，只读
+node $H run --cwd /repo --out /tmp/a.md --prompt-file task.txt \
+  --model openai-codex/gpt-5.6-sol --mode read-only
+
+# Claude Code，计划模式
+node $H run --cwd /repo --out /tmp/b.md --prompt-file task.txt -- \
+  claude -p --permission-mode plan {prompt}
+
+# 任意脚本，不限时
+node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 ```
 
-## 测试
+| 选项 | 取值 | 默认 |
+| --- | --- | --- |
+| `--timeout` | 秒，`0`=不限时 | 1800 |
+| `--out` | 新文件，在`--cwd`之外 | 必填 |
+| `--sandbox` | `bwrap` / `none`，仅pi | `bwrap` |
 
-```sh
-node --test test/headless.test.js test/evolve.test.js test/headless-acceptance.test.js test/evolve-acceptance.test.js
+## `jobs`：多任务与循环
+
+```mermaid
+flowchart LR
+  F[jobs.json] --> V{校验} -->|通过| N["第n轮：同时最多C个"]
+  N --> S[写结果] --> Q{停止?}
+  Q -->|否| I["等待I秒"] --> N
+  Q -->|是| E[summary]
+  V -->|不通过| X[退出1]
 ```
 
-不调用真实模型。宿主允许bubblewrap时会实际运行沙箱用例。这些文件不在`npm test`的固定清单里，修改门禁代码后须单独运行。
+```json
+{"jobs": [
+  {"name": "review", "cwd": "/repo", "promptFile": "review.txt",
+   "cli": "pi", "model": "openai-codex/gpt-5.6-sol", "mode": "read-only"},
+  {"name": "second-opinion", "cwd": "/repo", "promptFile": "review.txt",
+   "command": ["claude", "-p", "--permission-mode", "plan", "{prompt}"]},
+  {"name": "tests", "cwd": "/repo", "command": ["npm", "test"], "timeoutSeconds": 0}
+]}
+```
+
+| 想要 | 命令（前缀`node $H jobs --file jobs.json --out-dir /tmp/run1`） |
+| --- | --- |
+| 依次跑一遍 | （无） |
+| 3个同时跑 | `--concurrency 3` |
+| 跑5轮，间隔60秒 | `--repeat 5 --interval 60` |
+| 一直循环，Ctrl-C停止 | `--repeat 0` |
+| 循环，总共2小时 | `--repeat 0 --max-time 7200` |
+| 失败就停 | `--stop-on-fail` |
+
+没有提前停止时的总时间（`N`任务数，`C`并发，`R`轮数，`I`间隔，`t̄`平均用时）：
+
+$$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
+
+```
+/tmp/run1/
+├── results.jsonl              每个任务一行
+└── round-1/
+    ├── review.txt             输出
+    └── review.stderr.txt      有错误输出时才有
+```
+
+`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。
+
+## 结果
+
+| 退出码 | `run` | `jobs` |
+| --- | --- | --- |
+| 0 | 成功 | 没有失败的任务 |
+| 2 | 任务失败，见`reason` | 有任务失败，或被信号停止 |
+| 1 | 参数或环境错误 | 同左，未启动任何任务 |
+
+| `reason` | 含义 |
+| --- | --- |
+| `timeout` / `stopped` | 到时 / 被用户或`--max-time`停止 |
+| `spawn_failed` / `exit_nonzero` | 命令无法启动 / 非零退出 |
+| `prompt_unreadable` | 本轮读不到`promptFile` |
+| `model_error` `wrong_model` `not_settled` `aborted` `empty_output` `malformed_output` | 仅pi：模型或会话未正常完成 |
+
+## 写任务说明
+
+| 必写 | 原因 |
+| --- | --- |
+| 读哪些文件、做什么、完成标准、回复格式 | 子智能体看不到当前对话 |
+| 只许改哪些文件（动手的活） | 工具本身不检查改动范围 |
+| 现象，不写猜测 | 猜测容易被原样认同 |
+
+| 多个任务同时动手 | 做法 |
+| --- | --- |
+| 同一仓库 | 每个任务一个`git worktree`，文件不重叠 |
+| 收活 | `git status` → 读diff → 跑测试 |
 
 ## 安全边界
 
-沙箱清空环境变量，隐藏用户主目录、SSH与GitHub凭据、真实计划库；门禁测试在断网沙箱中运行；对pi配置目录的写入只进内存。
+| 内容 | pi + `bwrap` | pi + `none`、自选命令 |
+| --- | --- | --- |
+| 主目录、SSH、GitHub凭据 | 隐藏 | 可见 |
+| 环境变量 | 清空 | 继承 |
+| `--cwd`之外写入 | 不落宿主 | 当前用户能写的都能写 |
+| pi登录凭据 | 可读 | 可读 |
+| 网络 | 可用 | 可用 |
+| 模型额度 | 消耗 | 消耗（取决于命令） |
 
-仍然存在的风险：子智能体需要联网调用模型，也能读到pi自己的登录凭据，理论上可以把看到的内容发出去。密钥扫描只识别常见形状。测试和模型验收都可能漏掉错误，而`--push`会直接公开到远端main；需要人工把关时不要带`--push`。若pi在沙箱内刷新登录凭据，新凭据不会写回宿主，登录失效时在宿主重新登录。
+`--repeat 0`会持续消耗额度，直到手动停止；需要上限时加`--max-time`。

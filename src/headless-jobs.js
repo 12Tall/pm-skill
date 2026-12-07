@@ -1,0 +1,634 @@
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  commonGitDir,
+  runWorker as defaultRunWorker,
+  validateTask,
+} from "./headless.js";
+
+const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const JOB_KEYS = [
+  "name",
+  "cli",
+  "model",
+  "mode",
+  "cwd",
+  "prompt",
+  "promptFile",
+  "timeoutSeconds",
+  "sandbox",
+  "command",
+];
+const RUN_OPTION_KEYS = [
+  "outDir",
+  "concurrency",
+  "repeat",
+  "intervalSeconds",
+  "maxTimeSeconds",
+  "stopOnFail",
+  "onResult",
+  "signal",
+];
+const DEP_KEYS = ["runWorker", "now", "sleep"];
+const MAX_TIMER_SECONDS = 2_147_483;
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function invalid(message) {
+  return codedError("INVALID_ARGUMENT", message);
+}
+
+function plainDataObject(value, allowed, name) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`${name} must be an object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw invalid(`${name} must be an object`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      typeof key !== "string" ||
+      !allowed.includes(key) ||
+      !descriptor?.enumerable ||
+      !("value" in descriptor)
+    ) {
+      throw invalid(`${name} has invalid keys`);
+    }
+  }
+  return value;
+}
+
+function denseArray(value, name) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw invalid(`${name} must be a non-empty array`);
+  }
+  const result = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor?.enumerable || !("value" in descriptor)) {
+      throw invalid(`${name} must be a dense array`);
+    }
+    result.push(descriptor.value);
+  }
+  if (Reflect.ownKeys(value).length !== value.length + 1) {
+    throw invalid(`${name} must be a dense array`);
+  }
+  return result;
+}
+
+function existingDirectory(value, name) {
+  if (typeof value !== "string" || !isAbsolute(value)) {
+    throw invalid(`${name} must be an absolute path`);
+  }
+  try {
+    const path = realpathSync(value);
+    if (!statSync(path).isDirectory()) throw new Error("not a directory");
+    return path;
+  } catch {
+    throw invalid(`${name} must be an existing directory`);
+  }
+}
+
+function isAbortSignal(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof value.aborted === "boolean" &&
+    typeof value.addEventListener === "function" &&
+    typeof value.removeEventListener === "function"
+  );
+}
+
+function resolveJobPath(baseDir, value) {
+  if (typeof value !== "string") return value;
+  return isAbsolute(value) ? value : resolve(baseDir, value);
+}
+
+export function validateJobs(value, optionsValue) {
+  const options = plainDataObject(optionsValue, ["baseDir"], "jobs options");
+  if (!Object.hasOwn(options, "baseDir")) {
+    throw invalid("jobs options.baseDir is required");
+  }
+  const baseDir = existingDirectory(options.baseDir, "jobs options.baseDir");
+  const document = plainDataObject(value, ["jobs"], "jobs document");
+  if (!Object.hasOwn(document, "jobs")) {
+    throw invalid("jobs document.jobs is required");
+  }
+
+  const names = new Set();
+  const jobs = denseArray(document.jobs, "jobs document.jobs").map((entry) => {
+    const job = plainDataObject(entry, JOB_KEYS, "job");
+    if (!Object.hasOwn(job, "name") || !NAME_PATTERN.test(job.name)) {
+      throw invalid("job.name is invalid");
+    }
+    if (names.has(job.name)) throw invalid("job.name must be unique");
+    names.add(job.name);
+
+    const hasPrompt = Object.hasOwn(job, "prompt");
+    const hasPromptFile = Object.hasOwn(job, "promptFile");
+    if (hasPrompt && hasPromptFile) {
+      throw invalid("job.prompt and job.promptFile cannot both be used");
+    }
+
+    let promptFile = null;
+    if (hasPromptFile) {
+      if (
+        typeof job.promptFile !== "string" ||
+        job.promptFile.trim().length === 0 ||
+        job.promptFile.includes("\0")
+      ) {
+        throw invalid("job.promptFile is invalid");
+      }
+      promptFile = resolveJobPath(baseDir, job.promptFile);
+    }
+
+    const taskValue = {};
+    for (const key of JOB_KEYS) {
+      if (key === "name" || key === "promptFile" || !Object.hasOwn(job, key)) continue;
+      taskValue[key] = job[key];
+    }
+    taskValue.cwd = resolveJobPath(baseDir, taskValue.cwd);
+    if (hasPromptFile) taskValue.prompt = "prompt loaded from file";
+    const task = validateTask(taskValue);
+    if (hasPromptFile) {
+      const { prompt: _prompt, ...withoutPrompt } = task;
+      return { name: job.name, ...withoutPrompt, promptFile };
+    }
+    return { name: job.name, ...task };
+  });
+
+  return { jobs };
+}
+
+function nonNegativeInteger(value, fallback, name) {
+  const result = value === undefined ? fallback : value;
+  if (!Number.isSafeInteger(result) || result < 0) {
+    throw invalid(`${name} is invalid`);
+  }
+  return result;
+}
+
+function secondsValue(value, fallback, name, { nullable = false } = {}) {
+  if (value === undefined) return fallback;
+  if (nullable && value === null) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    value > MAX_TIMER_SECONDS
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function validateRunOptions(value) {
+  const options = plainDataObject(value, RUN_OPTION_KEYS, "jobs run options");
+  if (!Object.hasOwn(options, "outDir")) {
+    throw invalid("jobs run options.outDir is required");
+  }
+  if (typeof options.outDir !== "string" || options.outDir.trim().length === 0) {
+    throw invalid("jobs run options.outDir is invalid");
+  }
+  const concurrency = nonNegativeInteger(
+    options.concurrency,
+    1,
+    "jobs run options.concurrency",
+  );
+  if (concurrency < 1) throw invalid("jobs run options.concurrency is invalid");
+  const repeat = nonNegativeInteger(options.repeat, 1, "jobs run options.repeat");
+  const intervalSeconds = secondsValue(
+    options.intervalSeconds,
+    0,
+    "jobs run options.intervalSeconds",
+  );
+  const maxTimeSeconds = secondsValue(
+    options.maxTimeSeconds,
+    null,
+    "jobs run options.maxTimeSeconds",
+    { nullable: true },
+  );
+  const stopOnFail = options.stopOnFail ?? false;
+  if (typeof stopOnFail !== "boolean") {
+    throw invalid("jobs run options.stopOnFail is invalid");
+  }
+  const onResult = options.onResult ?? null;
+  if (onResult !== null && typeof onResult !== "function") {
+    throw invalid("jobs run options.onResult is invalid");
+  }
+  const signal = options.signal ?? null;
+  if (signal !== null && !isAbortSignal(signal)) {
+    throw invalid("jobs run options.signal is invalid");
+  }
+  return {
+    outDir: options.outDir,
+    concurrency,
+    repeat,
+    intervalSeconds,
+    maxTimeSeconds,
+    stopOnFail,
+    onResult,
+    signal,
+  };
+}
+
+function defaultSleep(milliseconds, options = {}) {
+  if (milliseconds <= 0) return Promise.resolve();
+  return new Promise((resolvePromise, rejectPromise) => {
+    const signal = options.signal ?? null;
+    let timer = null;
+    const abort = () => {
+      if (timer !== null) clearTimeout(timer);
+      const error = new Error("sleep stopped");
+      error.name = "AbortError";
+      rejectPromise(error);
+    };
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolvePromise();
+    }, milliseconds);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+function validateDeps(value) {
+  const deps = plainDataObject(value, DEP_KEYS, "jobs deps");
+  for (const key of Reflect.ownKeys(deps)) {
+    if (typeof deps[key] !== "function") {
+      throw invalid(`jobs deps.${key} must be a function`);
+    }
+  }
+  return {
+    runWorker: deps.runWorker ?? defaultRunWorker,
+    now: deps.now ?? Date.now,
+    sleep: deps.sleep ?? defaultSleep,
+  };
+}
+
+function clockMilliseconds(now) {
+  const value = now();
+  const milliseconds = value instanceof Date ? value.getTime() : value;
+  if (typeof milliseconds !== "number" || !Number.isFinite(milliseconds)) {
+    throw invalid("jobs clock returned an invalid time");
+  }
+  return milliseconds;
+}
+
+function prospectiveDirectory(path) {
+  const absolute = resolve(path);
+  let parent;
+  try {
+    parent = realpathSync(dirname(absolute));
+  } catch {
+    throw invalid("out-dir parent must be an existing directory");
+  }
+  return join(parent, basename(absolute));
+}
+
+function prepareOutDirectory(path, jobs) {
+  const outDir = prospectiveDirectory(path);
+  try {
+    lstatSync(outDir);
+    throw invalid("out-dir already exists");
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  for (const job of jobs) {
+    const relation = relative(job.cwd, outDir);
+    if (relation === "" || (!relation.startsWith("..") && !isAbsolute(relation))) {
+      throw invalid("out-dir must be outside every job cwd");
+    }
+  }
+  return outDir;
+}
+
+function openResults(path) {
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  let fd;
+  try {
+    fd = openSync(
+      path,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | noFollow,
+      0o600,
+    );
+    chmodSync(path, 0o600);
+    return fd;
+  } catch {
+    if (fd !== undefined) closeSync(fd);
+    throw invalid("results file could not be created");
+  }
+}
+
+function readPromptFile(path) {
+  try {
+    const bytes = readFileSync(path);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function zeroUsage() {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+}
+
+function failedResult(reason, durationMs = 0) {
+  return {
+    ok: false,
+    reason,
+    text: "",
+    stderr: "",
+    exitCode: null,
+    signal: null,
+    durationMs,
+    model: null,
+    usage: zeroUsage(),
+    turns: 0,
+  };
+}
+
+function thrownReason(error) {
+  if (typeof error?.code === "string" && error.code.length > 0) {
+    return error.code.toLowerCase();
+  }
+  return "worker_error";
+}
+
+function materializeTask(job) {
+  const task = { ...job };
+  delete task.name;
+  if (Object.hasOwn(task, "command")) task.command = [...task.command];
+  if (Object.hasOwn(job, "promptFile")) {
+    delete task.promptFile;
+    const prompt = readPromptFile(job.promptFile);
+    if (prompt === null) return { task: null, reason: "prompt_unreadable" };
+    task.prompt = prompt;
+  }
+  try {
+    return { task: validateTask(task), reason: null };
+  } catch {
+    return { task: null, reason: "invalid_task" };
+  }
+}
+
+function publicResult(round, job, result, out) {
+  return {
+    round,
+    name: job.name,
+    ok: result.ok === true,
+    reason: result.reason ?? null,
+    exitCode: result.exitCode ?? null,
+    signal: result.signal ?? null,
+    durationMs:
+      typeof result.durationMs === "number" && Number.isFinite(result.durationMs)
+        ? Math.max(0, result.durationMs)
+        : 0,
+    model: typeof result.model === "string" ? result.model : null,
+    usage:
+      result.usage !== null && typeof result.usage === "object"
+        ? {
+            input: Number.isFinite(result.usage.input) ? result.usage.input : 0,
+            output: Number.isFinite(result.usage.output) ? result.usage.output : 0,
+            cacheRead: Number.isFinite(result.usage.cacheRead) ? result.usage.cacheRead : 0,
+            cacheWrite: Number.isFinite(result.usage.cacheWrite) ? result.usage.cacheWrite : 0,
+            cost: Number.isFinite(result.usage.cost) ? result.usage.cost : 0,
+          }
+        : zeroUsage(),
+    out,
+  };
+}
+
+export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
+  const document = Array.isArray(jobsValue) ? { jobs: jobsValue } : jobsValue;
+  const normalized = validateJobs(document, { baseDir: "/" });
+  const options = validateRunOptions(optionsValue);
+  const deps = validateDeps(depsValue);
+  const gitDirs = new Map(
+    normalized.jobs.map((job) => [
+      job.name,
+      !Object.hasOwn(job, "command") && job.sandbox === "bwrap"
+        ? commonGitDir(job.cwd)
+        : null,
+    ]),
+  );
+  const startedAt = clockMilliseconds(deps.now);
+  const deadline = options.maxTimeSeconds === null
+    ? null
+    : startedAt + options.maxTimeSeconds * 1000;
+  const outDir = prepareOutDirectory(options.outDir, normalized.jobs);
+
+  mkdirSync(outDir, { mode: 0o700 });
+  chmodSync(outDir, 0o700);
+  const resultsFd = openResults(join(outDir, "results.jsonl"));
+  const activeControllers = new Set();
+  let waitController = null;
+  let deadlineController = null;
+  let deadlineFinished = false;
+  let stoppedBy = null;
+  let completed = 0;
+  let failed = 0;
+  let rounds = 0;
+
+  function requestStop(reason, abortRunning) {
+    if (stoppedBy === null) stoppedBy = reason;
+    if (abortRunning) {
+      for (const controller of activeControllers) controller.abort();
+    }
+    waitController?.abort();
+  }
+
+  function checkDeadline() {
+    if (deadline !== null && clockMilliseconds(deps.now) >= deadline) {
+      requestStop("max-time", true);
+    }
+  }
+
+  const hostSignal = () => requestStop("signal", true);
+  const externalSignal = () => requestStop("signal", true);
+  process.on("SIGINT", hostSignal);
+  process.on("SIGTERM", hostSignal);
+  options.signal?.addEventListener("abort", externalSignal, { once: true });
+  if (options.signal?.aborted) externalSignal();
+
+  if (deadline !== null && stoppedBy === null) {
+    const remaining = options.maxTimeSeconds * 1000;
+    if (remaining === 0) {
+      requestStop("max-time", true);
+    } else {
+      deadlineController = new AbortController();
+      Promise.resolve()
+        .then(() => deps.sleep(remaining, { signal: deadlineController.signal }))
+        .then(() => {
+          if (!deadlineFinished && !deadlineController.signal.aborted) {
+            requestStop("max-time", true);
+          }
+        })
+        .catch((error) => {
+          if (!deadlineController.signal.aborted && error?.name !== "AbortError") {
+            requestStop("max-time", true);
+          }
+        });
+    }
+  }
+
+  async function waitBetweenRounds() {
+    if (options.intervalSeconds <= 0 || stoppedBy !== null) return;
+    waitController = new AbortController();
+    try {
+      await deps.sleep(options.intervalSeconds * 1000, {
+        signal: waitController.signal,
+      });
+    } catch (error) {
+      if (!waitController.signal.aborted && error?.name !== "AbortError") throw error;
+    } finally {
+      waitController = null;
+    }
+    checkDeadline();
+  }
+
+  async function executeJob(job, round, roundDir, controller) {
+    const taskStarted = clockMilliseconds(deps.now);
+    const materialized = materializeTask(job);
+    let result;
+    if (materialized.task === null) {
+      result = failedResult(
+        materialized.reason,
+        Math.max(0, clockMilliseconds(deps.now) - taskStarted),
+      );
+    } else {
+      try {
+        result = await deps.runWorker(materialized.task, {
+          signal: controller.signal,
+          gitDir: gitDirs.get(job.name) ?? null,
+        });
+      } catch (error) {
+        result = failedResult(
+          thrownReason(error),
+          Math.max(0, clockMilliseconds(deps.now) - taskStarted),
+        );
+      }
+    }
+
+    const out = join(roundDir, `${job.name}.txt`);
+    writeFileSync(out, typeof result.text === "string" ? result.text : "", {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    chmodSync(out, 0o600);
+    const stderr = typeof result.stderr === "string" ? result.stderr : "";
+    if (stderr.length > 0) {
+      const stderrOut = join(roundDir, `${job.name}.stderr.txt`);
+      writeFileSync(stderrOut, stderr.slice(-4000), {
+        encoding: "utf8",
+        flag: "wx",
+        mode: 0o600,
+      });
+      chmodSync(stderrOut, 0o600);
+    }
+    const visible = publicResult(round, job, result, out);
+    writeSync(resultsFd, `${JSON.stringify(visible)}\n`);
+    if (options.onResult !== null) await options.onResult(visible);
+    if (visible.ok) completed += 1;
+    else failed += 1;
+    if (!visible.ok && options.stopOnFail) requestStop("fail", false);
+    return visible;
+  }
+
+  try {
+    while (stoppedBy === null) {
+      if (options.repeat !== 0 && rounds >= options.repeat) {
+        stoppedBy = "repeat";
+        break;
+      }
+      checkDeadline();
+      if (stoppedBy !== null) break;
+
+      const round = rounds + 1;
+      const roundDir = join(outDir, `round-${round}`);
+      mkdirSync(roundDir, { mode: 0o700 });
+      chmodSync(roundDir, 0o700);
+      const active = new Map();
+      let nextIndex = 0;
+      let finishedInRound = 0;
+      let roundHadStoppedTask = false;
+
+      function launch(index) {
+        const job = normalized.jobs[index];
+        const controller = new AbortController();
+        activeControllers.add(controller);
+        const promise = executeJob(job, round, roundDir, controller)
+          .then((result) => {
+            if (result.reason === "stopped") roundHadStoppedTask = true;
+            return { index, result };
+          })
+          .finally(() => {
+            activeControllers.delete(controller);
+            finishedInRound += 1;
+          });
+        active.set(index, promise);
+      }
+
+      while (nextIndex < normalized.jobs.length || active.size > 0) {
+        checkDeadline();
+        while (
+          stoppedBy === null &&
+          nextIndex < normalized.jobs.length &&
+          active.size < options.concurrency
+        ) {
+          launch(nextIndex);
+          nextIndex += 1;
+        }
+        if (active.size === 0) break;
+        const settled = await Promise.race(active.values());
+        active.delete(settled.index);
+      }
+
+      if (
+        finishedInRound === normalized.jobs.length &&
+        !roundHadStoppedTask
+      ) {
+        rounds += 1;
+      }
+      if (stoppedBy !== null) break;
+      if (options.repeat !== 0 && rounds >= options.repeat) {
+        stoppedBy = "repeat";
+        break;
+      }
+      await waitBetweenRounds();
+    }
+  } finally {
+    deadlineFinished = true;
+    deadlineController?.abort();
+    waitController?.abort();
+    for (const controller of activeControllers) controller.abort();
+    process.removeListener("SIGINT", hostSignal);
+    process.removeListener("SIGTERM", hostSignal);
+    options.signal?.removeEventListener("abort", externalSignal);
+    closeSync(resultsFd);
+  }
+
+  return { summary: { rounds, completed, failed, stoppedBy } };
+}

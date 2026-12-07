@@ -506,18 +506,37 @@ async function runtimeStoreClass() {
   return (await import("./store.js")).RuntimeStore;
 }
 
+export function assertThisRepository(projectValue) {
+  if (typeof projectValue !== "string" || projectValue.trim().length === 0) {
+    throw codedError("NOT_THIS_REPO", "self-evolution is limited to the pm-skill repository");
+  }
+  try {
+    const project = realpathSync(projectValue);
+    if (!statSync(project).isDirectory()) throw new Error("not a directory");
+    const manifest = JSON.parse(readFileSync(join(project, "package.json"), "utf8"));
+    if (
+      manifest === null ||
+      typeof manifest !== "object" ||
+      Array.isArray(manifest) ||
+      manifest.name !== "pm-skill"
+    ) {
+      throw new Error("wrong package");
+    }
+    for (const path of [join(project, "SKILL.md"), join(project, "src", "evolve.js")]) {
+      if (!statSync(path).isFile()) throw new Error("marker missing");
+    }
+    return project;
+  } catch {
+    throw codedError("NOT_THIS_REPO", "self-evolution is limited to the pm-skill repository");
+  }
+}
+
 function validateCycleOptions(value) {
   const options = plainDataObject(value, CYCLE_OPTION_KEYS, "cycle options");
   if (!Object.hasOwn(options, "project") || typeof options.project !== "string" || options.project.trim().length === 0) {
     throw invalid("project must be a non-empty path");
   }
-  let project;
-  try {
-    project = realpathSync(options.project);
-    if (!statSync(project).isDirectory()) throw new Error("not a directory");
-  } catch {
-    throw invalid("project must be an existing directory");
-  }
+  const project = assertThisRepository(options.project);
   const root = Object.hasOwn(options, "root") ? options.root : null;
   const node = Object.hasOwn(options, "node") ? options.node : null;
   for (const [name, value] of [["root", root], ["node", node]]) {
@@ -1170,6 +1189,7 @@ export async function runCycle(optionsValue, depsValue = {}) {
         cli: "pi",
         model: models.scheduler,
         mode: "read-only",
+        sandbox: "bwrap",
         cwd: run.tree,
         prompt: planPrompt(eligible, gitState.dirtyPaths),
         timeoutSeconds: options.timeoutSeconds,
@@ -1207,6 +1227,7 @@ export async function runCycle(optionsValue, depsValue = {}) {
         cli: "pi",
         model: models.implementer,
         mode: "write",
+        sandbox: "bwrap",
         cwd: run.tree,
         prompt: implementationPrompt(selectedPlan),
         timeoutSeconds: options.timeoutSeconds,
@@ -1236,6 +1257,7 @@ export async function runCycle(optionsValue, depsValue = {}) {
         cli: "pi",
         model: models.tester,
         mode: "write",
+        sandbox: "bwrap",
         cwd: run.tree,
         prompt: testerPrompt(selectedPlan),
         timeoutSeconds: options.timeoutSeconds,
@@ -1271,6 +1293,7 @@ export async function runCycle(optionsValue, depsValue = {}) {
           cli: "pi",
           model: models.scheduler,
           mode: "read-only",
+          sandbox: "bwrap",
           cwd: run.tree,
           prompt: acceptancePrompt(selectedPlan, diff, gate),
           timeoutSeconds: options.timeoutSeconds,
@@ -1319,6 +1342,7 @@ export async function runCycle(optionsValue, depsValue = {}) {
           cli: "pi",
           model: models.implementer,
           mode: "write",
+          sandbox: "bwrap",
           cwd: run.tree,
           prompt: reworkPrompt(selectedPlan, finalGate, priorReview),
           timeoutSeconds: options.timeoutSeconds,

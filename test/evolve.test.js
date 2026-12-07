@@ -17,6 +17,7 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
 import {
+  assertThisRepository,
   checkScope,
   isProtectedPath,
   listEligible,
@@ -119,10 +120,12 @@ function createRepository(t, { nodeId = "P-001" } = {}) {
   writeFileSync(join(project, ".gitignore"), ".pm/\n");
   writeFileSync(
     join(project, "package.json"),
-    JSON.stringify({ name: "fixture", private: true, type: "module", scripts: { test: "node --test" } }),
+    JSON.stringify({ name: "pm-skill", private: true, type: "module", scripts: { test: "node --test" } }),
   );
+  writeFileSync(join(project, "SKILL.md"), "# Fixture skill\n");
   mkdirSync(join(project, "src"));
   writeFileSync(join(project, "src", "app.js"), "export const value = 1;\n");
+  writeFileSync(join(project, "src", "evolve.js"), "export {};\n");
   git(project, ["add", "."]);
   git(project, ["commit", "-m", "initial"]);
   git(project, ["remote", "add", "origin", remote]);
@@ -202,7 +205,7 @@ function workerDeps(t, fixture, behavior = {}) {
   };
   const seen = [];
   const worker = async (task, options) => {
-    seen.push({ model: task.model, mode: task.mode, prompt: task.prompt });
+    seen.push({ model: task.model, mode: task.mode, sandbox: task.sandbox, prompt: task.prompt });
     let reply = "done";
     let writePath = "";
     let writeContent = "";
@@ -366,6 +369,40 @@ test("listEligible selects planned leaves without open questions or blocked ance
   assert.deepEqual(listEligible(forest, []).map((node) => node.id), []);
 });
 
+test("self-evolution repository checks run before database, gate, or worker access", async (t) => {
+  const project = temporaryDirectory(t, "pm-evolve-wrong-repo-");
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "other" }));
+  mkdirSync(join(project, "src"));
+  writeFileSync(join(project, "SKILL.md"), "# Wrong repository\n");
+  writeFileSync(join(project, "src", "evolve.js"), "export {};\n");
+  let calls = 0;
+
+  assert.throws(
+    () => assertThisRepository(project),
+    (error) => error?.code === "NOT_THIS_REPO",
+  );
+  await assert.rejects(
+    runCycle(
+      { project },
+      {
+        runWorker: async () => {
+          calls += 1;
+        },
+        runGate: async () => {
+          calls += 1;
+        },
+      },
+    ),
+    (error) => error?.code === "NOT_THIS_REPO",
+  );
+  await assert.rejects(
+    runEvolveCli(["eligible", "--project", project]),
+    (error) => error?.code === "NOT_THIS_REPO",
+  );
+  assert.equal(calls, 0);
+  assert.equal(existsSync(join(project, ".pm")), false);
+});
+
 test("checkScope stages allowed regular files and rejects symlinks or executable files", (t) => {
   const first = createRepository(t);
   rmSync(join(first.project, ".pm"), { recursive: true, force: true });
@@ -463,6 +500,10 @@ test("runCycle produces a reviewed ready branch without moving main", async (t) 
   assert.deepEqual(
     workers.seen.map((entry) => entry.model),
     ["fake/scheduler", "fake/implementer", "fake/tester", "fake/scheduler"],
+  );
+  assert.deepEqual(
+    workers.seen.map((entry) => entry.sandbox),
+    ["bwrap", "bwrap", "bwrap", "bwrap"],
   );
   assert.match(
     workers.seen[0].prompt,

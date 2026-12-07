@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
   chmodSync,
   closeSync,
   constants,
   existsSync,
+  lstatSync,
   openSync,
   realpathSync,
   statSync,
@@ -17,10 +18,21 @@ import { StringDecoder } from "node:string_decoder";
 
 const MODEL_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const TASK_KEYS = ["cli", "model", "mode", "cwd", "prompt", "timeoutSeconds"];
-const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir"];
+const PI_TASK_KEYS = [
+  "cli",
+  "model",
+  "mode",
+  "cwd",
+  "prompt",
+  "timeoutSeconds",
+  "sandbox",
+];
+const COMMAND_TASK_KEYS = ["command", "cwd", "prompt", "timeoutSeconds"];
+const TASK_KEYS = [...new Set([...PI_TASK_KEYS, ...COMMAND_TASK_KEYS])];
+const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir", "signal"];
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
+const MAX_TIMEOUT_SECONDS = 2_147_483;
 
 function codedError(code, message) {
   const error = new Error(message);
@@ -91,6 +103,34 @@ function enclosingPm(path) {
   return `/${parts.slice(1, index + 1).join("/")}`;
 }
 
+export function commonGitDir(cwd) {
+  let stat;
+  try {
+    stat = lstatSync(join(cwd, ".git"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw invalid("Git metadata could not be inspected");
+  }
+  if (!stat.isFile()) return null;
+  const result = spawnSync(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd, encoding: "utf8", shell: false },
+  );
+  if (result.status !== 0 || result.error || result.stdout.trim().length === 0) {
+    throw invalid("Git metadata could not be inspected");
+  }
+  const value = result.stdout.trim();
+  if (!isAbsolute(value)) {
+    throw invalid("Git metadata could not be inspected");
+  }
+  try {
+    return realpathSync(value);
+  } catch {
+    throw invalid("Git metadata could not be inspected");
+  }
+}
+
 function dataArgv(value, name) {
   if (!Array.isArray(value) || value.length === 0) {
     throw invalid(`${name} must be a non-empty argv array`);
@@ -116,8 +156,72 @@ function zeroUsage() {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 }
 
+function taskCwd(value) {
+  const cwdValue = requiredOwn(value, "cwd", "task");
+  absolutePath(cwdValue, "task.cwd");
+  try {
+    const cwd = realpathSync(cwdValue);
+    if (!statSync(cwd).isDirectory()) throw new Error("not a directory");
+    return cwd;
+  } catch {
+    throw invalid("task.cwd must be an existing directory");
+  }
+}
+
+function taskTimeout(value) {
+  const timeoutSeconds = Object.hasOwn(value, "timeoutSeconds")
+    ? value.timeoutSeconds
+    : 1800;
+  if (
+    !Number.isSafeInteger(timeoutSeconds) ||
+    timeoutSeconds < 0 ||
+    timeoutSeconds > MAX_TIMEOUT_SECONDS
+  ) {
+    throw invalid("task.timeoutSeconds is invalid");
+  }
+  return timeoutSeconds;
+}
+
+function commandTask(value) {
+  return Object.hasOwn(value, "command");
+}
+
 export function validateTask(value) {
   const task = plainDataObject(value, TASK_KEYS, "task");
+  if (commandTask(task)) {
+    if (["cli", "model", "mode", "sandbox"].some((key) => Object.hasOwn(task, key))) {
+      throw invalid("command tasks cannot use pi preset fields");
+    }
+    const command = dataArgv(task.command, "task.command");
+    if (command[0].trim().length === 0 || command.some((part) => part.includes("\0"))) {
+      throw invalid("task.command is invalid");
+    }
+    const cwd = taskCwd(task);
+    const prompt = Object.hasOwn(task, "prompt") ? task.prompt : null;
+    if (
+      prompt !== null &&
+      (typeof prompt !== "string" || prompt.trim().length === 0 || prompt.includes("\0"))
+    ) {
+      throw invalid("task.prompt is invalid");
+    }
+    const hasPlaceholder = command.includes("{prompt}");
+    if (hasPlaceholder && prompt === null) {
+      throw invalid("task.prompt is required by the command placeholder");
+    }
+    if (
+      hasPlaceholder &&
+      Buffer.byteLength(prompt, "utf8") > 100000
+    ) {
+      throw invalid("task.prompt is invalid");
+    }
+    return {
+      command: [...command],
+      cwd,
+      prompt,
+      timeoutSeconds: taskTimeout(task),
+    };
+  }
+
   const cli = requiredOwn(task, "cli", "task");
   if (typeof cli !== "string" || cli.trim().length === 0) {
     throw invalid("task.cli is invalid");
@@ -136,16 +240,6 @@ export function validateTask(value) {
     throw invalid("task.mode is invalid");
   }
 
-  const cwdValue = requiredOwn(task, "cwd", "task");
-  absolutePath(cwdValue, "task.cwd");
-  let cwd;
-  try {
-    cwd = realpathSync(cwdValue);
-    if (!statSync(cwd).isDirectory()) throw new Error("not a directory");
-  } catch {
-    throw invalid("task.cwd must be an existing directory");
-  }
-
   const prompt = requiredOwn(task, "prompt", "task");
   if (
     typeof prompt !== "string" ||
@@ -156,22 +250,27 @@ export function validateTask(value) {
     throw invalid("task.prompt is invalid");
   }
 
-  const timeoutSeconds = Object.hasOwn(task, "timeoutSeconds")
-    ? task.timeoutSeconds
-    : 1800;
-  if (
-    !Number.isSafeInteger(timeoutSeconds) ||
-    timeoutSeconds < 1 ||
-    timeoutSeconds > 7200
-  ) {
-    throw invalid("task.timeoutSeconds is invalid");
+  const sandbox = Object.hasOwn(task, "sandbox") ? task.sandbox : "bwrap";
+  if (sandbox !== "bwrap" && sandbox !== "none") {
+    throw invalid("task.sandbox is invalid");
   }
 
-  return { cli, model, mode, cwd, prompt, timeoutSeconds };
+  return {
+    cli,
+    model,
+    mode,
+    cwd: taskCwd(task),
+    prompt,
+    timeoutSeconds: taskTimeout(task),
+    sandbox,
+  };
 }
 
 export function buildWorkerArgv(value) {
   const task = validateTask(value);
+  if (commandTask(task)) {
+    throw invalid("buildWorkerArgv only supports pi preset tasks");
+  }
   return [
     "--mode",
     "json",
@@ -408,6 +507,16 @@ export function createEventReader() {
   };
 }
 
+function isAbortSignal(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof value.aborted === "boolean" &&
+    typeof value.addEventListener === "function" &&
+    typeof value.removeEventListener === "function"
+  );
+}
+
 function validateRunOptions(value) {
   const options = plainDataObject(value, OPTION_KEYS, "worker options");
   if (Object.hasOwn(options, "launch") && typeof options.launch !== "function") {
@@ -423,7 +532,11 @@ function validateRunOptions(value) {
   }
   const gitDir = Object.hasOwn(options, "gitDir") ? options.gitDir : null;
   if (gitDir !== null) absolutePath(gitDir, "worker gitDir");
-  return { launch: options.launch ?? null, logFile, killGraceMs, gitDir };
+  const signal = Object.hasOwn(options, "signal") ? options.signal : null;
+  if (signal !== null && !isAbortSignal(signal)) {
+    throw invalid("worker signal is invalid");
+  }
+  return { launch: options.launch ?? null, logFile, killGraceMs, gitDir, signal };
 }
 
 function openLog(path) {
@@ -445,14 +558,25 @@ function openLog(path) {
 }
 
 function defaultLaunch(task, argv, gitDir) {
-  const bwrap = executableInPath("bwrap");
-  if (bwrap === null) {
-    throw codedError("SANDBOX_UNAVAILABLE", "sandbox executable is unavailable");
+  if (commandTask(task)) {
+    return { command: argv[0], args: argv.slice(1) };
+  }
+
+  let bwrap = null;
+  if (task.sandbox === "bwrap") {
+    bwrap = executableInPath("bwrap");
+    if (bwrap === null) {
+      throw codedError("SANDBOX_UNAVAILABLE", "sandbox executable is unavailable");
+    }
   }
   const pi = executableInPath("pi");
   if (pi === null) {
     throw codedError("CLI_UNAVAILABLE", "worker CLI is unavailable");
   }
+  if (task.sandbox === "none") {
+    return { command: pi, args: argv };
+  }
+
   const executable = realpathSync(process.execPath);
   const nodeRoot = dirname(dirname(executable));
   const home = homedir();
@@ -509,17 +633,27 @@ function killProcessGroup(child, signal) {
 export async function runWorker(taskValue, optionsValue = {}) {
   const task = validateTask(taskValue);
   const options = validateRunOptions(optionsValue);
-  const argv = buildWorkerArgv(task);
+  const isCommand = commandTask(task);
+  const hasPlaceholder = isCommand && task.command.includes("{prompt}");
+  const argv = isCommand
+    ? task.command.map((part) => (part === "{prompt}" ? task.prompt : part))
+    : buildWorkerArgv(task);
+  const stdinText = isCommand && task.prompt !== null && !hasPlaceholder
+    ? task.prompt
+    : null;
   const startedAt = performance.now();
-  const reader = createEventReader();
+  const reader = isCommand ? null : createEventReader();
+  const stdoutDecoder = isCommand ? new StringDecoder("utf8") : null;
   const stderrDecoder = new StringDecoder("utf8");
+  let stdout = "";
   let stderr = "";
   let logFd = null;
   let child = null;
   let timedOut = false;
+  let stopped = options.signal?.aborted === true;
   let spawnFailed = false;
   let exitCode = null;
-  let signal = null;
+  let closeSignal = null;
   let timeoutTimer = null;
   let killTimer = null;
   let finished = false;
@@ -529,98 +663,153 @@ export async function runWorker(taskValue, optionsValue = {}) {
     if (stderr.length > 4000) stderr = stderr.slice(-4000);
   }
 
+  function signalRunningGroup(signal) {
+    if (!child || finished) return;
+    killProcessGroup(child, signal);
+  }
+
   function terminate() {
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    killProcessGroup(child, "SIGTERM");
+    if (!child || finished) return;
+    signalRunningGroup("SIGTERM");
     if (options.killGraceMs === 0) {
-      killProcessGroup(child, "SIGKILL");
+      signalRunningGroup("SIGKILL");
       return;
     }
     if (killTimer === null) {
-      killTimer = setTimeout(() => killProcessGroup(child, "SIGKILL"), options.killGraceMs);
+      killTimer = setTimeout(
+        () => signalRunningGroup("SIGKILL"),
+        options.killGraceMs,
+      );
       killTimer.unref?.();
     }
   }
 
   const hostSignal = () => terminate();
+  const abortHandler = () => {
+    if (finished) return;
+    stopped = true;
+    terminate();
+  };
   process.on("SIGINT", hostSignal);
   process.on("SIGTERM", hostSignal);
+  options.signal?.addEventListener("abort", abortHandler, { once: true });
 
   try {
-    logFd = openLog(options.logFile);
-    let invocation;
-    try {
-      const launched = options.launch
-        ? options.launch({ task: { ...task }, argv: [...argv] })
-        : defaultLaunch(task, argv, options.gitDir);
-      invocation = validateInvocation(launched);
-    } catch (error) {
-      if (error?.code === "SANDBOX_UNAVAILABLE" || error?.code === "CLI_UNAVAILABLE") {
-        throw error;
+    if (!stopped) {
+      logFd = openLog(options.logFile);
+      let invocation;
+      try {
+        const taskCopy = isCommand
+          ? { ...task, command: [...task.command] }
+          : { ...task };
+        const launched = options.launch
+          ? options.launch({ task: taskCopy, argv: [...argv] })
+          : defaultLaunch(task, argv, options.gitDir);
+        invocation = validateInvocation(launched);
+      } catch (error) {
+        if (error?.code === "SANDBOX_UNAVAILABLE" || error?.code === "CLI_UNAVAILABLE") {
+          throw error;
+        }
+        spawnFailed = true;
       }
-      spawnFailed = true;
-    }
 
-    if (!spawnFailed) {
-      await new Promise((resolve) => {
-        function finish() {
-          if (finished) return;
-          finished = true;
-          resolve();
-        }
+      if (!spawnFailed) {
+        await new Promise((resolve) => {
+          function finish() {
+            if (finished) return;
+            finished = true;
+            resolve();
+          }
 
-        try {
-          child = spawn(invocation.command, invocation.args, {
-            cwd: task.cwd,
-            env: invocation.env,
-            shell: false,
-            detached: true,
-            stdio: ["ignore", "pipe", "pipe"],
+          try {
+            child = spawn(invocation.command, invocation.args, {
+              cwd: task.cwd,
+              env: invocation.env,
+              shell: false,
+              detached: true,
+              stdio: [stdinText === null ? "ignore" : "pipe", "pipe", "pipe"],
+            });
+          } catch {
+            spawnFailed = true;
+            finish();
+            return;
+          }
+
+          if (task.timeoutSeconds > 0) {
+            timeoutTimer = setTimeout(() => {
+              if (finished) return;
+              timedOut = true;
+              terminate();
+            }, task.timeoutSeconds * 1000);
+            timeoutTimer.unref?.();
+          }
+
+          child.stdout.on("data", (chunk) => {
+            if (logFd !== null) writeSync(logFd, chunk);
+            if (isCommand) stdout += stdoutDecoder.write(chunk);
+            else reader.push(chunk);
           });
-        } catch {
-          spawnFailed = true;
-          finish();
-          return;
-        }
-
-        timeoutTimer = setTimeout(() => {
-          timedOut = true;
-          terminate();
-        }, task.timeoutSeconds * 1000);
-        timeoutTimer.unref?.();
-
-        child.stdout.on("data", (chunk) => {
-          if (logFd !== null) writeSync(logFd, chunk);
-          reader.push(chunk);
+          child.stderr.on("data", (chunk) => appendStderr(stderrDecoder.write(chunk)));
+          child.once("error", () => {
+            spawnFailed = true;
+            finish();
+          });
+          child.once("close", (code, signal) => {
+            exitCode = code;
+            closeSignal = signal;
+            finish();
+          });
+          if (stdinText !== null) {
+            child.stdin.on("error", (error) => {
+              if (error?.code !== "EPIPE" && error?.code !== "ERR_STREAM_DESTROYED") {
+                appendStderr(String(error?.message ?? "stdin write failed"));
+              }
+            });
+            child.stdin.end(stdinText, "utf8");
+          }
+          if (options.signal?.aborted) abortHandler();
         });
-        child.stderr.on("data", (chunk) => appendStderr(stderrDecoder.write(chunk)));
-        child.once("error", () => {
-          spawnFailed = true;
-          finish();
-        });
-        child.once("close", (code, closeSignal) => {
-          exitCode = code;
-          signal = closeSignal;
-          finish();
-        });
-      });
+      }
     }
   } finally {
     if (timeoutTimer !== null) clearTimeout(timeoutTimer);
     if (killTimer !== null) clearTimeout(killTimer);
     process.removeListener("SIGINT", hostSignal);
     process.removeListener("SIGTERM", hostSignal);
+    options.signal?.removeEventListener("abort", abortHandler);
+    if (isCommand) stdout += stdoutDecoder.end();
     appendStderr(stderrDecoder.end());
     if (logFd !== null) closeSync(logFd);
+  }
+
+  if (isCommand) {
+    let reason = null;
+    if (stopped) reason = "stopped";
+    else if (timedOut) reason = "timeout";
+    else if (spawnFailed) reason = "spawn_failed";
+    else if (exitCode !== 0 || closeSignal !== null) reason = "exit_nonzero";
+    return {
+      ok: reason === null,
+      reason,
+      text: stdout,
+      stderr,
+      exitCode,
+      signal: closeSignal,
+      durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+      model: null,
+      usage: zeroUsage(),
+      turns: 0,
+    };
   }
 
   const events = reader.end();
   const actualModel =
     events.provider && events.model ? `${events.provider}/${events.model}` : null;
   let reason = null;
-  if (timedOut) reason = "timeout";
+  if (stopped) reason = "stopped";
+  else if (timedOut) reason = "timeout";
   else if (spawnFailed) reason = "spawn_failed";
-  else if (exitCode !== 0 || signal !== null) reason = "exit_nonzero";
+  else if (exitCode !== 0 || closeSignal !== null) reason = "exit_nonzero";
   else if (events.malformedLines !== 0) reason = "malformed_output";
   else if (!events.settled) reason = "not_settled";
   else if (events.aborted) reason = "aborted";
@@ -634,7 +823,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
     text: events.text,
     stderr,
     exitCode,
-    signal,
+    signal: closeSignal,
     durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
     model: actualModel,
     usage: events.usage,
