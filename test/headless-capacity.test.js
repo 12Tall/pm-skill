@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import {
   mkdtempSync,
   mkdirSync,
@@ -243,6 +244,79 @@ test("auto persists all selected jobs before launch, applies interface names, an
     Object.hasOwn(JSON.parse(readFileSync(join(dir, "state.json"), "utf8")), "capacity"),
     false,
   );
+});
+
+test("auto starts no job after SIGTERM arrives during an asynchronous machine read", { timeout: 7000 }, async (t) => {
+  const base = temporaryDirectory(t);
+  const cwd = join(base, "work");
+  const dir = join(base, "queue");
+  mkdirSync(cwd);
+
+  let signalObserved = false;
+  let workerCalls = 0;
+  const keepalive = setInterval(() => {}, 1000);
+  try {
+    const stopped = await runQueue(
+      {
+        dir,
+        jobs: { jobs: [commandJob(cwd, "late-start")] },
+        concurrency: "auto",
+        maxConcurrency: 1,
+        exitWhenIdle: true,
+      },
+      {
+        async readMachine() {
+          const received = once(process, "SIGTERM").then(() => {
+            signalObserved = true;
+          });
+          let timeout;
+          const watchdog = new Promise((_, reject) => {
+            timeout = setTimeout(
+              () => reject(new Error("SIGTERM was not observed")),
+              2000,
+            );
+          });
+          process.kill(process.pid, "SIGTERM");
+          try {
+            await Promise.race([received, watchdog]);
+          } finally {
+            clearTimeout(timeout);
+          }
+          return generousMachine();
+        },
+        async runWorker() {
+          workerCalls += 1;
+          return result();
+        },
+      },
+    );
+
+    assert.equal(signalObserved, true);
+    assert.equal(workerCalls, 0);
+    assert.equal(stopped.exitCode, 0);
+    let state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+    assert.equal(state.jobs[0].state, "queued");
+    assert.equal(state.jobs[0].attempts, 0);
+    assert.equal(state.jobs[0].out, null);
+
+    const resumed = await runQueue(
+      { dir, concurrency: 1, exitWhenIdle: true },
+      {
+        async runWorker() {
+          workerCalls += 1;
+          return result();
+        },
+      },
+    );
+    assert.equal(resumed.exitCode, 0);
+    assert.equal(workerCalls, 1);
+    state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+    assert.equal(state.jobs[0].state, "done");
+    assert.equal(state.jobs[0].attempts, 1);
+    assert.notEqual(state.jobs[0].out, null);
+  } finally {
+    clearInterval(keepalive);
+  }
 });
 
 test("auto keeps a cooled queue alive, rechecks it, and records result state atomically", async (t) => {

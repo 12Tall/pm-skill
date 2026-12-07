@@ -171,6 +171,27 @@ test("missing write paths preserve their suffix after resolving the nearest exis
   assert.equal(aliased[0].declared, true);
 });
 
+test("a child segment beginning with two dots remains inside its parent scope", async (t) => {
+  const findConflicts = await loadFindConflicts();
+  const directory = temporaryDirectory(t);
+  mkdirSync(join(directory, "..hidden"));
+
+  const wholeProject = commandJob("whole-project", directory, ["."]);
+  const hiddenChild = commandJob("hidden-child", directory, [
+    "..hidden/result.txt",
+  ]);
+
+  const forward = findConflicts(wholeProject, [hiddenChild]);
+  assertConflictShape(forward);
+  assert.deepEqual(conflictNames(forward), ["hidden-child"]);
+  assert.equal(forward[0].declared, true);
+
+  const reverse = findConflicts(hiddenChild, [wholeProject]);
+  assertConflictShape(reverse);
+  assert.deepEqual(conflictNames(reverse), ["whole-project"]);
+  assert.equal(reverse[0].declared, true);
+});
+
 test("ancestor paths conflict by path segment, not by a mere name prefix, with deterministic results", async (t) => {
   const findConflicts = await loadFindConflicts();
   const directory = temporaryDirectory(t);

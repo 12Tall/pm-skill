@@ -366,6 +366,22 @@ function writeJsonAtomic(path, value, mode = 0o600) {
   }
 }
 
+function publishExclusive(path, contents, mode = 0o600) {
+  const temporary = join(
+    dirname(path),
+    `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`,
+  );
+  try {
+    writeExclusive(temporary, contents, mode);
+    renameSync(temporary, path);
+  } catch (error) {
+    try {
+      unlinkSync(temporary);
+    } catch {}
+    throw error;
+  }
+}
+
 function readJsonFile(path, code, message) {
   let bytes;
   try {
@@ -593,7 +609,13 @@ function loadState(dir) {
       throw error;
     }
   }
-  if (value.jobs.some((job) => job.sequence >= value.nextSequence)) {
+  if (
+    value.jobs.some(
+      (job) =>
+        job.sequence >= value.nextSequence ||
+        job.after.some((name) => !names.has(name)),
+    )
+  ) {
     throw invalidState();
   }
   return value;
@@ -980,6 +1002,31 @@ function uniquePush(array, value) {
   if (!array.includes(value)) array.push(value);
 }
 
+function removeValue(array, value) {
+  return array.filter((entry) => entry !== value);
+}
+
+function dependencyReaches(state, startName, targetName) {
+  const pending = [startName];
+  const seen = new Set();
+  while (pending.length > 0) {
+    const currentName = pending.pop();
+    if (currentName === targetName) return true;
+    if (seen.has(currentName)) continue;
+    seen.add(currentName);
+    const current = requireJob(state, currentName);
+    for (const dependency of current.after) pending.push(dependency);
+  }
+  return false;
+}
+
+function addDependency(state, job, dependency) {
+  if (dependencyReaches(state, dependency.name, job.name)) {
+    throw invalidState("task queue decision would create a dependency cycle");
+  }
+  uniquePush(job.after, dependency.name);
+}
+
 function decideJob(state, name, action, now) {
   const job = requireJob(state, name);
   if (action === "drop" && job.state === "interrupted") {
@@ -1001,7 +1048,10 @@ function decideJob(state, name, action, now) {
     job.reason = "dropped";
     job.finishedAt = nowIso(now);
   } else if (action === "after") {
-    for (const conflict of conflicts) uniquePush(job.after, conflict.name);
+    for (const conflict of conflicts) {
+      conflict.after = removeValue(conflict.after, job.name);
+    }
+    for (const conflict of conflicts) addDependency(state, job, conflict);
     job.state = "queued";
     job.reason = null;
   } else {
@@ -1014,9 +1064,13 @@ function decideJob(state, name, action, now) {
         `conflicting jobs are active: ${active.map((entry) => entry.name).sort().join(", ")}`,
       );
     }
-    for (const conflict of conflicts) {
-      if (!TERMINAL_STATES.has(conflict.state)) uniquePush(conflict.after, job.name);
+    const orderedConflicts = conflicts.filter(
+      (conflict) => !TERMINAL_STATES.has(conflict.state),
+    );
+    for (const conflict of orderedConflicts) {
+      job.after = removeValue(job.after, conflict.name);
     }
+    for (const conflict of orderedConflicts) addDependency(state, conflict, job);
     job.state = "queued";
     job.reason = null;
   }
@@ -1222,7 +1276,7 @@ function writeRequest(dir, operation, payload) {
     operation,
     payload,
   };
-  writeExclusive(requestPath(dir, id), JSON.stringify(request), 0o600);
+  publishExclusive(requestPath(dir, id), JSON.stringify(request), 0o600);
   return id;
 }
 
@@ -1993,6 +2047,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
         };
       });
     const reading = await readMachineForSchedule();
+    if (stopping) return;
     const decision = decideSlots({
       machine: reading.machine,
       running,

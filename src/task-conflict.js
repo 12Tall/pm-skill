@@ -116,7 +116,9 @@ export function pathContains(parent, candidate) {
   const relation = relative(parent, candidate);
   return (
     relation === "" ||
-    (!relation.startsWith("..") && !isAbsolute(relation))
+    (!isAbsolute(relation) &&
+      relation !== ".." &&
+      !relation.startsWith(`..${sep}`))
   );
 }
 

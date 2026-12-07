@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import {
+import { once } from "node:events";
+import fs, {
   existsSync,
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -20,6 +23,7 @@ import {
   decideQueueJob,
   holdQueueJob,
   queueStatus,
+  retryQueueJob,
   runQueue,
   validateQueueJobs,
 } from "../src/headless-queue.js";
@@ -243,6 +247,70 @@ test("runQueue serializes same-batch conflicts, stores no prompt body, and write
   );
   assert.equal(promptFiles.length, 1);
   assert.equal(statSync(promptFiles[0]).mode & 0o777, 0o600);
+});
+
+test("retry followed by after reverses prior ordering without creating a dependency cycle", async (t) => {
+  const base = temporaryDirectory(t, "pm-headless-retry-order-");
+  const cwd = join(base, "work");
+  const dir = join(base, "queue");
+  mkdirSync(cwd);
+  const stop = new AbortController();
+  const shared = (name) => commandJob(cwd, name, {
+    prompt: name,
+    writes: ["shared.txt"],
+  });
+
+  await runQueue(
+    {
+      dir,
+      jobs: [shared("a"), shared("b")],
+      concurrency: "auto",
+      maxConcurrency: 1,
+      exitWhenIdle: true,
+      signal: stop.signal,
+      onState(status) {
+        if (status.jobs.some((job) => job.name === "a" && job.state === "failed")) {
+          stop.abort();
+        }
+      },
+    },
+    {
+      readMachine: async () => ({
+        cpus: 64,
+        load1: 0,
+        memoryTotal: 128 * 1024 ** 3,
+        memoryAvailable: 64 * 1024 ** 3,
+        diskAvailable: 100 * 1024 ** 3,
+      }),
+      runWorker: async () => workerResult("failed", {
+        ok: false,
+        reason: "exit_nonzero",
+        exitCode: 1,
+      }),
+    },
+  );
+
+  await retryQueueJob(dir, "a");
+  const decided = await decideQueueJob(dir, "a", "after");
+  const a = decided.jobs.find((job) => job.name === "a");
+  const b = decided.jobs.find((job) => job.name === "b");
+  assert.equal(a.state, "queued");
+  assert.equal(b.state, "queued");
+  assert.deepEqual(a.after, ["b"]);
+  assert.deepEqual(b.after, []);
+
+  const order = [];
+  const completed = await runQueue(
+    { dir, concurrency: 1, exitWhenIdle: true },
+    {
+      runWorker: async (task) => {
+        order.push(task.prompt);
+        return workerResult(task.prompt);
+      },
+    },
+  );
+  assert.equal(completed.exitCode, 0);
+  assert.deepEqual(order, ["b", "a"]);
 });
 
 test("an inserted conflict holds only waiting work and first orders it after the new job", async (t) => {
@@ -572,6 +640,63 @@ test("queue start recovers running work even when the runner lock is already abs
   assert.equal(orphaned.ok, false);
 });
 
+test("dangling saved dependencies are INVALID_STATE and never overwrite queue state", async (t) => {
+  const base = temporaryDirectory(t);
+  const cwd = join(base, "work");
+  const dir = join(base, "queue");
+  mkdirSync(cwd);
+
+  await runQueue({ dir, exitWhenIdle: true });
+  await addQueueJobs(
+    dir,
+    { jobs: [commandJob(cwd, "work", { writes: [] })] },
+    { baseDir: base },
+  );
+  const path = join(dir, "state.json");
+  const state = JSON.parse(readFileSync(path, "utf8"));
+  state.jobs[0].after = ["missing-job"];
+  writeFileSync(path, JSON.stringify(state));
+  const before = readFileSync(path);
+
+  let status = "ACCEPTED";
+  try {
+    queueStatus(dir);
+  } catch (error) {
+    status = error.code;
+  }
+
+  let start = "ACCEPTED";
+  let workerCalls = 0;
+  try {
+    await runQueue(
+      { dir, concurrency: "auto", exitWhenIdle: true },
+      {
+        async runWorker() {
+          workerCalls += 1;
+          throw new Error("worker must not start");
+        },
+      },
+    );
+  } catch (error) {
+    start = error.code;
+  }
+
+  assert.deepEqual(
+    {
+      status,
+      start,
+      unchanged: before.equals(readFileSync(path)),
+      workerCalls,
+    },
+    {
+      status: "INVALID_STATE",
+      start: "INVALID_STATE",
+      unchanged: true,
+      workerCalls: 0,
+    },
+  );
+});
+
 test("a direct queue modification recovers running work when no runner lock exists", async (t) => {
   const base = temporaryDirectory(t);
   const cwd = join(base, "work");
@@ -602,6 +727,89 @@ test("a direct queue modification recovers running work when no runner lock exis
   assert.equal(orphaned.reason, "runner_lost");
   assert.equal(orphaned.ok, false);
   assert.equal(updated.jobs.find((job) => job.name === "new-work").state, "queued");
+});
+
+test("a runner can consume a request before the producer finishes publishing it", { timeout: 15000 }, async (t) => {
+  const base = realpathSync(temporaryDirectory(t, "pm-headless-request-publish-"));
+  const cwd = join(base, "work");
+  const dir = join(base, "queue");
+  mkdirSync(cwd);
+  const queueModule = new URL("../src/headless-queue.js", import.meta.url).href;
+  const source = `
+    import { runQueue } from ${JSON.stringify(queueModule)};
+    const stop = new AbortController();
+    process.on("message", () => stop.abort());
+    let announced = false;
+    await runQueue({
+      dir: ${JSON.stringify(dir)},
+      concurrency: "auto",
+      signal: stop.signal,
+      onState() {
+        if (!announced) {
+          announced = true;
+          process.send("ready");
+        }
+      }
+    }, {
+      readMachine: async () => ({
+        cpus: 64, load1: 0,
+        memoryTotal: 128 * 1024 ** 3,
+        memoryAvailable: 64 * 1024 ** 3,
+        diskAvailable: 100 * 1024 ** 3
+      }),
+      runWorker: async () => ({
+        ok: true, reason: null, text: "ok", stderr: "", exitCode: 0
+      })
+    });
+    process.disconnect();
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", source], {
+    cwd,
+    stdio: ["ignore", "ignore", "inherit", "ipc"],
+  });
+  const closed = once(child, "close");
+  const ready = once(child, "message");
+  const watchdog = setTimeout(() => child.kill("SIGKILL"), 10_000);
+  const originalChmodSync = fs.chmodSync;
+
+  try {
+    await ready;
+    const sleeper = new Int32Array(new SharedArrayBuffer(4));
+    fs.chmodSync = (path, mode) => {
+      if (
+        typeof path === "string" &&
+        path.startsWith(join(dir, "requests") + "/") &&
+        path.endsWith(".json")
+      ) {
+        const response = join(dir, "responses", basename(path));
+        const deadline = Date.now() + 3000;
+        while (!existsSync(response) && Date.now() < deadline) {
+          Atomics.wait(sleeper, 0, 0, 10);
+        }
+      }
+      return originalChmodSync(path, mode);
+    };
+    syncBuiltinESMExports();
+
+    const result = await addQueueJobs(
+      dir,
+      { jobs: [commandJob(cwd, "added", { writes: [] })] },
+      { baseDir: cwd },
+    ).then(
+      (value) => ({ code: "OK", value }),
+      (error) => ({ code: error.code, value: null }),
+    );
+    const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+    assert.equal(result.code, "OK");
+    assert.deepEqual(state.jobs.map((job) => job.name), ["added"]);
+    assert.equal(readdirSync(join(dir, "responses")).length, 0);
+  } finally {
+    fs.chmodSync = originalChmodSync;
+    syncBuiltinESMExports();
+    if (child.connected) child.send("stop");
+    await closed;
+    clearTimeout(watchdog);
+  }
 });
 
 test("a saved runner request succeeds even when its state notification fails", { timeout: 10000 }, async (t) => {
