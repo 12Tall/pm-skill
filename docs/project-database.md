@@ -99,7 +99,7 @@ Node 22的SQLite实验性提示只在CLI初始化时过滤；其它warning与直
 | `NOT_FOUND` | 图中节点不在项目里 |
 | `NOT_INITIALIZED` | 未建档；不创建文件 |
 
-查询不改变数据库、revision、历史或状态；参数与图文件在打开数据库前校验。不提供依赖持久化/编辑、排期、负责人、工期、预测、执行调度、真实导出或发布操作。
+查询不改变数据库、revision、历史或状态；参数与图文件在打开数据库前校验。带`--file`的查询不提供依赖持久化/编辑、排期、负责人、工期、预测、执行调度、真实导出或发布操作；要保存依赖见下一节。
 
 可运行的合成示例：
 
@@ -149,6 +149,34 @@ rm -rf "$PROJECT"
 ```json
 {"changedNodes":[{"id":"BUILD","title":"Build package","state":"planned"}],"impactedNodes":[{"id":"TEST","title":"Run tests","state":"planned"}]}
 ```
+
+## 保存依赖
+
+```mermaid
+flowchart LR
+  A["apply：dependency.add / remove"] --> D[("计划库")] --> Q["dependencies --stored · impact --stored"]
+```
+
+```text
+{"op":"dependency.add","prerequisiteId":"BUILD","dependentId":"TEST","inputId":"U-REAL-INPUT"}
+{"op":"dependency.remove","prerequisiteId":"BUILD","dependentId":"TEST","inputId":"U-REAL-INPUT","reason":"不再需要"}
+```
+
+| 查询 | 得到 |
+| --- | --- |
+| `dependencies --project ROOT --stored` | `edges`、`topologicalOrder`、`ready`（先决都已完成，可以开始）、`waiting`（在等谁） |
+| `impact --project ROOT --stored --changed ID[,ID...]` | 直接和间接受影响的下游 |
+
+| 规则 | |
+| --- | --- |
+| 来源 | 每条依赖都要有来源输入；不从父子关系或文字推断 |
+| 不允许 | 环（`DEPENDENCY_CYCLE`）、重复（`CONFLICT`）、上级与下级互相依赖（`INVALID_STATE`，包括之后移动节点造成的） |
+| 上限 | 5000条边，涉及1000个节点 |
+| `ready` `waiting` | 只含有依赖边且状态为`planned`的节点；已取消的先决仍算未满足 |
+| 不会做 | 不改任务状态，不派工；甘特网页的估算也不使用依赖 |
+| 旧版本技能 | 能打开保存过依赖的库，但不检查依赖；不要用旧版本移动节点 |
+
+契约：[T-040](tasks/040-dependency-store.md)。测试：`node --test test/dependency-store.test.js test/dependency-store-acceptance.test.js`。
 
 ## 原话 → 澄清 → 事实 → 计划
 
@@ -208,6 +236,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | --- | --- |
 | `input.add` `fact.set` `question.add` `question.answer` `node.add` `node.update` `project.update` | [T-002](tasks/002-project-database.md) |
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
+| `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 
 | 项 | 规则 |
 | --- | --- |

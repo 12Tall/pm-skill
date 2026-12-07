@@ -35,12 +35,12 @@ const COMMANDS = {
     allowed: ["project", "root"],
   },
   dependencies: {
-    required: ["project", "file"],
-    allowed: ["project", "file"],
+    required: ["project"],
+    allowed: ["project", "file", "stored"],
   },
   impact: {
-    required: ["project", "file", "changed"],
-    allowed: ["project", "file", "changed"],
+    required: ["project", "changed"],
+    allowed: ["project", "file", "stored", "changed"],
   },
 };
 
@@ -65,7 +65,9 @@ function helpPayload() {
       workload: "--project ROOT --id NODE_ID",
       progress: "--project ROOT [--root NODE_ID]",
       dependencies: "--project ROOT --file GRAPH_JSON",
+      "dependencies --stored": "--project ROOT --stored",
       impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
+      "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
     },
     examples: {
       dependencies:
@@ -89,7 +91,7 @@ function parseArguments(argv) {
   }
   const definition = COMMANDS[command];
   const options = {};
-  for (let index = 1; index < argv.length; index += 2) {
+  for (let index = 1; index < argv.length; ) {
     const token = argv[index];
     if (typeof token !== "string" || !token.startsWith("--") || token.length === 2) {
       throw cliError("INVALID_ARGUMENT", "unexpected positional argument");
@@ -101,11 +103,17 @@ function parseArguments(argv) {
     if (Object.hasOwn(options, name)) {
       throw cliError("INVALID_ARGUMENT", "duplicate option");
     }
+    if (name === "stored") {
+      options[name] = true;
+      index += 1;
+      continue;
+    }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) {
       throw cliError("INVALID_ARGUMENT", "option value is missing");
     }
     options[name] = value;
+    index += 2;
   }
   for (const name of definition.required) {
     if (!Object.hasOwn(options, name)) {
@@ -167,6 +175,27 @@ function splitChangedNodeIds(value) {
   if (nodeIds.some((id) => id.length === 0)) {
     throw cliError("INVALID_ARGUMENT", "changed contains an empty node ID");
   }
+  return nodeIds;
+}
+
+function querySource(options) {
+  const hasFile = Object.hasOwn(options, "file");
+  const hasStored = options.stored === true;
+  if (!hasFile && !hasStored) {
+    throw cliError("INVALID_ARGUMENT", "required option is missing");
+  }
+  if (hasFile && hasStored) {
+    throw cliError("INVALID_ARGUMENT", "file and stored cannot be combined");
+  }
+  return hasStored ? "stored" : "file";
+}
+
+function storedChangedNodeIds(value) {
+  const nodeIds = splitChangedNodeIds(value);
+  if (nodeIds.length > 1000 || new Set(nodeIds).size !== nodeIds.length) {
+    throw cliError("INVALID_ARGUMENT", "changed is invalid");
+  }
+  for (const nodeId of nodeIds) idValue(nodeId, "changed");
   return nodeIds;
 }
 
@@ -251,6 +280,9 @@ function prepare(command, options) {
       return { execute: ({ store }) => store.progress({ rootId }) };
     }
     case "dependencies": {
+      if (querySource(options) === "stored") {
+        return { execute: ({ store }) => store.dependencies() };
+      }
       const file = exactPath(options.file, "file");
       const analysis = analyzeDependencyGraph(readJson(file));
       return {
@@ -266,6 +298,12 @@ function prepare(command, options) {
       };
     }
     case "impact": {
+      if (querySource(options) === "stored") {
+        const changedNodeIds = storedChangedNodeIds(options.changed);
+        return {
+          execute: ({ store }) => store.dependencyImpact(changedNodeIds),
+        };
+      }
       const file = exactPath(options.file, "file");
       const graph = readJson(file);
       const changedNodeIds = splitChangedNodeIds(options.changed);

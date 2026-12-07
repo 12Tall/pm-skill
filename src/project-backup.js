@@ -22,6 +22,7 @@ import { DatabaseSync } from "node:sqlite";
 import { gitEnvironment } from "./repo-snapshot.js";
 import { validateStoredConfig } from "./runtime-config.js";
 import { ensureWorkloadExtension } from "./workload.js";
+import { ensureDependencyExtension } from "./dependency-store.js";
 
 const PROJECT_SCHEMA_VERSION = 1;
 const RUNTIME_SCHEMA_VERSION = 1;
@@ -530,6 +531,19 @@ function validateWorkloadSchema(db, names) {
   }
 }
 
+function validateDependencySchema(db, names) {
+  const present = names.some((name) =>
+    sqliteIdentifierKey(name).startsWith("pm_project_dependency_"),
+  );
+  if (!present) return;
+  try {
+    ensureDependencyExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("dependency schema is invalid");
+  }
+}
+
 function validateRuntimeSchema(db, names) {
   const runtimeTables = new Map(
     names
@@ -680,6 +694,7 @@ function inspectBackup(path) {
     const names = tableNames(db);
     metadata = validateProjectSchema(db);
     validateWorkloadSchema(db, names);
+    validateDependencySchema(db, names);
     validateRuntimeSchema(db, names);
   } catch (error) {
     if (OWN_CODES.has(error?.code)) throw error;

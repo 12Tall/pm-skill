@@ -16,6 +16,13 @@ import {
   readProgress,
   readWorkload,
 } from "./workload.js";
+import {
+  applyDependencyChange,
+  ensureDependencyExtension,
+  finalizeDependencyChanges,
+  readDependencies,
+  readDependencyImpact,
+} from "./dependency-store.js";
 
 const SCHEMA_VERSION = 1;
 const NODE_STATES = [
@@ -773,6 +780,7 @@ export class ProjectStore {
         }
         createSchema(db);
         ensureWorkloadExtension(db);
+        ensureDependencyExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -831,6 +839,7 @@ export class ProjectStore {
       this.#db.exec("PRAGMA busy_timeout = 5000");
       ensureSupportedSchema(this.#db);
       ensureWorkloadExtension(this.#db);
+      ensureDependencyExtension(this.#db);
     } catch (error) {
       this.#db.close();
       this.#closed = true;
@@ -867,6 +876,7 @@ export class ProjectStore {
     return transaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
       let workloadExtensionPresent = ensureWorkloadExtension(this.#db);
+      let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -886,12 +896,24 @@ export class ProjectStore {
             index,
             workloadExtensionPresent,
           );
+        } else if (change.op.startsWith("dependency.")) {
+          dependencyExtensionPresent = applyDependencyChange(
+            this.#db,
+            change,
+            revision,
+            dependencyExtensionPresent,
+          );
         } else {
           applyChange(this.#db, change, revision, index);
         }
       });
       validateFinalState(this.#db);
       finalizeWorkloadChanges(this.#db, revision, workloadExtensionPresent);
+      finalizeDependencyChanges(
+        this.#db,
+        revision,
+        dependencyExtensionPresent,
+      );
       const now = new Date().toISOString();
       this.#db
         .prepare(
@@ -1078,6 +1100,28 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureWorkloadExtension(this.#db);
       return readProgress(this.#db, rootId, extensionPresent);
+    });
+  }
+
+  dependencies() {
+    this.#ensureOpen();
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureDependencyExtension(this.#db);
+      return readDependencies(this.#db, extensionPresent);
+    });
+  }
+
+  dependencyImpact(changedNodeIds) {
+    this.#ensureOpen();
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureDependencyExtension(this.#db);
+      return readDependencyImpact(
+        this.#db,
+        changedNodeIds,
+        extensionPresent,
+      );
     });
   }
 

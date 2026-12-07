@@ -378,6 +378,39 @@ function validateChange(value, index) {
         inputId: entityId(value.inputId, `${name}.inputId`),
         reason: normalizedText(value.reason, `${name}.reason`, 4000),
       };
+    case "dependency.add":
+      exactKeys(
+        value,
+        ["op", "prerequisiteId", "dependentId", "inputId"],
+        [],
+        name,
+      );
+      return {
+        op: value.op,
+        prerequisiteId: entityId(
+          value.prerequisiteId,
+          `${name}.prerequisiteId`,
+        ),
+        dependentId: entityId(value.dependentId, `${name}.dependentId`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    case "dependency.remove":
+      exactKeys(
+        value,
+        ["op", "prerequisiteId", "dependentId", "inputId", "reason"],
+        [],
+        name,
+      );
+      return {
+        op: value.op,
+        prerequisiteId: entityId(
+          value.prerequisiteId,
+          `${name}.prerequisiteId`,
+        ),
+        dependentId: entityId(value.dependentId, `${name}.dependentId`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        reason: normalizedText(value.reason, `${name}.reason`, 4000),
+      };
     default:
       throw invalid(`${name}.op is invalid`);
   }
