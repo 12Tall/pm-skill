@@ -1,0 +1,643 @@
+import { spawn } from "node:child_process";
+import {
+  accessSync,
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  openSync,
+  realpathSync,
+  statSync,
+  writeSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
+import { performance } from "node:perf_hooks";
+import { StringDecoder } from "node:string_decoder";
+
+const MODEL_PATTERN =
+  /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const TASK_KEYS = ["cli", "model", "mode", "cwd", "prompt", "timeoutSeconds"];
+const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir"];
+const READ_TOOLS = "read,grep,find,ls";
+const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
+
+function codedError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function invalid(message) {
+  return codedError("INVALID_ARGUMENT", message);
+}
+
+function plainDataObject(value, allowed, name) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw invalid(`${name} must be an object`);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw invalid(`${name} must be an object`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      typeof key !== "string" ||
+      !allowed.includes(key) ||
+      !descriptor?.enumerable ||
+      !("value" in descriptor)
+    ) {
+      throw invalid(`${name} has invalid keys`);
+    }
+  }
+  return value;
+}
+
+function requiredOwn(value, key, name) {
+  if (!Object.hasOwn(value, key)) {
+    throw invalid(`${name}.${key} is required`);
+  }
+  return value[key];
+}
+
+function absolutePath(value, name) {
+  if (typeof value !== "string" || !isAbsolute(value)) {
+    throw invalid(`${name} must be an absolute path`);
+  }
+  return value;
+}
+
+function executableInPath(name, environment = process.env) {
+  const pathValue = environment.PATH;
+  if (typeof pathValue !== "string") return null;
+  for (const directory of pathValue.split(":")) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      if (statSync(candidate).isFile()) return realpathSync(candidate);
+    } catch {
+      // Try the next PATH entry.
+    }
+  }
+  return null;
+}
+
+function enclosingPm(path) {
+  const parts = path.split("/");
+  const index = parts.indexOf(".pm");
+  if (index <= 0) return null;
+  return `/${parts.slice(1, index + 1).join("/")}`;
+}
+
+function dataArgv(value, name) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw invalid(`${name} must be a non-empty argv array`);
+  }
+  const result = [];
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.hasOwn(value, index) || typeof value[index] !== "string") {
+      throw invalid(`${name} must be a non-empty argv array`);
+    }
+    result.push(value[index]);
+  }
+  if (Reflect.ownKeys(value).length !== value.length + 1) {
+    throw invalid(`${name} must be a non-empty argv array`);
+  }
+  return result;
+}
+
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+function zeroUsage() {
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+}
+
+export function validateTask(value) {
+  const task = plainDataObject(value, TASK_KEYS, "task");
+  const cli = requiredOwn(task, "cli", "task");
+  if (typeof cli !== "string" || cli.trim().length === 0) {
+    throw invalid("task.cli is invalid");
+  }
+  if (cli !== "pi") {
+    throw codedError("UNSUPPORTED_CLI", "task CLI is not supported");
+  }
+
+  const model = requiredOwn(task, "model", "task");
+  if (typeof model !== "string" || !MODEL_PATTERN.test(model)) {
+    throw invalid("task.model is invalid");
+  }
+
+  const mode = requiredOwn(task, "mode", "task");
+  if (mode !== "read-only" && mode !== "write") {
+    throw invalid("task.mode is invalid");
+  }
+
+  const cwdValue = requiredOwn(task, "cwd", "task");
+  absolutePath(cwdValue, "task.cwd");
+  let cwd;
+  try {
+    cwd = realpathSync(cwdValue);
+    if (!statSync(cwd).isDirectory()) throw new Error("not a directory");
+  } catch {
+    throw invalid("task.cwd must be an existing directory");
+  }
+
+  const prompt = requiredOwn(task, "prompt", "task");
+  if (
+    typeof prompt !== "string" ||
+    prompt.trim().length === 0 ||
+    prompt.includes("\0") ||
+    Buffer.byteLength(prompt, "utf8") > 100000
+  ) {
+    throw invalid("task.prompt is invalid");
+  }
+
+  const timeoutSeconds = Object.hasOwn(task, "timeoutSeconds")
+    ? task.timeoutSeconds
+    : 1800;
+  if (
+    !Number.isSafeInteger(timeoutSeconds) ||
+    timeoutSeconds < 1 ||
+    timeoutSeconds > 7200
+  ) {
+    throw invalid("task.timeoutSeconds is invalid");
+  }
+
+  return { cli, model, mode, cwd, prompt, timeoutSeconds };
+}
+
+export function buildWorkerArgv(value) {
+  const task = validateTask(value);
+  return [
+    "--mode",
+    "json",
+    "--model",
+    task.model,
+    "--tools",
+    task.mode === "read-only" ? READ_TOOLS : WRITE_TOOLS,
+    "--no-session",
+    "--no-extensions",
+    "--no-skills",
+    "--no-prompt-templates",
+    "--no-mcp",
+    "--no-approve",
+    "--",
+    task.prompt,
+  ];
+}
+
+export function buildSandboxArgv(options) {
+  const value = plainDataObject(
+    options,
+    [
+      "mode",
+      "cwd",
+      "command",
+      "home",
+      "nodeRoot",
+      "agentDir",
+      "gitDir",
+      "network",
+    ],
+    "sandbox options",
+  );
+  for (const key of ["mode", "cwd", "command", "home", "nodeRoot", "network"]) {
+    requiredOwn(value, key, "sandbox options");
+  }
+  if (value.mode !== "read-only" && value.mode !== "write") {
+    throw invalid("sandbox mode is invalid");
+  }
+  const cwd = absolutePath(value.cwd, "sandbox cwd");
+  const home = absolutePath(value.home, "sandbox home");
+  const nodeRoot = absolutePath(value.nodeRoot, "sandbox nodeRoot");
+  const command = dataArgv(value.command, "sandbox command");
+  const agentDir = Object.hasOwn(value, "agentDir") ? value.agentDir : null;
+  const gitDir = Object.hasOwn(value, "gitDir") ? value.gitDir : null;
+  if (agentDir !== null) absolutePath(agentDir, "sandbox agentDir");
+  if (gitDir !== null) absolutePath(gitDir, "sandbox gitDir");
+  if (typeof value.network !== "boolean") {
+    throw invalid("sandbox network must be a boolean");
+  }
+
+  const argv = [
+    "--die-with-parent",
+    "--new-session",
+    "--unshare-pid",
+    "--unshare-ipc",
+  ];
+  if (!value.network) argv.push("--unshare-net");
+  argv.push(
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--tmpfs",
+    "/tmp",
+    "--tmpfs",
+    "/run/user",
+    "--tmpfs",
+    "/home",
+  );
+  if (!home.startsWith("/home/")) argv.push("--tmpfs", home);
+  const enclosingMetadata = enclosingPm(cwd);
+  if (enclosingMetadata !== null) argv.push("--tmpfs", enclosingMetadata);
+  argv.push("--ro-bind", nodeRoot, nodeRoot);
+  if (agentDir !== null) {
+    argv.push(
+      "--overlay-src",
+      agentDir,
+      "--tmp-overlay",
+      agentDir,
+      "--tmpfs",
+      join(agentDir, "sessions"),
+    );
+  }
+  if (gitDir !== null) argv.push("--ro-bind", gitDir, gitDir);
+  argv.push(value.mode === "write" ? "--bind" : "--ro-bind", cwd, cwd);
+  const dotGit = join(cwd, ".git");
+  if (existsSync(dotGit)) argv.push("--ro-bind", dotGit, dotGit);
+  const projectMetadata = join(cwd, ".pm");
+  if (existsSync(projectMetadata)) argv.push("--tmpfs", projectMetadata);
+
+  const pathEntries = [join(nodeRoot, "bin")];
+  if (agentDir !== null) pathEntries.push(join(agentDir, "bin"));
+  pathEntries.push("/usr/bin", "/bin");
+  argv.push(
+    "--chdir",
+    cwd,
+    "--clearenv",
+    "--setenv",
+    "HOME",
+    home,
+    "--setenv",
+    "PATH",
+    pathEntries.join(":"),
+    "--setenv",
+    "LANG",
+    "C.UTF-8",
+    "--setenv",
+    "GIT_OPTIONAL_LOCKS",
+    "0",
+    "--",
+    ...command,
+  );
+  return argv;
+}
+
+export function createEventReader() {
+  const decoder = new StringDecoder("utf8");
+  let pending = "";
+  let settled = false;
+  let aborted = false;
+  let stopReason = null;
+  let provider = null;
+  let model = null;
+  let text = "";
+  let errorMessage = null;
+  let turns = 0;
+  const usage = zeroUsage();
+  let malformedLines = 0;
+  let ended = false;
+
+  function processLine(rawLine) {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      malformedLines += 1;
+      return;
+    }
+    if (event === null || typeof event !== "object" || Array.isArray(event)) {
+      malformedLines += 1;
+      return;
+    }
+    if (event.type === "agent_start") {
+      settled = false;
+      aborted = false;
+      return;
+    }
+    if (event.type === "agent_settled") {
+      settled = true;
+      aborted = event.aborted === true;
+      return;
+    }
+    if (event.type !== "message_end") return;
+    const message = event.message;
+    if (message === null || typeof message !== "object" || message.role !== "assistant") {
+      return;
+    }
+
+    turns += 1;
+    const messageUsage =
+      message.usage !== null && typeof message.usage === "object"
+        ? message.usage
+        : {};
+    usage.input += finiteNumber(messageUsage.input);
+    usage.output += finiteNumber(messageUsage.output);
+    usage.cacheRead += finiteNumber(messageUsage.cacheRead);
+    usage.cacheWrite += finiteNumber(messageUsage.cacheWrite);
+    const cost =
+      messageUsage.cost !== null && typeof messageUsage.cost === "object"
+        ? messageUsage.cost
+        : {};
+    usage.cost += finiteNumber(cost.total);
+
+    stopReason = typeof message.stopReason === "string" ? message.stopReason : null;
+    provider = typeof message.provider === "string" ? message.provider : null;
+    model = typeof message.model === "string" ? message.model : null;
+    errorMessage =
+      typeof message.errorMessage === "string" ? message.errorMessage : null;
+    text = Array.isArray(message.content)
+      ? message.content
+          .filter(
+            (part) =>
+              part !== null &&
+              typeof part === "object" &&
+              part.type === "text" &&
+              typeof part.text === "string",
+          )
+          .map((part) => part.text)
+          .join("")
+      : "";
+  }
+
+  function consume(textChunk) {
+    pending += textChunk;
+    let newline = pending.indexOf("\n");
+    while (newline !== -1) {
+      processLine(pending.slice(0, newline));
+      pending = pending.slice(newline + 1);
+      newline = pending.indexOf("\n");
+    }
+  }
+
+  return {
+    push(chunk) {
+      if (ended) throw invalid("event reader has ended");
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      consume(decoder.write(buffer));
+    },
+    end() {
+      if (!ended) {
+        ended = true;
+        consume(decoder.end());
+        if (pending.length > 0) processLine(pending);
+        pending = "";
+      }
+      return {
+        settled,
+        aborted,
+        stopReason,
+        provider,
+        model,
+        text,
+        errorMessage,
+        turns,
+        usage: { ...usage },
+        malformedLines,
+      };
+    },
+  };
+}
+
+function validateRunOptions(value) {
+  const options = plainDataObject(value, OPTION_KEYS, "worker options");
+  if (Object.hasOwn(options, "launch") && typeof options.launch !== "function") {
+    throw invalid("worker launch must be a function");
+  }
+  const logFile = Object.hasOwn(options, "logFile") ? options.logFile : null;
+  if (logFile !== null) absolutePath(logFile, "worker logFile");
+  const killGraceMs = Object.hasOwn(options, "killGraceMs")
+    ? options.killGraceMs
+    : 5000;
+  if (!Number.isSafeInteger(killGraceMs) || killGraceMs < 0 || killGraceMs > 60000) {
+    throw invalid("worker killGraceMs is invalid");
+  }
+  const gitDir = Object.hasOwn(options, "gitDir") ? options.gitDir : null;
+  if (gitDir !== null) absolutePath(gitDir, "worker gitDir");
+  return { launch: options.launch ?? null, logFile, killGraceMs, gitDir };
+}
+
+function openLog(path) {
+  if (path === null) return null;
+  const noFollow = constants.O_NOFOLLOW ?? 0;
+  let fd;
+  try {
+    fd = openSync(
+      path,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | noFollow,
+      0o600,
+    );
+    chmodSync(path, 0o600);
+    return fd;
+  } catch {
+    if (fd !== undefined) closeSync(fd);
+    throw invalid("worker logFile could not be opened");
+  }
+}
+
+function defaultLaunch(task, argv, gitDir) {
+  const bwrap = executableInPath("bwrap");
+  if (bwrap === null) {
+    throw codedError("SANDBOX_UNAVAILABLE", "sandbox executable is unavailable");
+  }
+  const pi = executableInPath("pi");
+  if (pi === null) {
+    throw codedError("CLI_UNAVAILABLE", "worker CLI is unavailable");
+  }
+  const executable = realpathSync(process.execPath);
+  const nodeRoot = dirname(dirname(executable));
+  const home = homedir();
+  const agentDir = join(home, ".pi", "agent");
+  return {
+    command: bwrap,
+    args: buildSandboxArgv({
+      mode: task.mode,
+      cwd: task.cwd,
+      command: [pi, ...argv],
+      home,
+      nodeRoot,
+      agentDir,
+      gitDir,
+      network: true,
+    }),
+  };
+}
+
+function validateInvocation(value) {
+  const invocation = plainDataObject(value, ["command", "args", "env"], "launch result");
+  const command = requiredOwn(invocation, "command", "launch result");
+  const args = requiredOwn(invocation, "args", "launch result");
+  if (typeof command !== "string" || command.length === 0) {
+    throw invalid("launch command is invalid");
+  }
+  const checkedArgs = dataArgv(args, "launch args");
+  if (
+    Object.hasOwn(invocation, "env") &&
+    (invocation.env === null || typeof invocation.env !== "object" || Array.isArray(invocation.env))
+  ) {
+    throw invalid("launch env is invalid");
+  }
+  return {
+    command,
+    args: checkedArgs,
+    env: Object.hasOwn(invocation, "env") ? invocation.env : process.env,
+  };
+}
+
+function killProcessGroup(child, signal) {
+  if (!child || child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // The process already exited.
+    }
+  }
+}
+
+export async function runWorker(taskValue, optionsValue = {}) {
+  const task = validateTask(taskValue);
+  const options = validateRunOptions(optionsValue);
+  const argv = buildWorkerArgv(task);
+  const startedAt = performance.now();
+  const reader = createEventReader();
+  const stderrDecoder = new StringDecoder("utf8");
+  let stderr = "";
+  let logFd = null;
+  let child = null;
+  let timedOut = false;
+  let spawnFailed = false;
+  let exitCode = null;
+  let signal = null;
+  let timeoutTimer = null;
+  let killTimer = null;
+  let finished = false;
+
+  function appendStderr(value) {
+    stderr += value;
+    if (stderr.length > 4000) stderr = stderr.slice(-4000);
+  }
+
+  function terminate() {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    killProcessGroup(child, "SIGTERM");
+    if (options.killGraceMs === 0) {
+      killProcessGroup(child, "SIGKILL");
+      return;
+    }
+    if (killTimer === null) {
+      killTimer = setTimeout(() => killProcessGroup(child, "SIGKILL"), options.killGraceMs);
+      killTimer.unref?.();
+    }
+  }
+
+  const hostSignal = () => terminate();
+  process.on("SIGINT", hostSignal);
+  process.on("SIGTERM", hostSignal);
+
+  try {
+    logFd = openLog(options.logFile);
+    let invocation;
+    try {
+      const launched = options.launch
+        ? options.launch({ task: { ...task }, argv: [...argv] })
+        : defaultLaunch(task, argv, options.gitDir);
+      invocation = validateInvocation(launched);
+    } catch (error) {
+      if (error?.code === "SANDBOX_UNAVAILABLE" || error?.code === "CLI_UNAVAILABLE") {
+        throw error;
+      }
+      spawnFailed = true;
+    }
+
+    if (!spawnFailed) {
+      await new Promise((resolve) => {
+        function finish() {
+          if (finished) return;
+          finished = true;
+          resolve();
+        }
+
+        try {
+          child = spawn(invocation.command, invocation.args, {
+            cwd: task.cwd,
+            env: invocation.env,
+            shell: false,
+            detached: true,
+            stdio: ["ignore", "pipe", "pipe"],
+          });
+        } catch {
+          spawnFailed = true;
+          finish();
+          return;
+        }
+
+        timeoutTimer = setTimeout(() => {
+          timedOut = true;
+          terminate();
+        }, task.timeoutSeconds * 1000);
+        timeoutTimer.unref?.();
+
+        child.stdout.on("data", (chunk) => {
+          if (logFd !== null) writeSync(logFd, chunk);
+          reader.push(chunk);
+        });
+        child.stderr.on("data", (chunk) => appendStderr(stderrDecoder.write(chunk)));
+        child.once("error", () => {
+          spawnFailed = true;
+          finish();
+        });
+        child.once("close", (code, closeSignal) => {
+          exitCode = code;
+          signal = closeSignal;
+          finish();
+        });
+      });
+    }
+  } finally {
+    if (timeoutTimer !== null) clearTimeout(timeoutTimer);
+    if (killTimer !== null) clearTimeout(killTimer);
+    process.removeListener("SIGINT", hostSignal);
+    process.removeListener("SIGTERM", hostSignal);
+    appendStderr(stderrDecoder.end());
+    if (logFd !== null) closeSync(logFd);
+  }
+
+  const events = reader.end();
+  const actualModel =
+    events.provider && events.model ? `${events.provider}/${events.model}` : null;
+  let reason = null;
+  if (timedOut) reason = "timeout";
+  else if (spawnFailed) reason = "spawn_failed";
+  else if (exitCode !== 0 || signal !== null) reason = "exit_nonzero";
+  else if (events.malformedLines !== 0) reason = "malformed_output";
+  else if (!events.settled) reason = "not_settled";
+  else if (events.aborted) reason = "aborted";
+  else if (events.stopReason !== "stop") reason = "model_error";
+  else if (actualModel !== task.model) reason = "wrong_model";
+  else if (events.text.trim().length === 0) reason = "empty_output";
+
+  return {
+    ok: reason === null,
+    reason,
+    text: events.text,
+    stderr,
+    exitCode,
+    signal,
+    durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    model: actualModel,
+    usage: events.usage,
+    turns: events.turns,
+  };
+}

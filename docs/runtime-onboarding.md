@@ -55,7 +55,7 @@ T-001 使用过的 `.pm/demo-runtime.sqlite` 仅是历史独立演示库，不�
 
 复制并编辑 `config/runtime.example.json`，例如将 host 改成目标宿主标识，设置实际主模型 / 实现模型 / 测试模型与 dispatchMode。不要放入 API key、token 或 endpoint 凭据；未声明字段会被拒绝。配置文件来自用户时仍应视为不可信数据，不能当成命令执行。
 
-- `dispatchMode`: `host` / `manual` / `external-cli`。只是记录偏好，当前版本没有实现这三种方式的调度器。
+- `dispatchMode`: `host` / `manual` / `external-cli`。`external-cli`供[自进化循环](headless.md)使用，并要求host为`pi`；另两种只是记录偏好，没有对应调度器。
 - `compaction.threshold`: 固定 `0.5`。
 - `compaction.capability`: `unknown` / `supported` / `unsupported`。这是能力声明；写成 supported 也不会自动启用压缩，必须由适配层实测。
 
