@@ -16,15 +16,19 @@ import {
 } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildSchedule, selectScheduleRoot } from "./gantt-schedule.js";
+import { renderGanttHtml } from "./gantt-view.js";
 import { renderPlanHtml } from "./html-view.js";
 import { gitEnvironment, readRepoSnapshot } from "./repo-snapshot.js";
 import { renderRepoHtml } from "./repo-view.js";
 
 const PLAN_MARKER = "<!-- pm-skill:plan-html v1 -->";
 const REPO_MARKER = "<!-- pm-skill:repo-html v1 -->";
+const GANTT_MARKER = "<!-- pm-skill:gantt-html v1 -->";
 const ER_MARKER = "<!-- pm-skill:er-html v1 -->";
 const PLAN_MARKER_BYTES = Buffer.from(PLAN_MARKER, "utf8");
 const REPO_MARKER_BYTES = Buffer.from(REPO_MARKER, "utf8");
+const GANTT_MARKER_BYTES = Buffer.from(GANTT_MARKER, "utf8");
 const ER_MARKER_BYTES = Buffer.from(ER_MARKER, "utf8");
 const MAX_RELATIONS_BYTES = 1024 * 1024;
 
@@ -41,12 +45,14 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
+      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     command: {
       export:
         "export --project ROOT [--out FILE] [--root ID] [--no-details]",
       repo:
         "repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
+      gantt:
+        "gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N]",
       er: "er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     },
   };
@@ -56,13 +62,13 @@ function parseArguments(argv) {
   if (
     (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) ||
     (argv.length === 2 &&
-      ["export", "repo", "er"].includes(argv[0]) &&
+      ["export", "repo", "gantt", "er"].includes(argv[0]) &&
       argv[1] === "--help")
   ) {
     return { help: true };
   }
   if (argv.length === 0) throw invalid("a command is required");
-  if (!["export", "repo", "er"].includes(argv[0])) {
+  if (!["export", "repo", "gantt", "er"].includes(argv[0])) {
     throw invalid("unknown command");
   }
 
@@ -89,7 +95,9 @@ function parseArguments(argv) {
         ? ["--project", "--out", "--root"]
         : command === "repo"
           ? ["--project", "--out", "--ref", "--exclude"]
-          : ["--db", "--out", "--relations", "--exclude"];
+          : command === "gantt"
+            ? ["--project", "--out", "--root", "--points-per-day"]
+            : ["--db", "--out", "--relations", "--exclude"];
     if (!valueOptions.includes(token)) {
       throw invalid("unknown option or positional argument");
     }
@@ -131,6 +139,18 @@ function entityId(value, name) {
     throw invalid(`${name} is invalid`);
   }
   return value;
+}
+
+function pointsPerDayValue(value) {
+  if (value === undefined) return null;
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,3})?$/.test(value)) {
+    throw invalid("points-per-day is invalid");
+  }
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0 || number > 1000) {
+    throw invalid("points-per-day is invalid");
+  }
+  return number;
 }
 
 function outputPath(options, defaultName) {
@@ -305,6 +325,60 @@ function countNodes(nodes) {
   return count;
 }
 
+function leafIds(nodes) {
+  const ids = [];
+  const pending = [...nodes].reverse();
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (node.children.length === 0) ids.push(node.id);
+    for (let index = node.children.length - 1; index >= 0; index -= 1) {
+      pending.push(node.children[index]);
+    }
+  }
+  return ids;
+}
+
+function historyAtRevision(store, revision) {
+  const history = [];
+  let after = 0;
+  while (after < revision) {
+    const page = store.history({ after, limit: 50 });
+    if (page.length === 0 || page.some((entry) => entry.revision > revision)) {
+      return null;
+    }
+    history.push(...page);
+    after = page.at(-1).revision;
+  }
+  return history.length === revision ? history : null;
+}
+
+function sqliteBusy(error) {
+  const primary = Number.isInteger(error?.errcode) ? error.errcode & 0xff : null;
+  return (
+    primary === 5 ||
+    primary === 6 ||
+    /database (?:is )?locked|database table is locked/i.test(
+      String(error?.message ?? ""),
+    )
+  );
+}
+
+function readStableGanttInputs(store, rootId) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const snapshot = store.snapshot();
+    const revision = snapshot.project.revision;
+    const scopedProgress =
+      rootId === null ? snapshot.progress : store.snapshot({ rootId }).progress;
+    if (scopedProgress.revision !== revision) continue;
+    const history = historyAtRevision(store, revision);
+    if (history === null) continue;
+    const workloads = leafIds(snapshot.nodes).map((id) => store.workload(id));
+    if (store.info().revision !== revision) continue;
+    return { snapshot, scopedProgress, history, workloads };
+  }
+  throw cliError("BUSY", "project changed while the Gantt snapshot was read");
+}
+
 function gitIgnored(path) {
   try {
     const environment = gitEnvironment();
@@ -423,6 +497,59 @@ function runRepo(options) {
   };
 }
 
+async function runGantt(options) {
+  const projectDir = exactPath(options.project, "project");
+  const rootId = Object.hasOwn(options, "root")
+    ? entityId(options.root, "root")
+    : null;
+  const pointsPerDay = pointsPerDayValue(options["points-per-day"]);
+  const out = outputPath(options, "gantt.html");
+
+  const { prepareSqliteCli } = await import("./sqlite-cli.js");
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
+  let store;
+  let inputs;
+  try {
+    store = new ProjectStore(projectDir);
+    inputs = readStableGanttInputs(store, rootId);
+  } catch (error) {
+    if (sqliteBusy(error)) {
+      throw cliError("BUSY", "project database remained busy for more than 5 seconds");
+    }
+    throw error;
+  } finally {
+    store?.close();
+  }
+  const generatedAt = new Date().toISOString();
+
+  let schedule = buildSchedule({
+    snapshot: inputs.snapshot,
+    history: inputs.history,
+    workloads: inputs.workloads,
+    generatedAt,
+    pointsPerDay,
+  });
+  if (rootId !== null) {
+    schedule = selectScheduleRoot(schedule, {
+      rootId,
+      progress: inputs.scopedProgress,
+    });
+  }
+  const html = renderGanttHtml(schedule, { generatedAt });
+  writeAtomic(out, html, GANTT_MARKER_BYTES);
+  return {
+    out,
+    revision: schedule.project.revision,
+    tasks: schedule.summary.tasks,
+    estimated: schedule.summary.estimated,
+    unscheduled: schedule.summary.unscheduled,
+    pointsPerDay: schedule.velocity.pointsPerDay,
+    bytes: Buffer.byteLength(html, "utf8"),
+    gitIgnored: gitIgnored(out),
+  };
+}
+
 async function runEr(options) {
   const dbFile = resolve(process.cwd(), exactPath(options.db, "db"));
   const out = explicitOutputPath(options.out);
@@ -460,6 +587,7 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
   if (parsed.command === "export") return runExport(parsed.options);
   if (parsed.command === "repo") return runRepo(parsed.options);
+  if (parsed.command === "gantt") return runGantt(parsed.options);
   return runEr(parsed.options);
 }
 
