@@ -29,6 +29,7 @@ flowchart LR
 | 计划树导出为离线网页：状态、筛选、详情 | [HTML任务视图](docs/html-view.md) | 只读快照，不自动刷新 |
 | Git提交的文件结构导出为离线网页：大小、类型、筛选 | [HTML仓库视图](docs/repo-view.md) | 不含文件内容；默认不含未提交的文件 |
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
+| 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；自选命令使用当前用户权限 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |

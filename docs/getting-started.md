@@ -19,17 +19,13 @@ flowchart LR
 | 依赖 | 无，不需要`npm install` |
 | 来源 | 已审查的提交，不是随意的HEAD，也不是开发工作区 |
 
-在本仓库的克隆里运行；`DEST`必须是新目录，其父目录已存在。任一步失败就停止，不覆盖已有安装：
+在本仓库的克隆里运行；目标必须是新目录，其父目录已存在：
 
-```bash
-set -euo pipefail
-REF='<已审查交付的完整提交ID>'
-DEST='/绝对路径/新的-pm-skill'
-git rev-parse --verify "$REF^{commit}"
-mkdir -- "$DEST"
-git archive --format=tar "$REF" README.md SKILL.md package.json src hosts config docs examples scripts test \
-  | tar -xf - -C "$DEST"
+```sh
+node scripts/install.js install --ref '<已审查交付的完整提交ID>' --to '/绝对路径/新的-pm-skill'
 ```
+
+更新、换回上一版、核对文件见[安装、更新与回滚](install.md)。
 
 ```
 <技能目录>/                        <目标项目>/

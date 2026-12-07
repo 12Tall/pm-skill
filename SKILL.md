@@ -60,6 +60,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 当前任务 | 先读 |
 | --- | --- |
 | 安装、加载、首次操作 | [上手指南](docs/getting-started.md) |
+| 更新或回滚技能目录 | [安装、更新与回滚](docs/install.md)；提交由用户选定 |
 | 建档、需求/澄清、计划变更、恢复、依赖影响 | [项目数据协议](docs/project-database.md) |
 | 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md) |
 | 工作量与进度 | [工作量协议](docs/workload.md) |
