@@ -4,10 +4,10 @@
     "keepRecentTokens": 20000,
     "modelOverrides": {
       "openai-codex/gpt-6-astra": {
-        "reserveTokens": 136001
+        "reserveTokens": 81601
       },
       "openai-codex/gpt-5.6-sol": {
-        "reserveTokens": 136001
+        "reserveTokens": 81601
       }
     }
   }

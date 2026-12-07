@@ -73,7 +73,7 @@ project-cli.js info ─► dbPath ─► cli.js --db <dbPath>      同一文件�
 | `scheduler` `implementer` `tester` | `{provider, model}` | 按实际填写 |
 | `dispatchMode` | `host` / `manual` | 只记录偏好 |
 | | `external-cli` | 供[本仓库的自进化循环](evolution.md)使用，要求host为`pi` |
-| `compaction.threshold` | `0.5` | v1固定值 |
+| `compaction.threshold` | `0.5` | v1格式固定值，代码拒绝其它值；不控制pi的70%触发点 |
 | `compaction.capability` | `unknown` / `supported` / `unsupported` | 声明；写`supported`不会启用压缩 |
 
 不放API key、token或endpoint凭据。未声明字段会被拒绝。配置文件是数据，不当命令执行。
@@ -88,25 +88,28 @@ project-cli.js info ─► dbPath ─► cli.js --db <dbPath>      同一文件�
 
 可移植的是说明、数据格式与CLI，不是子智能体调度或自动压缩。
 
-## 本仓库开发用 50% 压缩设置
+## 本仓库开发用 70% 压缩设置
 
-> 历史开发设置。当前需求为70%、每session ≤ 5次，尚未实现，见[README](../README.md#还不能做什么)。
+| 需求 | 状态 |
+| --- | --- |
+| 用量达到70%时压缩 | pi开发设置已配置；未在真实会话中观察到触发 |
+| 每session ≤ 5次、到上限提醒并保存现场 | 未实现，见[README](../README.md#还不能做什么) |
 
-$$\text{触发：} \text{contextTokens} > \text{contextWindow} - \text{reserveTokens} = 272000 - 136001 = 135999$$
+$$\text{触发：} \text{contextTokens} > \text{contextWindow} - \text{reserveTokens} = 272000 - 81601 = 190399$$
 
 ```
-0 ──────────────── 136000 (50%) ──────────────── 272000
-     正常使用       └─► 压缩，保留最近20000
+0 ─────────────────────── 190400 (70%) ───────── 272000
+     正常使用              └─► 压缩，保留最近20000
 ```
 
 | 项 | 值 |
 | --- | --- |
-| 模型窗口 | `gpt-6-astra`、`gpt-5.6-sol`当时均核实为272000 |
+| 模型窗口 | `gpt-6-astra`、`gpt-5.6-sol`均为272000（`pi --list-models`） |
 | 设置位置 | `.pi/settings.json`，仅本仓库开发用 |
 | 检查时机 | pi的上下文检查点，不是逐token |
 | 加载 | 新子进程`--approve`；已运行的会话`/reload`或重启 |
 | 须重新核验 | 窗口或模型改变、全局覆盖、宿主拒绝项目设置 |
 
-| T-002期间的观察 | 能证明 | 不能证明 |
+| T-002期间的观察（当时设置为50%） | 能证明 | 不能证明 |
 | --- | --- | --- |
-| 约50.8%时旧进程未载入新设置；reload/compact后有compaction记录且用量下降 | 发生过压缩 | 由50%阈值自动触发；其它宿主支持 |
+| 约50.8%时旧进程未载入新设置；reload/compact后有compaction记录且用量下降 | 发生过压缩 | 由阈值自动触发；其它宿主支持 |
