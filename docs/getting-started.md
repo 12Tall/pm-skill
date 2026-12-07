@@ -1,14 +1,25 @@
 # 上手：加载技能并管理一个项目
 
-本指南对应已交付的T001–T004与T013，不启用工作区里的未验收候选。以下命令是**使用者确认范围后执行的示例**，本轮文档更新没有执行数据库示例、产品测试、模型请求或安装操作。
+```mermaid
+flowchart LR
+  A["1 取得技能"] --> B["2 加载检查"] --> C["3 选项目/建档"] --> D["4 确认运行配置"] --> E["5 需求→计划"] --> F["6 工作量与进度"]
+  E -.可选.-> G["7 派子智能体"]
+```
 
-## 1. 取得干净的技能运行目录
+| 变量 | 指向 | 示例 |
+| --- | --- | --- |
+| `SKILL_HOME` | 技能安装目录 | `/opt/pm-skill` |
+| `PROJECT` | 被管理的项目 | `/home/me/my-app` |
 
-要求Node.js >=22.13.0；历史验证范围是Linux x64精确22.13.0与26.13.1。核心没有外部运行时依赖，不需要`npm install`。Node版本声明不代表所有未来版本/系统已经测试。
+## 1. 取得干净的技能目录
 
-开发工作区可能含未验收的tracked修改和untracked候选，因此**不要直接整目录复制当前工作区**。在已有本地仓库中，选择主控已经审查并交付的完整提交ID；本轮入口提交的ID以实际Git交付结果为准，不默认任意HEAD都是已验收版本，也不声称远端已有本地未推送提交。
+| 要求 | 值 |
+| --- | --- |
+| Node.js | ≥ 22.13.0（已验证Linux x64的22.13.0、26.13.1） |
+| 依赖 | 无，不需要`npm install` |
+| 来源 | 已审查的提交，不是随意的HEAD，也不是开发工作区 |
 
-下面是Bash示例。先替换REF与DEST；DEST的父目录应已存在，DEST必须是全新的目录。任一步失败即停止，保留现场核对，不覆盖已有安装：
+在本仓库的克隆里运行；`DEST`必须是新目录，其父目录已存在。任一步失败就停止，不覆盖已有安装：
 
 ```bash
 set -euo pipefail
@@ -20,30 +31,29 @@ git archive --format=tar "$REF" README.md SKILL.md package.json src config docs 
   | tar -xf - -C "$DEST"
 ```
 
-这只从指定Git提交导出明确列出的运行、文档、示例和测试路径，不包含工作区修改、未跟踪候选、本仓库`.pm/`、开发宿主`.pi/`或开发用`AGENTS.md`。不是安装脚本或自动发布流程；本轮未实际执行导出。保留相对目录布局，不能只复制SKILL.md而漏掉代码和package.json。
-
-路径分工：
-
-| 路径 | 用途 |
-| --- | --- |
-| `<技能目录>/SKILL.md` | 智能体行为入口 |
-| `<技能目录>/src/`、`package.json` | ESM核心与CLI |
-| `<技能目录>/config/`、`docs/` | 配置形状示例与按需协议 |
-| `<技能目录>/examples/`、`scripts/`、`test/` | 可选合成演示、种子与显式测试；加载技能不自动执行它们 |
-| `<目标项目>/.pm/project.sqlite` | 被管理项目自己的数据库，须先确认数据范围与忽略规则 |
-| 开发仓库的`.pm/reports/`等 | 本地开发证据，不是运行包依赖，不复制给使用者 |
-
-## 2. 加载与无数据库检查
-
-pi可显式加载：
-
-```sh
-pi --skill /绝对路径/新的-pm-skill/SKILL.md
+```
+<技能目录>/                        <目标项目>/
+├── SKILL.md      智能体入口        └── .pm/project.sqlite   该项目自己的数据库
+├── package.json  ESM声明
+├── src/          CLI与核心
+├── config/ docs/ 示例配置与协议
+└── examples/ scripts/ test/   可选，不会自动运行
 ```
 
-其他工具按自己的技能规范加载完整运行目录；也可显式读取SKILL.md，通过同一CLI工作。pi→Claude Code是本仓库适配优先级，不等于已经完成两个宿主的端到端适配、模型派工或严格50%压缩验证。
+| 不要复制 | 原因 |
+| --- | --- |
+| 整个开发工作区 | 可能含未验收候选 |
+| `.pm/` `.pi/` `AGENTS.md` | 开发数据与开发设置 |
+| 只有`SKILL.md` | 缺少代码 |
 
-先核对所用Node及两个CLI帮助。以下命令不传数据库路径；已交付版本的help不会加载SQLite或创建数据库：
+## 2. 加载与检查
+
+| 宿主 | 加载 |
+| --- | --- |
+| pi | `pi --skill /绝对路径/新的-pm-skill/SKILL.md` |
+| 其它 | 按其技能规范加载整个目录，或让它读取`SKILL.md` |
+
+宿主须能读文件、运行命令、与用户交互。以下命令不创建数据库：
 
 ```sh
 SKILL_HOME='/绝对路径/新的-pm-skill'
@@ -52,20 +62,25 @@ node "$SKILL_HOME/src/project-cli.js" --help
 node "$SKILL_HOME/src/cli.js" --help
 ```
 
-不要把本仓库开发用模型、批准记录或宿主设置当作使用者的授权。确认实际宿主能读取文件、运行所需命令并与用户交互；不支持的自动化明确报告未验证/不支持。
+## 3. 选择项目，读取或建档
 
-## 3. 选择目标项目，读取或建档
-
-先让使用者确认目标项目根目录、名称、目标及这次数据访问/写入范围。项目根目录必须已存在；确认其Git忽略规则排除`.pm/`，CLI不会替其他项目修改忽略规则。
+先确认：项目根目录已存在、名称、目标、读写范围、Git已忽略`.pm/`。
 
 ```sh
 PROJECT='/绝对路径/被管理的项目'
 node "$SKILL_HOME/src/project-cli.js" info --project "$PROJECT"
 ```
 
-- 成功：使用返回的项目身份、revision和dbPath，继续恢复；不要再次init。若该库曾由其他版本或未验收候选写入，先核对兼容性，不能假设旧程序会维护新扩展约束。
-- `NOT_INITIALIZED`：查询没有建立数据库；只有用户确认建档时才执行下面的init。
-- 其他错误：保留错误并核对路径/权限/版本，不把它当作未建档而重新初始化。
+```mermaid
+flowchart TD
+  I[info] -->|成功| R["使用返回的revision与dbPath<br/>不再init"]
+  I -->|NOT_INITIALIZED| Y{用户同意建档?}
+  Y -->|是| N[init]
+  Y -->|否| S[停止]
+  I -->|其它错误| X["核对路径/权限/版本<br/>不要init"]
+  N --> B[brief、next]
+  R --> B
+```
 
 ```sh
 node "$SKILL_HOME/src/project-cli.js" init --project "$PROJECT" --name '用户确认的名称' --objective '用户确认的目标'
@@ -73,25 +88,53 @@ node "$SKILL_HOME/src/project-cli.js" brief --project "$PROJECT"
 node "$SKILL_HOME/src/project-cli.js" next --project "$PROJECT"
 ```
 
-`init`不覆盖已有项目。被管理项目可以与技能安装目录不同；所有路径含空格时保持引号。不要把示例、种子或本仓库开发数据库导入真实项目。
+| 注意 | 规则 |
+| --- | --- |
+| 已有项目 | `init`不覆盖 |
+| 由其它版本或候选写过的库 | 先核对兼容性 |
+| 示例、种子、开发库 | 不导入真实项目 |
 
-## 4. 确认运行配置，不冒充自动调度
+## 4. 确认运行配置
 
-按[运行配置协议](runtime-onboarding.md)处理；`--db`必须使用上一步info返回的本项目dbPath。该CLI可能建立配置表/文件，不能把任意`--db`调用当作无副作用的路径探测。
+```mermaid
+stateDiagram-v2
+  [*] --> pending: propose
+  pending --> confirmed: confirm（用户真实同意）
+  confirmed --> pending: 宿主/调度/模型改变，重新propose
+  pending --> revoked: revoke
+  confirmed --> revoked: revoke
+  revoked --> pending: propose
+```
 
-1. 在已确认的数据范围内用`show --db <dbPath>`读取现有配置。
-2. 首次使用或宿主/调度/模型改变时，按当前环境准备候选。`config/runtime.example.json`只说明形状，其开发模型和宿主不是最终用户默认批准。
-3. `propose --db <dbPath> --config <新候选JSON路径>`保存pending版本，向用户展示候选和未支持项。
-4. 真实答复明确同意**当前运行配置版本**后，才执行`confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复或引用>`。不把示例文本当确认，不反复询问已经确定且未变化的选择。
-5. 实际模型调用前，执行`check --db <dbPath> --host <实际宿主> --revision <运行版本>`。拒绝则不调度；通过也只证明配置一致，不证明模型可用、身份真实或宿主已经执行。
+前缀`node "$SKILL_HOME/src/cli.js"`；`<dbPath>`取自上一步`info`：
 
-项目revision和运行配置revision互不通用。本版本**不自动调度或切换模型**；有外层调用能力时仍须满足具体任务/模型/范围/预算授权。撤销用`revoke`，之后恢复须重新提案确认；字段和完整命令见运行配置协议。
+| 步骤 | 命令 |
+| --- | --- |
+| 读取 | `show --db <dbPath>` |
+| 提案 | `propose --db <dbPath> --config <候选JSON>` |
+| 用户同意后 | `confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` |
+| 调用模型前 | `check --db <dbPath> --host <实际宿主> --revision <运行版本>` |
+| 撤销 | `revoke --db <dbPath> --reason <原因>` |
+
+| 易错点 | 规则 |
+| --- | --- |
+| `config/runtime.example.json` | 只说明格式，不是默认批准 |
+| 项目revision与运行revision | 两套版本，不通用 |
+| `--db`指向别处 | 可能创建文件，不用来探测路径 |
+| `check`通过 | 只证明配置一致，不证明模型可用或已运行 |
+| 未变化的确认 | 不重复询问 |
+
+字段见[运行配置协议](runtime-onboarding.md)。
 
 ## 5. 原话 → 澄清 → 计划 → 核对
 
-恢复时先读brief与next，只按需查局部tree、input原文和少量history；truncated=true不等于未列出条目不存在。歧义一次问一个，不把建议或工具结果改标为用户确认。
+```mermaid
+flowchart LR
+  B["brief + next"] --> I["input.add<br/>原话"] --> Q["question.add<br/>一次问一个"] --> A["用户回答<br/>input.add + question.answer"] --> N["node.add / update"] --> P[apply] --> C["brief / tree 核对"]
+  P -->|STALE_REVISION| B
+```
 
-准备`<目标项目>/.pm/`下一个尚未占用的批次文件；先读取最新项目revision，并替换下面全部示例ID、原话、来源、标题与版本。它只是结构模板，不是真实批准或可直接重放的批次：
+结构模板：替换全部ID、原话、来源和版本，不能直接重放。
 
 ```json
 {
@@ -112,32 +155,63 @@ node "$SKILL_HOME/src/project-cli.js" brief --project "$PROJECT"
 node "$SKILL_HOME/src/project-cli.js" next --project "$PROJECT"
 ```
 
-input.add保留原话；fact.set区分confirmed/observed/proposed。收到真实回答后先保存该user输入，再question.answer关联它；有未答问题的节点不能进入in_progress/done。变更在同一事务中执行，失败不报成功；STALE_REVISION需重读相关数据、复核变更，不只改版本数字盲重试。
+| 事实类型 | 来源 |
+| --- | --- |
+| `confirmed` | 用户原话 |
+| `observed` | 工具或实测记录 |
+| `proposed` | 建议 |
 
-节点完成须实际验收及证据，done后代也必须完成或取消；parent仅是分类树关系，不当作依赖。完整字段和状态门禁按需读[项目数据协议](project-database.md)，不添加API未声明字段。
+| 进入状态 | 条件 |
+| --- | --- |
+| `in_progress` | 有验收条件 ∧ 无待答问题 |
+| `done` | 上述条件 ∧ 有核验过的证据 ∧ 后代全部`done`或`cancelled` |
+
+| 现象 | 处理 |
+| --- | --- |
+| `truncated: true` | 还有未列出的内容，按需查`tree` / `input` / `history` |
+| `STALE_REVISION` | 重读并复核变更，不只改版本数字 |
+| 任何失败 | 整批回滚；不报告成功 |
+| 父子关系 | 只是分类，不是依赖；依赖用[`dependencies` / `impact`](project-database.md#只读依赖与影响查询) |
+
+字段与门禁见[项目数据协议](project-database.md)。
 
 ## 6. 工作量与进度
 
-按[工作量协议](workload.md)提出叶子1/2/3/5/8点建议，展示理由；只有用户真实确认后才应用workload.confirm。8点优先建议拆分；点数不是工时，父级不重复计权。
+$$\text{进度} = \frac{\sum \text{points}(\text{done叶子})}{\sum \text{points}(\text{未取消叶子})} \times 100\%$$
 
-```sh
-node "$SKILL_HOME/src/project-cli.js" workload --project "$PROJECT" --id '<实际叶子ID>'
-node "$SKILL_HOME/src/project-cli.js" progress --project "$PROJECT"
+```
+workload.propose ──► 展示点数与理由 ──► 用户确认 ──► workload.confirm ──► progress
 ```
 
-只对ready结果显示完整百分比。missing_weights、scope_conflict、empty如实说明；不将已知部分相除冒充全项目进度，不给缺项默认点数。验收完成的done叶子才计完成量，明确取消项排除并保留原因，100%不等于全部产品目标交付。
+| 查询 | 命令 |
+| --- | --- |
+| 一个叶子 | `node "$SKILL_HOME/src/project-cli.js" workload --project "$PROJECT" --id '<叶子ID>'` |
+| 进度 | `node "$SKILL_HOME/src/project-cli.js" progress --project "$PROJECT"` |
 
-## 7. 可选验证与尚未可用功能
+| `status` | 能报告百分比吗 |
+| --- | --- |
+| `ready` | 能 |
+| `missing_weights` | 不能，有叶子没有确认点数 |
+| `scope_conflict` | 不能，取消范围有冲突 |
+| `empty` | 不能，没有可计算的叶子 |
 
-如需验证已交付的纯数据清单模块，在所选干净技能目录显式运行以下两套测试；它们不代替CLI/数据库/宿主整体验收，历史结果不预报为这次运行结果：
+| 点数规则 | |
+| --- | --- |
+| 取值 | 1 / 2 / 3 / 5 / 8，只给叶子；8点优先拆分 |
+| 含义 | 相对规模，不是工时 |
+| 缺项 | 不填默认值，不用已知部分推算 |
+| 取消 | 排除并保留原因 |
+| 100% | 已登记的叶子完成，不等于全部目标交付 |
 
-```sh
-cd "$SKILL_HOME"
-node --test --test-reporter=tap test/evidence-inventory.test.js test/evidence-inventory-acceptance.test.js
-```
+详见[工作量协议](workload.md)。
 
-其他套件另行确认范围，尤其合成SQLite创建权限。不要在混有候选的开发树中用npm test或通配发现把旧受阻模块一起执行。基础功能历史范围见[T004报告](reports/004-node-compatibility.md)；T013仅验证给定清单声明，不读取真实文件或授予执行许可，详见[API说明](evidence-inventory.md)。
+## 7. 可选
 
-需要专门问题/风险台账、真实HTML导出、自动派工、依赖图等时，保存需求并明确当前限制，再确认后续范围；不能调用未验收候选冒充可用。已有合成HTML样稿的有限验收也不意味着运行包提供正式界面或真实数据导出。
+| 想要 | 看 / 运行 |
+| --- | --- |
+| 派子智能体、批量任务、循环 | [无头子智能体](headless.md) |
+| 查看尚不能做什么 | [README](../README.md#还不能做什么) |
+| 验证证据清单模块 | `cd "$SKILL_HOME" && node --test --test-reporter=tap test/evidence-inventory.test.js test/evidence-inventory-acceptance.test.js` |
+| 其它测试 | [测试入口指南](testing.md)；在干净技能目录运行，不在开发树用通配 |
 
-本轮没有替使用者创建项目、确认模型/权重、访问数据库或执行示例。是否实际采用这些操作，仍由使用者的目标和授权决定。
+需要尚未交付的功能时：保存需求 → 说明限制 → 确认范围；不调用未验收候选。
