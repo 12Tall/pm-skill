@@ -26,17 +26,21 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [甘特网页](docs/gantt-view.md)（只读；日期自动估算，不是承诺） | `src/html-cli.js gantt` |
 | [数据库ER网页](docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
+| [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
+| [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（真实调用未验证；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
+| [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
+| [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
 | 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 
 | 不可用 | 状态 |
 | --- | --- |
-| 问题/风险台账、宿主协议、UX协议、T016交接 | 候选，未验收 |
-| 负责人/资源、按计划自动派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现 |
+| 问题/风险台账、T016交接 | 候选，未验收 |
+| 工时/资源排期、按计划自动派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现 |
 
 | 路径 | 含义 |
 | --- | --- |
