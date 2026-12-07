@@ -1,0 +1,50 @@
+# nightly预发布
+
+本仓库自用的GitHub Actions：有功能改动时，把main打包成预发布。其它项目不会用到。
+
+```mermaid
+flowchart LR
+  S["每天17:23 UTC / 手动"] --> T[测试] --> P{"功能文件有改动?"}
+  P -->|否| E[不发布]
+  P -->|是| K[打包、核对] --> D[草稿并回读] --> R[预发布]
+```
+
+| 想要 | 命令 |
+| --- | --- |
+| 只测试和打包，不发布 | `gh workflow run nightly.yml -f dry_run=true` |
+| 现在就发布 | `gh workflow run nightly.yml -f dry_run=false` |
+| 看运行结果 | `gh run list --workflow nightly.yml` |
+| 停用定时任务 | `gh workflow disable nightly.yml` |
+
+| 项 | 规则 |
+| --- | --- |
+| 功能文件 | `SKILL.md` `package.json` `src/` `hosts/` `config/` `scripts/`（不含`scripts/nightly.js`）；只改文档不发布 |
+| 标签 | `nightly-<提交日期>-<提交号前12位>`；同一提交只发布一次 |
+| 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `SHA256SUMS` |
+| 不包含 | `.pm/`、数据库、日志、会话、`AGENTS.md` |
+| 权限 | 测试步骤没有令牌；只有发布任务可写`contents` |
+| 已有的release、标签 | 从不覆盖或删除 |
+
+## 使用发布包
+
+```sh
+gh release download nightly-日期-提交 --dir 新目录 && cd 新目录
+sha256sum -c SHA256SUMS && tar -xzf pm-skill-nightly-*.tar.gz
+```
+
+校验文件用于发现损坏，不是签名。需要更新和回滚时用[安装工具](install.md)，它从克隆安装，不读取发布包。
+
+## 出错时
+
+| 现象 | 处理 |
+| --- | --- |
+| 测试失败 | 不发布；修复后等下次运行 |
+| 留下草稿release | 上传或回读没有完成；人工检查后删除草稿，再重新运行 |
+| 有标签但没有release | 人工核对该标签，工作流不会覆盖它 |
+| 发布后核对失败 | release已公开但任务标为失败；人工检查资产 |
+
+契约：[T-035](tasks/035-nightly.md)。测试：
+
+```sh
+node --test test/nightly.test.js test/nightly-acceptance.test.js
+```

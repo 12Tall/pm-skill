@@ -1,0 +1,366 @@
+name: Nightly prerelease
+
+on:
+  schedule:
+    - cron: "23 17 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Run tests and package checks without publishing
+        required: true
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: pm-skill-nightly
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.prepare.outputs.release }}
+      dry_run: ${{ steps.prepare.outputs.dry_run }}
+      commit: ${{ steps.prepare.outputs.commit }}
+      previous: ${{ steps.prepare.outputs.previous }}
+      tag: ${{ steps.prepare.outputs.tag }}
+      sums_sha256: ${{ steps.prepare.outputs.sums_sha256 }}
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js 22.13.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.13.0
+      - name: Run repository tests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          npm test
+          npm run test:entrypoints
+          node --test --test-reporter=tap test/evolved/*.test.js
+          node --test --test-reporter=tap test/html-view.test.js test/html-view-acceptance.test.js test/html-cli-acceptance.test.js
+          node --test --test-reporter=tap test/repo-view.test.js test/repo-view-acceptance.test.js test/repo-cli-acceptance.test.js
+          node --test --test-reporter=tap test/backup.test.js test/backup-acceptance.test.js
+          install_tests=(test/install*.test.js)
+          er_tests=(test/er-*.test.js)
+          if [[ ! -f "${install_tests[0]}" ]]; then
+            echo "required install test group is missing" >&2
+            exit 1
+          fi
+          if [[ ! -f "${er_tests[0]}" ]]; then
+            echo "required ER test group is missing" >&2
+            exit 1
+          fi
+          node --test --test-reporter=tap "${install_tests[@]}"
+          node --test --test-reporter=tap "${er_tests[@]}"
+      - name: Plan and package
+        id: prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          NIGHTLY_SHA: ${{ github.sha }}
+          NIGHTLY_EVENT: ${{ github.event_name }}
+          NIGHTLY_INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+
+          actual_sha=$(git rev-parse --verify HEAD)
+          if [[ "$actual_sha" != "$NIGHTLY_SHA" ]]; then
+            echo "checkout SHA does not match the triggering SHA" >&2
+            exit 1
+          fi
+
+          dry_run=false
+          if [[ "$NIGHTLY_EVENT" == "workflow_dispatch" && "$NIGHTLY_INPUT_DRY_RUN" == "true" ]]; then
+            dry_run=true
+          fi
+
+          releases_file="$RUNNER_TEMP/nightly-releases.json"
+          gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" > "$releases_file"
+
+          previous=$(
+            RELEASES_FILE="$releases_file" REPO_DIR="$GITHUB_WORKSPACE" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          import { spawnSync } from "node:child_process";
+
+          const pages = JSON.parse(readFileSync(process.env.RELEASES_FILE, "utf8"));
+          const releases = Array.isArray(pages[0]) ? pages.flat() : pages;
+          const candidates = releases
+            .filter((release) => release?.draft === false && typeof release?.published_at === "string")
+            .filter((release) => /^nightly-\d{8}-[0-9a-f]{12}$/.test(release?.tag_name ?? ""))
+            .sort((left, right) => Date.parse(right.published_at) - Date.parse(left.published_at));
+          const environment = {};
+          for (const [key, value] of Object.entries(process.env)) {
+            if (!key.startsWith("GIT_")) environment[key] = value;
+          }
+          environment.GIT_OPTIONAL_LOCKS = "0";
+          environment.GIT_NO_LAZY_FETCH = "1";
+          environment.LC_ALL = "C";
+          for (const release of candidates) {
+            const result = spawnSync(
+              "git",
+              ["-c", "core.fsmonitor=false", "rev-parse", "--verify", "--quiet", "--end-of-options", `${release.tag_name}^{commit}`],
+              { cwd: process.env.REPO_DIR, env: environment, encoding: "utf8", shell: false },
+            );
+            if (result.status !== 0) continue;
+            const commit = result.stdout.trim();
+            if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) continue;
+            const timeResult = spawnSync(
+              "git",
+              ["-c", "core.fsmonitor=false", "show", "-s", "--no-show-signature", "--format=%ct", commit],
+              { cwd: process.env.REPO_DIR, env: environment, encoding: "utf8", shell: false },
+            );
+            if (timeResult.status !== 0 || !/^\d+\s*$/.test(timeResult.stdout)) continue;
+            const date = new Date(Number(timeResult.stdout.trim()) * 1000);
+            const stamp = [
+              date.getUTCFullYear().toString().padStart(4, "0"),
+              (date.getUTCMonth() + 1).toString().padStart(2, "0"),
+              date.getUTCDate().toString().padStart(2, "0"),
+            ].join("");
+            if (release.tag_name === `nightly-${stamp}-${commit.slice(0, 12)}`) {
+              process.stdout.write(commit);
+              break;
+            }
+          }
+          NODE
+          )
+
+          plan_file="$RUNNER_TEMP/nightly-plan.json"
+          plan_args=(plan --repo "$GITHUB_WORKSPACE" --ref "$NIGHTLY_SHA")
+          if [[ -n "$previous" ]]; then
+            plan_args+=(--previous "$previous")
+          fi
+          node scripts/nightly.js "${plan_args[@]}" > "$plan_file"
+
+          plan_commit=$(PLAN_FILE="$plan_file" node --input-type=module -e 'import { readFileSync } from "node:fs"; process.stdout.write(JSON.parse(readFileSync(process.env.PLAN_FILE, "utf8")).commit)')
+          plan_tag=$(PLAN_FILE="$plan_file" node --input-type=module -e 'import { readFileSync } from "node:fs"; process.stdout.write(JSON.parse(readFileSync(process.env.PLAN_FILE, "utf8")).tag)')
+          plan_release=$(PLAN_FILE="$plan_file" node --input-type=module -e 'import { readFileSync } from "node:fs"; process.stdout.write(String(JSON.parse(readFileSync(process.env.PLAN_FILE, "utf8")).release))')
+          if [[ "$plan_commit" != "$NIGHTLY_SHA" || ! "$plan_tag" =~ ^nightly-[0-9]{8}-[0-9a-f]{12}$ ]]; then
+            echo "nightly plan returned an unexpected commit or tag" >&2
+            exit 1
+          fi
+
+          release_state=$(
+            RELEASES_FILE="$releases_file" NIGHTLY_TAG="$plan_tag" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const pages = JSON.parse(readFileSync(process.env.RELEASES_FILE, "utf8"));
+          const releases = (Array.isArray(pages[0]) ? pages.flat() : pages)
+            .filter((release) => release?.tag_name === process.env.NIGHTLY_TAG);
+          if (releases.length > 1) throw new Error("multiple releases use the nightly tag");
+          if (releases.length === 0) process.stdout.write("none");
+          else process.stdout.write(releases[0].draft === true ? "draft" : "published");
+          NODE
+          )
+
+          tag_exists=false
+          if git show-ref --verify --quiet "refs/tags/$plan_tag"; then
+            tag_exists=true
+          else
+            status=$?
+            if [[ $status -ne 1 ]]; then
+              echo "Git could not inspect the nightly tag" >&2
+              exit "$status"
+            fi
+          fi
+
+          if [[ "$release_state" == "draft" ]]; then
+            echo "a draft release already uses $plan_tag; manual handling is required" >&2
+            exit 1
+          fi
+          if [[ "$release_state" == "none" && "$tag_exists" == "true" ]]; then
+            echo "Git tag $plan_tag exists without a release; manual handling is required" >&2
+            exit 1
+          fi
+
+          if [[ "$release_state" == "published" || ( "$plan_release" != "true" && "$dry_run" != "true" ) ]]; then
+            {
+              printf 'release=false\n'
+              printf 'dry_run=%s\n' "$dry_run"
+              printf 'commit=%s\n' "$plan_commit"
+              printf 'previous=%s\n' "$previous"
+              printf 'tag=%s\n' "$plan_tag"
+              printf 'sums_sha256=\n'
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          package_dir="$RUNNER_TEMP/nightly-prepare-package"
+          pack_args=(pack --repo "$GITHUB_WORKSPACE" --ref "$NIGHTLY_SHA" --out "$package_dir")
+          if [[ -n "$previous" ]]; then
+            pack_args+=(--previous "$previous")
+          fi
+          node scripts/nightly.js "${pack_args[@]}" > "$RUNNER_TEMP/nightly-pack.json"
+          node scripts/nightly.js verify --dir "$package_dir" --commit "$NIGHTLY_SHA" > "$RUNNER_TEMP/nightly-verify.json"
+          sums_sha256=$(sha256sum "$package_dir/SHA256SUMS" | awk '{print $1}')
+
+          {
+            printf 'release=%s\n' "$plan_release"
+            printf 'dry_run=%s\n' "$dry_run"
+            printf 'commit=%s\n' "$plan_commit"
+            printf 'previous=%s\n' "$previous"
+            printf 'tag=%s\n' "$plan_tag"
+            printf 'sums_sha256=%s\n' "$sums_sha256"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: prepare
+    if: ${{ github.ref == 'refs/heads/main' && needs.prepare.result == 'success' && needs.prepare.outputs.release == 'true' && needs.prepare.outputs.dry_run == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the prepared commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js 22.13.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.13.0
+      - name: Rebuild, publish draft, and verify download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          NIGHTLY_SHA: ${{ needs.prepare.outputs.commit }}
+          NIGHTLY_PREVIOUS: ${{ needs.prepare.outputs.previous }}
+          NIGHTLY_TAG: ${{ needs.prepare.outputs.tag }}
+          EXPECTED_SUMS_SHA256: ${{ needs.prepare.outputs.sums_sha256 }}
+        run: |
+          set -euo pipefail
+
+          actual_sha=$(git rev-parse --verify HEAD)
+          if [[ "$actual_sha" != "$NIGHTLY_SHA" ]]; then
+            echo "publish checkout SHA does not match the prepared SHA" >&2
+            exit 1
+          fi
+
+          package_dir="$RUNNER_TEMP/nightly-publish-package"
+          pack_args=(pack --repo "$GITHUB_WORKSPACE" --ref "$NIGHTLY_SHA" --out "$package_dir")
+          if [[ -n "$NIGHTLY_PREVIOUS" ]]; then
+            pack_args+=(--previous "$NIGHTLY_PREVIOUS")
+          fi
+          pack_file="$RUNNER_TEMP/nightly-publish-pack.json"
+          node scripts/nightly.js "${pack_args[@]}" > "$pack_file"
+          node scripts/nightly.js verify --dir "$package_dir" --commit "$NIGHTLY_SHA" > "$RUNNER_TEMP/nightly-publish-verify.json"
+          rebuilt_sums_sha256=$(sha256sum "$package_dir/SHA256SUMS" | awk '{print $1}')
+          if [[ "$rebuilt_sums_sha256" != "$EXPECTED_SUMS_SHA256" ]]; then
+            echo "independent package does not match the tested SHA256SUMS hash" >&2
+            exit 1
+          fi
+
+          releases_file="$RUNNER_TEMP/nightly-publish-releases.json"
+          tags_file="$RUNNER_TEMP/nightly-publish-tags.json"
+          gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" > "$releases_file"
+          gh api --paginate --slurp "repos/$REPOSITORY/git/matching-refs/tags/nightly-" > "$tags_file"
+          existing_state=$(
+            RELEASES_FILE="$releases_file" TAGS_FILE="$tags_file" NIGHTLY_TAG="$NIGHTLY_TAG" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const flatten = (value) => Array.isArray(value[0]) ? value.flat() : value;
+          const releases = flatten(JSON.parse(readFileSync(process.env.RELEASES_FILE, "utf8")))
+            .filter((release) => release?.tag_name === process.env.NIGHTLY_TAG);
+          const tags = flatten(JSON.parse(readFileSync(process.env.TAGS_FILE, "utf8")))
+            .filter((tag) => tag?.ref === `refs/tags/${process.env.NIGHTLY_TAG}`);
+          if (releases.length > 1 || tags.length > 1) throw new Error("nightly release state is ambiguous");
+          if (releases.length === 1) process.stdout.write(releases[0].draft === true ? "draft" : "published");
+          else if (tags.length === 1) process.stdout.write("tag_only");
+          else process.stdout.write("none");
+          NODE
+          )
+          if [[ "$existing_state" == "published" ]]; then
+            exit 0
+          fi
+          if [[ "$existing_state" != "none" ]]; then
+            echo "nightly tag or draft release appeared; manual handling is required" >&2
+            exit 1
+          fi
+
+          tar_name=$(PACK_FILE="$pack_file" node --input-type=module -e 'import { readFileSync } from "node:fs"; const value = JSON.parse(readFileSync(process.env.PACK_FILE, "utf8")); process.stdout.write(value.assets.find((asset) => asset.name.endsWith(".tar.gz")).name)')
+          gh release create "$NIGHTLY_TAG" \
+            --repo "$REPOSITORY" \
+            --draft \
+            --prerelease \
+            --target "$NIGHTLY_SHA" \
+            --title "$NIGHTLY_TAG" \
+            --notes-file "$package_dir/NOTES.md" \
+            "$package_dir/$tar_name" \
+            "$package_dir/manifest.json" \
+            "$package_dir/NOTES.md" \
+            "$package_dir/SHA256SUMS"
+
+          download_dir="$RUNNER_TEMP/nightly-download"
+          mkdir -- "$download_dir"
+          gh release download "$NIGHTLY_TAG" --repo "$REPOSITORY" --dir "$download_dir"
+          node scripts/nightly.js verify --dir "$download_dir" --commit "$NIGHTLY_SHA" > "$RUNNER_TEMP/nightly-download-verify.json"
+          cmp -- "$package_dir/$tar_name" "$download_dir/$tar_name"
+          cmp -- "$package_dir/manifest.json" "$download_dir/manifest.json"
+          cmp -- "$package_dir/NOTES.md" "$download_dir/NOTES.md"
+          cmp -- "$package_dir/SHA256SUMS" "$download_dir/SHA256SUMS"
+
+          gh release edit "$NIGHTLY_TAG" --repo "$REPOSITORY" --draft=false --prerelease --latest=false
+
+          final_release="$RUNNER_TEMP/nightly-final-release.json"
+          final_commit="$RUNNER_TEMP/nightly-final-commit.json"
+          latest_release="$RUNNER_TEMP/nightly-latest-release.json"
+          latest_error="$RUNNER_TEMP/nightly-latest-release.error"
+          gh api "repos/$REPOSITORY/releases/tags/$NIGHTLY_TAG" > "$final_release"
+          gh api "repos/$REPOSITORY/commits/$NIGHTLY_TAG" > "$final_commit"
+          if gh api "repos/$REPOSITORY/releases/latest" > "$latest_release" 2> "$latest_error"; then
+            :
+          else
+            status=$?
+            if grep -Eq 'HTTP 404' "$latest_error"; then
+              printf 'null\n' > "$latest_release"
+            else
+              echo "latest release query failed" >&2
+              exit "$status"
+            fi
+          fi
+          PACK_FILE="$pack_file" RELEASE_FILE="$final_release" COMMIT_FILE="$final_commit" LATEST_FILE="$latest_release" NIGHTLY_SHA="$NIGHTLY_SHA" NIGHTLY_TAG="$NIGHTLY_TAG" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const pack = JSON.parse(readFileSync(process.env.PACK_FILE, "utf8"));
+          const release = JSON.parse(readFileSync(process.env.RELEASE_FILE, "utf8"));
+          const commit = JSON.parse(readFileSync(process.env.COMMIT_FILE, "utf8"));
+          const latest = JSON.parse(readFileSync(process.env.LATEST_FILE, "utf8"));
+          if (
+            release.tag_name !== process.env.NIGHTLY_TAG ||
+            release.draft !== false ||
+            release.prerelease !== true ||
+            !Array.isArray(release.assets) ||
+            commit.sha !== process.env.NIGHTLY_SHA
+          ) throw new Error("published release state does not match the nightly contract");
+          if (
+            latest !== null &&
+            (typeof latest !== "object" ||
+              Array.isArray(latest) ||
+              typeof latest.tag_name !== "string")
+          ) throw new Error("latest release response is invalid");
+          if (latest?.tag_name === process.env.NIGHTLY_TAG) {
+            throw new Error("nightly prerelease unexpectedly became the latest release");
+          }
+          const expected = [...pack.assets]
+            .map(({ name, bytes }) => ({ name, size: bytes }))
+            .sort((left, right) => left.name.localeCompare(right.name));
+          const actual = [...release.assets]
+            .map(({ name, size }) => ({ name, size }))
+            .sort((left, right) => left.name.localeCompare(right.name));
+          if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+            throw new Error("published release assets do not match the package");
+          }
+          NODE
