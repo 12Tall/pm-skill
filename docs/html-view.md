@@ -67,7 +67,8 @@ node /绝对路径/pm-skill/src/html-cli.js export --project /绝对路径/我�
 | 视图 | 状态 |
 | --- | --- |
 | 任务树 | 可用 |
-| 甘特、仓库结构、数据库ER | 未实现 |
+| 仓库结构 | 可用，见[HTML仓库视图](repo-view.md) |
+| 甘特、数据库ER | 未实现 |
 
 契约：[T-030](tasks/030-html-task-view.md)。测试：
 

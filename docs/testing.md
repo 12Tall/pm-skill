@@ -18,6 +18,7 @@ flowchart LR
 | `node --test --test-reporter=tap test/evolved/*.test.js` | 自进化新增的测试 | `test/evolved/` |
 | [无头与自进化测试](evolution.md#测试) | 无头、jobs、循环 | 六个文件 |
 | [HTML视图测试](html-view.md#范围) | 快照、页面、导出 | 三个文件 |
+| [仓库视图测试](repo-view.md#分享前) | Git读取、页面、导出 | 三个文件 |
 | [压缩上限测试](compaction-limit.md#限制) | 次数、现场、真实pi | 三个文件 |
 
 | 改了什么 | 至少运行 |
@@ -25,6 +26,7 @@ flowchart LR
 | 任何代码 | `npm test` + `test/evolved/` |
 | `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
 | `src/headless*.js`、`src/evolve*.js` | 再加无头与自进化测试 |
+| `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |
 | `src/html-*.js`、`src/project-store.js` | 再加HTML视图测试；改页面时用浏览器看一次 |
 | `src/compaction-policy.js`、`hosts/`、`.pi/` | 再加压缩上限测试 |
 

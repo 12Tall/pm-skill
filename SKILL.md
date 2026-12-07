@@ -22,6 +22,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
+| [仓库文件网页](docs/repo-view.md)（只读） | `src/html-cli.js repo` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
@@ -31,7 +32,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 不可用 | 状态 |
 | --- | --- |
 | 问题/风险台账、宿主协议、UX协议、T016交接 | 候选，未验收 |
-| 甘特、仓库结构、数据库ER网页 | 未实现 |
+| 甘特、数据库ER网页 | 未实现 |
 | 依赖保存、负责人/工期、按计划自动派工、安全暂停/恢复、pi以外宿主的自动压缩、nightly发布 | 未实现 |
 
 | 路径 | 含义 |
@@ -62,6 +63,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md) |
 | 工作量与进度 | [工作量协议](docs/workload.md) |
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
+| 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | pi压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |

@@ -15,10 +15,13 @@ import {
 import { basename, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderPlanHtml } from "./html-view.js";
-import { prepareSqliteCli } from "./sqlite-cli.js";
+import { gitEnvironment, readRepoSnapshot } from "./repo-snapshot.js";
+import { renderRepoHtml } from "./repo-view.js";
 
-const MARKER = "<!-- pm-skill:plan-html v1 -->";
-const MARKER_BYTES = Buffer.from(MARKER, "utf8");
+const PLAN_MARKER = "<!-- pm-skill:plan-html v1 -->";
+const REPO_MARKER = "<!-- pm-skill:repo-html v1 -->";
+const PLAN_MARKER_BYTES = Buffer.from(PLAN_MARKER, "utf8");
+const REPO_MARKER_BYTES = Buffer.from(REPO_MARKER, "utf8");
 
 function cliError(code, message) {
   const error = new Error(message);
@@ -33,10 +36,12 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]",
+      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
     command: {
       export:
         "export --project ROOT [--out FILE] [--root ID] [--no-details]",
+      repo:
+        "repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
     },
   };
 }
@@ -44,39 +49,57 @@ function helpPayload() {
 function parseArguments(argv) {
   if (
     (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) ||
-    (argv.length === 2 && argv[0] === "export" && argv[1] === "--help")
+    (argv.length === 2 &&
+      ["export", "repo"].includes(argv[0]) &&
+      argv[1] === "--help")
   ) {
     return { help: true };
   }
   if (argv.length === 0) throw invalid("a command is required");
-  if (argv[0] !== "export") throw invalid("unknown command");
+  if (!["export", "repo"].includes(argv[0])) throw invalid("unknown command");
 
-  const options = {};
+  const command = argv[0];
+  const options = command === "repo" ? { exclude: [] } : {};
   for (let index = 1; index < argv.length; index += 1) {
     const token = argv[index];
-    if (token === "--no-details") {
+    if (command === "export" && token === "--no-details") {
       if (Object.hasOwn(options, "noDetails")) {
         throw invalid("duplicate option");
       }
       options.noDetails = true;
       continue;
     }
-    if (!["--project", "--out", "--root"].includes(token)) {
+    if (command === "repo" && token === "--worktree") {
+      if (Object.hasOwn(options, "worktree")) {
+        throw invalid("duplicate option");
+      }
+      options.worktree = true;
+      continue;
+    }
+    const valueOptions =
+      command === "export"
+        ? ["--project", "--out", "--root"]
+        : ["--project", "--out", "--ref", "--exclude"];
+    if (!valueOptions.includes(token)) {
       throw invalid("unknown option or positional argument");
     }
-    const name = token.slice(2);
-    if (Object.hasOwn(options, name)) throw invalid("duplicate option");
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) {
       throw invalid("option value is missing");
     }
-    options[name] = value;
+    const name = token.slice(2);
+    if (name === "exclude") {
+      options.exclude.push(value);
+    } else {
+      if (Object.hasOwn(options, name)) throw invalid("duplicate option");
+      options[name] = value;
+    }
     index += 1;
   }
   if (!Object.hasOwn(options, "project")) {
     throw invalid("required option is missing");
   }
-  return { command: "export", options };
+  return { command, options };
 }
 
 function exactPath(value, name) {
@@ -96,12 +119,12 @@ function entityId(value, name) {
   return value;
 }
 
-function outputPath(options) {
+function outputPath(options, defaultName) {
   const project = exactPath(options.project, "project");
   if (Object.hasOwn(options, "out")) {
     return resolve(process.cwd(), exactPath(options.out, "out"));
   }
-  return resolve(project, ".pm", "plan.html");
+  return resolve(project, ".pm", defaultName);
 }
 
 function statOrNull(path) {
@@ -113,13 +136,13 @@ function statOrNull(path) {
   }
 }
 
-function hasGeneratedMarker(path) {
+function hasGeneratedMarker(path, markerBytes) {
   let descriptor;
   try {
     descriptor = openSync(path, constants.O_RDONLY);
     const buffer = Buffer.alloc(512);
     const bytes = readSync(descriptor, buffer, 0, buffer.length, 0);
-    return buffer.subarray(0, bytes).includes(MARKER_BYTES);
+    return buffer.subarray(0, bytes).includes(markerBytes);
   } catch {
     throw invalid("existing output could not be inspected");
   } finally {
@@ -127,7 +150,7 @@ function hasGeneratedMarker(path) {
   }
 }
 
-function validateOutputPath(path) {
+function validateOutputPath(path, markerBytes) {
   const parent = dirname(path);
   const parentStat = statOrNull(parent);
   if (
@@ -147,13 +170,13 @@ function validateOutputPath(path) {
   ) {
     throw invalid("output target is unsafe");
   }
-  if (!hasGeneratedMarker(path)) {
+  if (!hasGeneratedMarker(path, markerBytes)) {
     throw cliError("OUTPUT_EXISTS", "output exists and was not generated by this tool");
   }
 }
 
-function writeAtomic(path, html) {
-  validateOutputPath(path);
+function writeAtomic(path, html, markerBytes) {
+  validateOutputPath(path, markerBytes);
   const parent = dirname(path);
   const temporary = resolve(
     parent,
@@ -167,7 +190,7 @@ function writeAtomic(path, html) {
       mode: 0o600,
     });
     chmodSync(temporary, 0o600);
-    validateOutputPath(path);
+    validateOutputPath(path, markerBytes);
     renameSync(temporary, path);
     renamed = true;
   } catch (error) {
@@ -199,12 +222,22 @@ function countNodes(nodes) {
 
 function gitIgnored(path) {
   try {
+    const environment = gitEnvironment();
     const parent = dirname(path);
     const rootResult = spawnSync(
       "git",
-      ["-C", parent, "rev-parse", "--show-toplevel"],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "-C",
+        parent,
+        "rev-parse",
+        "--show-toplevel",
+      ],
       {
         encoding: "utf8",
+        env: environment,
+        shell: false,
         timeout: 5000,
         windowsHide: true,
       },
@@ -222,9 +255,21 @@ function gitIgnored(path) {
     }
     const ignored = spawnSync(
       "git",
-      ["-C", root, "check-ignore", "--no-index", "-q", "--", relativePath],
+      [
+        "-c",
+        "core.fsmonitor=false",
+        "-C",
+        root,
+        "check-ignore",
+        "--no-index",
+        "-q",
+        "--",
+        relativePath,
+      ],
       {
         encoding: "utf8",
+        env: environment,
+        shell: false,
         timeout: 5000,
         windowsHide: true,
       },
@@ -235,17 +280,15 @@ function gitIgnored(path) {
   }
 }
 
-export async function run(argv) {
-  const parsed = parseArguments(argv);
-  if (parsed.help) return helpPayload();
-
-  const projectDir = exactPath(parsed.options.project, "project");
-  const rootId = Object.hasOwn(parsed.options, "root")
-    ? entityId(parsed.options.root, "root")
+async function runExport(options) {
+  const projectDir = exactPath(options.project, "project");
+  const rootId = Object.hasOwn(options, "root")
+    ? entityId(options.root, "root")
     : null;
-  const details = !parsed.options.noDetails;
-  const out = outputPath(parsed.options);
+  const details = !options.noDetails;
+  const out = outputPath(options, "plan.html");
 
+  const { prepareSqliteCli } = await import("./sqlite-cli.js");
   prepareSqliteCli();
   const { ProjectStore } = await import("./project-store.js");
   const store = new ProjectStore(projectDir);
@@ -260,7 +303,7 @@ export async function run(argv) {
     details,
     generatedAt: new Date().toISOString(),
   });
-  writeAtomic(out, html);
+  writeAtomic(out, html, PLAN_MARKER_BYTES);
   return {
     out,
     revision: snapshot.project.revision,
@@ -269,6 +312,38 @@ export async function run(argv) {
     details,
     gitIgnored: gitIgnored(out),
   };
+}
+
+function runRepo(options) {
+  const projectDir = exactPath(options.project, "project");
+  const out = outputPath(options, "repo.html");
+  const snapshot = readRepoSnapshot({
+    projectDir,
+    ref: options.ref,
+    exclude: options.exclude,
+    worktree: options.worktree ?? false,
+  });
+  const html = renderRepoHtml(snapshot, {
+    generatedAt: new Date().toISOString(),
+  });
+  writeAtomic(out, html, REPO_MARKER_BYTES);
+  return {
+    out,
+    commit: snapshot.commit,
+    files: snapshot.entries.length,
+    excluded: snapshot.excluded,
+    worktree: snapshot.changes === null ? null : snapshot.changes.length,
+    bytes: Buffer.byteLength(html, "utf8"),
+    gitIgnored: gitIgnored(out),
+  };
+}
+
+export async function run(argv) {
+  const parsed = parseArguments(argv);
+  if (parsed.help) return helpPayload();
+  return parsed.command === "export"
+    ? runExport(parsed.options)
+    : runRepo(parsed.options);
 }
 
 function printFailure(error) {
