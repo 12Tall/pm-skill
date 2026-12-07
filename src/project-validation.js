@@ -9,6 +9,7 @@ const NODE_STATES = new Set([
   "cancelled",
 ]);
 const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
+const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
 const FORBIDDEN_OWNER_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -81,6 +82,17 @@ function normalizedText(
   return normalized;
 }
 
+export function normalizeIntakeReason(value, name = "reason") {
+  if (
+    typeof value !== "string" ||
+    value.includes("\0") ||
+    hasUnpairedSurrogate(value)
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return normalizedText(value, name, 4000);
+}
+
 export function normalizeOwnerLabel(value, name = "owner") {
   if (
     typeof value !== "string" ||
@@ -140,6 +152,10 @@ function enumValue(value, allowed, name) {
   return value;
 }
 
+export function validateIntakeDisposition(value, name = "disposition") {
+  return enumValue(value, INTAKE_DISPOSITIONS, name);
+}
+
 function denseDataArray(value, name, { minimum = 0, maximum } = {}) {
   if (!Array.isArray(value)) {
     throw invalid(`${name} must be an array`);
@@ -187,6 +203,21 @@ function questionIds(value, name) {
   const result = values.map((id, index) => entityId(id, `${name}[${index}]`));
   if (new Set(result).size !== result.length) {
     throw invalid(`${name} contains duplicate ids`);
+  }
+  return result;
+}
+
+function intakeNodeIds(value, name, disposition) {
+  const values = denseDataArray(value, name, {
+    minimum: disposition === "accepted" ? 1 : 0,
+    maximum: 100,
+  });
+  const result = values.map((id, index) => entityId(id, `${name}[${index}]`));
+  if (
+    new Set(result).size !== result.length ||
+    (disposition !== "accepted" && result.length !== 0)
+  ) {
+    throw invalid(`${name} is invalid`);
   }
   return result;
 }
@@ -416,6 +447,26 @@ function validateChange(value, index) {
         inputId: entityId(value.inputId, `${name}.inputId`),
         reason: normalizedText(value.reason, `${name}.reason`, 4000),
       };
+    case "intake.set": {
+      exactKeys(
+        value,
+        ["op", "requestId", "disposition", "nodeIds", "reason", "inputId"],
+        [],
+        name,
+      );
+      const disposition = validateIntakeDisposition(
+        value.disposition,
+        `${name}.disposition`,
+      );
+      return {
+        op: value.op,
+        requestId: entityId(value.requestId, `${name}.requestId`),
+        disposition,
+        nodeIds: intakeNodeIds(value.nodeIds, `${name}.nodeIds`, disposition),
+        reason: normalizeIntakeReason(value.reason, `${name}.reason`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    }
     case "owner.set":
       exactKeys(value, ["op", "nodeId", "owner", "inputId"], [], name);
       return {

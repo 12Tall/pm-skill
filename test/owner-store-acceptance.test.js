@@ -1422,6 +1422,7 @@ test("owners CLI is strict, prevalidates apply files, supports Unicode paths, em
     "info",
     "init",
     "input",
+    "intake",
     "next",
     "owners",
     "progress",

@@ -5,6 +5,7 @@ import { analyzeDependencyImpact } from "./dependency-impact.js";
 import {
   normalizeOwnerLabel,
   validateBatch,
+  validateIntakeDisposition,
   validateProject,
 } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -42,6 +43,10 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "root", "owner"],
   },
+  intake: {
+    required: ["project"],
+    allowed: ["project", "disposition"],
+  },
   dependencies: {
     required: ["project"],
     allowed: ["project", "file", "stored"],
@@ -77,6 +82,7 @@ function helpPayload() {
       impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
       owners: "--project ROOT [--root ID] [--owner NAME]",
+      intake: "--project ROOT [--disposition pending|accepted|deferred]",
     },
     examples: {
       dependencies:
@@ -297,6 +303,16 @@ function prepare(command, options) {
         query.owner = normalizeOwnerLabel(options.owner, "owner");
       }
       return { execute: ({ store }) => store.owners(query) };
+    }
+    case "intake": {
+      const query = {};
+      if (Object.hasOwn(options, "disposition")) {
+        query.disposition = validateIntakeDisposition(
+          options.disposition,
+          "disposition",
+        );
+      }
+      return { execute: ({ store }) => store.intake(query) };
     }
     case "dependencies": {
       if (querySource(options) === "stored") {

@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   normalizeOwnerLabel,
   validateBatch,
+  validateIntakeDisposition,
   validateProject,
 } from "./project-validation.js";
 import {
@@ -33,6 +34,12 @@ import {
   finalizeOwnerChanges,
   readOwners,
 } from "./owner-store.js";
+import {
+  applyIntakeChange,
+  ensureIntakeExtension,
+  finalizeIntakeChanges,
+  readIntake,
+} from "./intake-store.js";
 
 const SCHEMA_VERSION = 1;
 const NODE_STATES = [
@@ -792,6 +799,7 @@ export class ProjectStore {
         ensureWorkloadExtension(db);
         ensureDependencyExtension(db);
         ensureOwnerExtension(db);
+        ensureIntakeExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -848,10 +856,13 @@ export class ProjectStore {
     try {
       this.#db.exec("PRAGMA foreign_keys = ON");
       this.#db.exec("PRAGMA busy_timeout = 5000");
-      ensureSupportedSchema(this.#db);
-      ensureWorkloadExtension(this.#db);
-      ensureDependencyExtension(this.#db);
-      ensureOwnerExtension(this.#db);
+      readTransaction(this.#db, () => {
+        ensureSupportedSchema(this.#db);
+        ensureWorkloadExtension(this.#db);
+        ensureDependencyExtension(this.#db);
+        ensureOwnerExtension(this.#db);
+        ensureIntakeExtension(this.#db);
+      });
     } catch (error) {
       this.#db.close();
       this.#closed = true;
@@ -890,6 +901,7 @@ export class ProjectStore {
       let workloadExtensionPresent = ensureWorkloadExtension(this.#db);
       let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
       let ownerExtensionPresent = ensureOwnerExtension(this.#db);
+      let intakeExtensionPresent = ensureIntakeExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -923,6 +935,13 @@ export class ProjectStore {
             revision,
             ownerExtensionPresent,
           );
+        } else if (change.op.startsWith("intake.")) {
+          intakeExtensionPresent = applyIntakeChange(
+            this.#db,
+            change,
+            revision,
+            intakeExtensionPresent,
+          );
         } else {
           applyChange(this.#db, change, revision, index);
         }
@@ -935,6 +954,7 @@ export class ProjectStore {
         dependencyExtensionPresent,
       );
       finalizeOwnerChanges(this.#db, revision, ownerExtensionPresent);
+      finalizeIntakeChanges(this.#db, revision, intakeExtensionPresent);
       const now = new Date().toISOString();
       this.#db
         .prepare(
@@ -1121,6 +1141,19 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureWorkloadExtension(this.#db);
       return readProgress(this.#db, rootId, extensionPresent);
+    });
+  }
+
+  intake(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["disposition"], "intake options");
+    const disposition = Object.hasOwn(checked, "disposition")
+      ? validateIntakeDisposition(checked.disposition, "disposition")
+      : null;
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureIntakeExtension(this.#db);
+      return readIntake(this.#db, disposition, extensionPresent);
     });
   }
 
