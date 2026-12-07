@@ -332,4 +332,4 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | 不支持 |
 | --- |
 | 删除节点/输入、跨库移动、历史回放恢复 |
-| 依赖持久化、负责人、工期、风险评级、自动提醒 |
+| 工期、风险评级、自动提醒等 |

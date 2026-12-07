@@ -39,7 +39,7 @@ flowchart LR
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；自选命令使用当前用户权限 |
-| 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 只用伪CLI测试过，真实调用未验证 |
+| 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |

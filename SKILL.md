@@ -30,7 +30,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
-| [Claude只读顾问](docs/claude-advisor.md)（真实调用未验证；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
+| [Claude只读顾问](docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
 | [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |

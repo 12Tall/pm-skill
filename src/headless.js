@@ -132,18 +132,30 @@ export function commonGitDir(cwd) {
 }
 
 function dataArgv(value, name) {
-  if (!Array.isArray(value) || value.length === 0) {
+  if (!Array.isArray(value)) {
+    throw invalid(`${name} must be a non-empty argv array`);
+  }
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+  const length = lengthDescriptor?.value;
+  if (
+    !Object.hasOwn(lengthDescriptor ?? {}, "value") ||
+    !Number.isSafeInteger(length) ||
+    length === 0 ||
+    Reflect.ownKeys(value).length !== length + 1
+  ) {
     throw invalid(`${name} must be a non-empty argv array`);
   }
   const result = [];
-  for (let index = 0; index < value.length; index += 1) {
-    if (!Object.hasOwn(value, index) || typeof value[index] !== "string") {
+  for (let index = 0; index < length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !Object.hasOwn(descriptor, "value")) {
       throw invalid(`${name} must be a non-empty argv array`);
     }
-    result.push(value[index]);
-  }
-  if (Reflect.ownKeys(value).length !== value.length + 1) {
-    throw invalid(`${name} must be a non-empty argv array`);
+    const element = descriptor.value;
+    if (typeof element !== "string") {
+      throw invalid(`${name} must be a non-empty argv array`);
+    }
+    result.push(element);
   }
   return result;
 }

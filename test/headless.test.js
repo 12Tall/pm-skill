@@ -289,6 +289,142 @@ test("buildWorkerArgv has the exact fixed order and mode-specific tools", (t) =>
   );
 });
 
+test("argv arrays use own data descriptors once across headless entry points", async (t) => {
+  const directory = temporaryDirectory(t);
+  const taskMessage = "task.command must be a non-empty argv array";
+
+  let accessorCalls = 0;
+  const accessor = [process.execPath];
+  Object.defineProperty(accessor, "0", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      accessorCalls += 1;
+      return process.execPath;
+    },
+  });
+  const sparse = [process.execPath];
+  sparse.length = 2;
+  const extra = [process.execPath];
+  extra.extra = "not argv";
+  const symbol = [process.execPath];
+  symbol[Symbol("not argv")] = true;
+
+  for (const command of [sparse, accessor, extra, symbol, [process.execPath, 1]]) {
+    assert.throws(
+      () => validateTask({ command, cwd: directory }),
+      (error) => error?.code === "INVALID_ARGUMENT" && error.message === taskMessage,
+    );
+  }
+  assert.equal(accessorCalls, 0);
+
+  function observedArgv(values) {
+    const descriptorReads = new Map(
+      values.map((_, index) => [String(index), 0]),
+    );
+    const argv = new Proxy([...values], {
+      get(target, key, receiver) {
+        if (descriptorReads.has(key)) {
+          assert.fail(`argv element ${key} was read directly`);
+        }
+        return Reflect.get(target, key, receiver);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        if (descriptorReads.has(key)) {
+          descriptorReads.set(key, descriptorReads.get(key) + 1);
+        }
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    return {
+      argv,
+      assertReadOnce() {
+        for (const [index, reads] of descriptorReads) {
+          assert.equal(reads, 1, `argv element ${index} descriptor reads`);
+        }
+      },
+    };
+  }
+
+  const taskArgv = observedArgv([process.execPath, "worker.mjs"]);
+  assert.deepEqual(
+    validateTask({ command: taskArgv.argv, cwd: directory }).command,
+    [process.execPath, "worker.mjs"],
+  );
+  taskArgv.assertReadOnce();
+
+  const sandboxAccessor = [process.execPath];
+  Object.defineProperty(sandboxAccessor, "0", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      accessorCalls += 1;
+      return process.execPath;
+    },
+  });
+  const sandboxBase = {
+    mode: "read-only",
+    cwd: directory,
+    home: "/home/tester",
+    nodeRoot: "/opt/node",
+    agentDir: null,
+    gitDir: null,
+    network: false,
+  };
+  assert.throws(
+    () => buildSandboxArgv({ ...sandboxBase, command: sandboxAccessor }),
+    (error) =>
+      error?.code === "INVALID_ARGUMENT" &&
+      error.message === "sandbox command must be a non-empty argv array",
+  );
+  assert.equal(accessorCalls, 0);
+  const sandboxArgv = observedArgv([process.execPath, "worker.mjs"]);
+  const built = buildSandboxArgv({ ...sandboxBase, command: sandboxArgv.argv });
+  assert.deepEqual(built.slice(built.lastIndexOf("--") + 1), [
+    process.execPath,
+    "worker.mjs",
+  ]);
+  sandboxArgv.assertReadOnce();
+
+  const launchAccessor = ["-e", ""];
+  Object.defineProperty(launchAccessor, "0", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      accessorCalls += 1;
+      return "-e";
+    },
+  });
+  const failedLaunch = await runWorker(
+    { command: [process.execPath, "-e", ""], cwd: directory },
+    {
+      launch: () => ({
+        command: process.execPath,
+        args: launchAccessor,
+        env: process.env,
+      }),
+    },
+  );
+  assert.equal(failedLaunch.ok, false);
+  assert.equal(failedLaunch.reason, "spawn_failed");
+  assert.equal(accessorCalls, 0);
+
+  const launchArgv = observedArgv(["-e", "process.stdout.write('ok')"]);
+  const result = await runWorker(
+    { command: [process.execPath, "-e", ""], cwd: directory },
+    {
+      launch: () => ({
+        command: process.execPath,
+        args: launchArgv.argv,
+        env: process.env,
+      }),
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.text, "ok");
+  launchArgv.assertReadOnce();
+});
+
 test("buildSandboxArgv conditionally masks metadata in the required mount order", (t) => {
   const directory = temporaryDirectory(t);
   mkdirSync(join(directory, ".pm"));
