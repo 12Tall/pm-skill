@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { analyzeDependencyGraph } from "./dependency-graph.js";
+import { analyzeDependencyImpact } from "./dependency-impact.js";
 import { validateBatch, validateProject } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
@@ -32,6 +34,14 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "root"],
   },
+  dependencies: {
+    required: ["project", "file"],
+    allowed: ["project", "file"],
+  },
+  impact: {
+    required: ["project", "file", "changed"],
+    allowed: ["project", "file", "changed"],
+  },
 };
 
 function cliError(code, message) {
@@ -54,6 +64,14 @@ function helpPayload() {
       history: "--project ROOT [--after N] [--limit N]",
       workload: "--project ROOT --id NODE_ID",
       progress: "--project ROOT [--root NODE_ID]",
+      dependencies: "--project ROOT --file GRAPH_JSON",
+      impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
+    },
+    examples: {
+      dependencies:
+        "node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json",
+      impact:
+        "node src/project-cli.js impact --project /path/to/project --file /path/to/dependency-graph.json --changed BUILD,TEST",
     },
   };
 }
@@ -141,6 +159,41 @@ function readJson(path) {
   }
 }
 
+function splitChangedNodeIds(value) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw cliError("INVALID_ARGUMENT", "changed must contain at least one node ID");
+  }
+  const nodeIds = value.split(",");
+  if (nodeIds.some((id) => id.length === 0)) {
+    throw cliError("INVALID_ARGUMENT", "changed contains an empty node ID");
+  }
+  return nodeIds;
+}
+
+function projectNodesForGraph(store, graphNodeIds) {
+  const nodesById = new Map();
+  const pending = [...store.tree()];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    nodesById.set(node.id, {
+      id: node.id,
+      title: node.title,
+      state: node.state,
+    });
+    for (const child of node.children) pending.push(child);
+  }
+  for (const nodeId of graphNodeIds) {
+    if (!nodesById.has(nodeId)) {
+      throw cliError("NOT_FOUND", "dependency graph node was not found in project tree");
+    }
+  }
+  return nodesById;
+}
+
+function selectProjectNodes(nodeIds, nodesById) {
+  return nodeIds.map((nodeId) => nodesById.get(nodeId));
+}
+
 function prepare(command, options) {
   const projectDir = exactPath(options.project, "project");
   switch (command) {
@@ -196,6 +249,41 @@ function prepare(command, options) {
         ? idValue(options.root, "root")
         : null;
       return { execute: ({ store }) => store.progress({ rootId }) };
+    }
+    case "dependencies": {
+      const file = exactPath(options.file, "file");
+      const analysis = analyzeDependencyGraph(readJson(file));
+      return {
+        execute: ({ store }) => {
+          const nodesById = projectNodesForGraph(store, analysis.graph.nodeIds);
+          return {
+            topologicalOrder: selectProjectNodes(
+              analysis.topologicalOrder,
+              nodesById,
+            ),
+          };
+        },
+      };
+    }
+    case "impact": {
+      const file = exactPath(options.file, "file");
+      const graph = readJson(file);
+      const changedNodeIds = splitChangedNodeIds(options.changed);
+      const analysis = analyzeDependencyImpact({
+        contract: "pm.dependency-impact-request",
+        version: 1,
+        graph,
+        changedNodeIds,
+      });
+      return {
+        execute: ({ store }) => {
+          const nodesById = projectNodesForGraph(store, analysis.graph.nodeIds);
+          return {
+            changedNodes: selectProjectNodes(analysis.changedNodeIds, nodesById),
+            impactedNodes: selectProjectNodes(analysis.impactedNodeIds, nodesById),
+          };
+        },
+      };
     }
     default:
       throw cliError("INVALID_ARGUMENT", "unknown command");
