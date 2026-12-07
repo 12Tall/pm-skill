@@ -17,6 +17,7 @@ flowchart LR
 | `npm run test:journey` | 合成旅程 | `test/skill-journey-acceptance.test.js` |
 | `node --test --test-reporter=tap test/evolved/*.test.js` | 自进化新增的测试 | `test/evolved/` |
 | [无头与自进化测试](evolution.md#测试) | 无头、jobs、循环 | 六个文件 |
+| [HTML视图测试](html-view.md#范围) | 快照、页面、导出 | 三个文件 |
 | [压缩上限测试](compaction-limit.md#限制) | 次数、现场、真实pi | 三个文件 |
 
 | 改了什么 | 至少运行 |
@@ -24,6 +25,7 @@ flowchart LR
 | 任何代码 | `npm test` + `test/evolved/` |
 | `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
 | `src/headless*.js`、`src/evolve*.js` | 再加无头与自进化测试 |
+| `src/html-*.js`、`src/project-store.js` | 再加HTML视图测试；改页面时用浏览器看一次 |
 | `src/compaction-policy.js`、`hosts/`、`.pi/` | 再加压缩上限测试 |
 
 三个npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减；旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。

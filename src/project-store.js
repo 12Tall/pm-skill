@@ -570,6 +570,104 @@ function analyzeTree(records) {
   return { byId, children, roots };
 }
 
+function effectivePointsByNode(db, records, children, extensionPresent) {
+  const points = new Map();
+  if (!extensionPresent) return points;
+  const byId = new Map(records.map((node) => [node.id, node]));
+  const rows = db
+    .prepare(`
+      SELECT
+        node_id, points, scope_title, scope_description, scope_acceptance
+      FROM pm_project_workload_proposals
+      WHERE state = 'confirmed'
+      ORDER BY node_id ASC
+    `)
+    .all();
+  for (const row of rows) {
+    const node = byId.get(row.node_id);
+    if (
+      node &&
+      children.get(node.id).length === 0 &&
+      node.state !== "cancelled" &&
+      node.title === row.scope_title &&
+      node.description === row.scope_description &&
+      node.acceptance === row.scope_acceptance
+    ) {
+      points.set(node.id, row.points);
+    }
+  }
+  return points;
+}
+
+function materializeSnapshotNodes(byId, children, roots, points) {
+  const order = [];
+  const pending = [...roots].reverse();
+  while (pending.length > 0) {
+    const id = pending.pop();
+    order.push(id);
+    const childIds = children.get(id);
+    for (let index = childIds.length - 1; index >= 0; index -= 1) {
+      pending.push(childIds[index]);
+    }
+  }
+
+  const materialized = new Map();
+  for (let index = order.length - 1; index >= 0; index -= 1) {
+    const id = order[index];
+    const node = byId.get(id);
+    const childIds = children.get(id);
+    materialized.set(id, {
+      id: node.id,
+      title: node.title,
+      parentId: node.parentId,
+      description: node.description,
+      category: node.category,
+      state: node.state,
+      acceptance: node.acceptance,
+      evidence: node.evidence,
+      inputId: node.inputId,
+      questionIds: [...node.questionIds],
+      effectivePoints:
+        childIds.length === 0 ? (points.get(node.id) ?? null) : null,
+      children: childIds.map((childId) => materialized.get(childId)),
+    });
+  }
+  return {
+    nodes: roots.map((id) => materialized.get(id)),
+    selectedIds: new Set(order),
+  };
+}
+
+function openQuestionsForSnapshot(db, selectedIds, wholeProject) {
+  const rows = db
+    .prepare(`
+      SELECT q.id, q.text, nq.node_id
+      FROM pm_project_questions q
+      LEFT JOIN pm_project_node_questions nq ON nq.question_id = q.id
+      WHERE q.state = 'open'
+      ORDER BY
+        q.created_revision ASC,
+        q.created_index ASC,
+        q.id ASC,
+        nq.position ASC
+    `)
+    .all();
+  const seen = new Set();
+  const questions = [];
+  for (const row of rows) {
+    if (
+      seen.has(row.id) ||
+      (!wholeProject &&
+        (row.node_id === null || !selectedIds.has(row.node_id)))
+    ) {
+      continue;
+    }
+    seen.add(row.id);
+    questions.push({ id: row.id, text: row.text });
+  }
+  return questions;
+}
+
 function validateFinalState(db) {
   const records = nodeRecords(db);
   const { byId, children } = analyzeTree(records);
@@ -980,6 +1078,61 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureWorkloadExtension(this.#db);
       return readProgress(this.#db, rootId, extensionPresent);
+    });
+  }
+
+  snapshot(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId"], "snapshot options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureWorkloadExtension(this.#db);
+      const meta = this.#db
+        .prepare(`
+          SELECT project_id, name, objective, revision
+          FROM pm_project_meta WHERE id = 1
+        `)
+        .get();
+      const records = nodeRecords(this.#db);
+      const { byId, children, roots } = analyzeTree(records);
+      if (rootId !== null && !byId.has(rootId)) {
+        throw codedError("NOT_FOUND", "root node was not found");
+      }
+      const selectedRoots = rootId === null ? roots : [rootId];
+      const points = effectivePointsByNode(
+        this.#db,
+        records,
+        children,
+        extensionPresent,
+      );
+      const materialized = materializeSnapshotNodes(
+        byId,
+        children,
+        selectedRoots,
+        points,
+      );
+      const progress = readProgress(this.#db, rootId, extensionPresent);
+      return {
+        contract: "pm.plan-snapshot",
+        version: 1,
+        project: {
+          id: meta.project_id,
+          name: meta.name,
+          objective: meta.objective,
+          revision: meta.revision,
+        },
+        rootId,
+        nodes: materialized.nodes,
+        progress,
+        openQuestions: openQuestionsForSnapshot(
+          this.#db,
+          materialized.selectedIds,
+          rootId === null,
+        ),
+      };
     });
   }
 
