@@ -2,14 +2,55 @@
 
 ```mermaid
 flowchart LR
-  U[用户来源] --> K["kind.set：给节点登记类型"]
+  N[没有类型的叶子] --> S["kind-suggest：可选关键词建议"]
+  S --> U{用户确认或改正}
+  U --> K["kind.set：用真实用户输入登记"]
   K --> P["node-prompt：预览任务说明"]
   P --> R["run / jobs：派工"]
   R --> A[主智能体验收]
-  A --> S[另行更新计划状态]
+  A --> X[另行更新计划状态]
 ```
 
-任务类型**不会自动判断**。先由派工者用真实用户输入登记；任务说明会发给所选模型或登记命令。派工成功只表示进程成功结束，**不等于任务完成**。
+`kind-suggest`只给确定性的关键词建议，**建议不是登记**。派工者仍须取得用户确认并用真实用户输入执行`kind.set`；没有登记时，`node-prompt`、`run --node`和`jobs`仍报`NODE_KIND_MISSING`。派工成功只表示进程成功结束，**不等于任务完成**。
+
+## 关键词建议（只读）
+
+```sh
+node src/project-cli.js kind-suggest --project /project [--root ROOT]
+```
+
+只列`planned`或`in_progress`、自己没有登记类型的叶子，按计划树顺序返回。`--root`不存在时报`NOT_FOUND`。命令不写计划库、不建表、不生成`kind.set`，也不调用模型。
+
+| 类型 | 关键词（按此顺序） |
+| --- | --- |
+| `understand` | 调研 了解 分析 research investigate analyze |
+| `design` | 设计 design |
+| `plan` | 规划 拆分 plan |
+| `write` | 实现 开发 编写 修复 重构 implement write fix refactor feature bug |
+| `test` | 测试 test |
+| `review` | 审查 复核 review |
+| `conclude` | 总结 结论 summarize conclude |
+| `confirm` | 验收 确认 confirm accept |
+
+| 匹配规则 | 结果 |
+| --- | --- |
+| 字段 | 先看标题；标题完全没有命中时才看分类；不看说明与验收条件 |
+| 中文 | 子串匹配 |
+| 英文 | 不分大小写的整词；前后不能是ASCII字母、数字或下划线；不匹配词形变化 |
+| 唯一类型 | `suggestion`为该类型 |
+| 多个或零个类型 | `suggestion:null`；`candidates`仍按8种类型顺序列出命中类型 |
+| `matches` | 按类型顺序、再按上表关键词顺序，字段为`title`或`category` |
+
+```json
+{"projectId":"…","revision":3,"rootId":null,"items":[{"nodeId":"T-1","title":"修复并测试","state":"planned","suggestion":null,"candidates":["write","test"],"matches":[{"kind":"write","keyword":"修复","field":"title"},{"kind":"test","keyword":"测试","field":"title"}]}]}
+```
+
+| 例子 | 说明 |
+| --- | --- |
+| 标题`实现接口`、分类`审查` | 只返回`write`；标题已命中，不再看分类 |
+| 标题`修复并测试` | 命中`write`和`test`，不给唯一建议 |
+| 标题`testing`或`contest` | 不命中英文整词`test` |
+| 标题`不要测试` | 仍会命中`test`；这是关键词对照，不理解否定语义，须由用户判断 |
 
 ## 登记与查询
 

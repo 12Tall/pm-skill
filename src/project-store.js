@@ -41,6 +41,7 @@ import {
   readKinds,
 } from "./kind-store.js";
 import { readNodeDispatch } from "./node-dispatch.js";
+import { suggestKind } from "./kind-suggest.js";
 import { TASK_KINDS } from "./task-models.js";
 import {
   applyIntakeChange,
@@ -614,6 +615,20 @@ function analyzeTree(records) {
   }
   for (const node of records) visit(node.id);
   return { byId, children, roots };
+}
+
+function treeOrder(rootId, roots, children) {
+  const order = [];
+  const pending = (rootId === null ? roots : [rootId]).slice().reverse();
+  while (pending.length > 0) {
+    const id = pending.pop();
+    order.push(id);
+    const childIds = children.get(id);
+    for (let index = childIds.length - 1; index >= 0; index -= 1) {
+      pending.push(childIds[index]);
+    }
+  }
+  return order;
 }
 
 function effectivePointsByNode(db, records, children, extensionPresent) {
@@ -1300,6 +1315,55 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureKindExtension(this.#db);
       return readKinds(this.#db, rootId, kind, extensionPresent);
+    });
+  }
+
+  kindSuggestions(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(
+      options,
+      ["rootId"],
+      "kind suggestions options",
+    );
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureKindExtension(this.#db);
+      const registeredKinds = readKinds(
+        this.#db,
+        rootId,
+        null,
+        extensionPresent,
+      );
+      const registeredNodeIds = new Set(
+        registeredKinds.items.map(({ nodeId }) => nodeId),
+      );
+      const records = nodeRecords(this.#db);
+      const { byId, children, roots } = analyzeTree(records);
+      const items = [];
+      for (const id of treeOrder(rootId, roots, children)) {
+        const node = byId.get(id);
+        if (
+          children.get(id).length !== 0 ||
+          (node.state !== "planned" && node.state !== "in_progress") ||
+          registeredNodeIds.has(id)
+        ) {
+          continue;
+        }
+        items.push({
+          nodeId: id,
+          title: node.title,
+          state: node.state,
+          ...suggestKind({ title: node.title, category: node.category }),
+        });
+      }
+      return {
+        projectId: registeredKinds.projectId,
+        revision: registeredKinds.revision,
+        rootId,
+        items,
+      };
     });
   }
 

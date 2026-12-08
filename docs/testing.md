@@ -29,6 +29,7 @@ flowchart LR
 | [依赖保存测试](project-database.md#保存依赖) | 变更、查询、备份、损坏 | 两个文件 |
 | [负责人测试](project-database.md#负责人) | 变更、查询、备份、损坏 | 两个文件 |
 | [按计划任务派工测试](node-dispatch.md) | 类型登记、门禁、提示词、run/jobs、备份与追踪 | `test/node-dispatch.test.js`及独立验收测试 |
+| [任务类型建议测试](node-dispatch.md#关键词建议只读) | 关键词、顺序、叶子范围、只读API与CLI | `test/kind-suggest.test.js`及独立验收测试 |
 | [范围对比测试](scope-baseline.md) | 对比规则、只读、临时目录清理 | 两个文件 |
 | [宿主组合测试](tasks/043-host-integration.md) | 队列、自动并行、顾问、压缩放在一起 | `test/host-integration-acceptance.test.js` |
 | [预测测试](forecast.md) | 精确分布、样本日、状态 | `test/forecast*.test.js` |
@@ -44,6 +45,7 @@ flowchart LR
 | `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
 | `src/headless*.js`、`src/evolve*.js` | 再加无头与自进化测试 |
 | `src/kind-store.js`、`src/node-dispatch.js` | 再加`node --test test/node-dispatch.test.js` |
+| `src/kind-suggest.js`、`project-cli.js kind-suggest`、`ProjectStore.kindSuggestions` | 再加`node --test test/kind-suggest.test.js test/kind-suggest-acceptance.test.js` |
 | `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |
 | `src/html-*.js`、`src/project-store.js` | 再加HTML视图测试；改页面时用浏览器看一次 |
 | `src/*backup*.js`、`src/project-store.js`、`src/store.js`、`src/workload.js` | 再加备份恢复测试 |

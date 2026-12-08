@@ -44,6 +44,10 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "root", "owner"],
   },
+  "kind-suggest": {
+    required: ["project"],
+    allowed: ["project", "root"],
+  },
   kinds: {
     required: ["project"],
     allowed: ["project", "root", "kind"],
@@ -95,6 +99,7 @@ function helpPayload() {
       impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
       owners: "--project ROOT [--root ID] [--owner NAME]",
+      "kind-suggest": "--project ROOT [--root ID]",
       kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
@@ -326,6 +331,13 @@ function prepare(command, options) {
         query.owner = normalizeOwnerLabel(options.owner, "owner");
       }
       return { execute: ({ store }) => store.owners(query) };
+    }
+    case "kind-suggest": {
+      const query = {};
+      if (Object.hasOwn(options, "root")) {
+        query.rootId = idValue(options.root, "root");
+      }
+      return { execute: ({ store }) => store.kindSuggestions(query) };
     }
     case "kinds": {
       const query = {};
