@@ -21,7 +21,14 @@ flowchart TD
   P -->|是| Z["delivered：推送main并回写计划库"]
 ```
 
-模型取自已确认的[运行配置](runtime-onboarding.md)（host `pi`，dispatchMode `external-cli`）；图中是当前值。
+模型取自已确认的[运行配置](runtime-onboarding.md)；图中是`team`候选的当前值。
+
+| 已确认配置 | 自进化可用条件 |
+| --- | --- |
+| v1 / v2 | `host: pi`且`dispatchMode: external-cli`，行为不变 |
+| v3 | `evolution`不为`null`；不检查`hosts` |
+
+v3的`evolution`仍只驱动本仓库自进化，循环仍只通过pi启动工作者。它不表示任意agent命令参与自进化，也不提供pi以外宿主的自动压缩。
 
 ## 命令
 
@@ -80,7 +87,7 @@ E=$SKILL_HOME/src/evolve-cli.js
 沙箱只挂载当前Node的安装目录，目录内须有`npm`；只有单个`node`文件时门禁用例失败。
 
 ```sh
-node --test test/headless.test.js test/headless-jobs.test.js test/evolve.test.js \
+node --test test/any-agent.test.js test/headless.test.js test/headless-jobs.test.js test/evolve.test.js \
   test/headless-acceptance.test.js test/headless-jobs-acceptance.test.js test/evolve-acceptance.test.js
 ```
 

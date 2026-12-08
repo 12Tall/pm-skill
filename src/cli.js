@@ -21,7 +21,7 @@ const COMMAND_OPTIONS = {
     allowed: ["db", "host", "revision"],
   },
   history: { required: ["db"], allowed: ["db"] },
-  defaults: { required: ["host"], allowed: ["host"] },
+  defaults: { required: ["host"], allowed: ["host", "preset"] },
   model: {
     required: ["db", "host", "revision", "kind"],
     allowed: ["db", "host", "revision", "kind"],
@@ -44,7 +44,7 @@ function helpPayload() {
       revoke: "--db PATH --reason TEXT",
       check: "--db PATH --host HOST --revision N",
       history: "--db PATH",
-      defaults: "--host HOST",
+      defaults: "--host HOST [--preset team|current]",
       model: "--db PATH --host HOST --revision N --kind KIND",
     },
   };
@@ -147,19 +147,39 @@ function readConfig(path) {
   }
 }
 
+function currentTaskModels() {
+  return Object.fromEntries(
+    TASK_KINDS.map((kind) => [
+      kind,
+      { via: "host", provider: null, model: null, effort: null },
+    ]),
+  );
+}
+
+function teamEvolution() {
+  return {
+    scheduler: { provider: "openai-codex", model: "gpt-6-astra" },
+    implementer: { provider: "openai-codex", model: "gpt-5.6-sol" },
+    tester: { provider: "openai-codex", model: "gpt-5.6-sol" },
+  };
+}
+
 function prepareOperation(command, options) {
   if (command === "defaults") {
     const host = normalizedHost(options.host);
+    const preset = options.preset ?? "team";
+    if (preset !== "team" && preset !== "current") {
+      throw cliError("INVALID_ARGUMENT", "preset is invalid");
+    }
     return {
       direct: validateConfig({
-        schemaVersion: 2,
-        host,
-        dispatchMode: "host",
-        scheduler: { provider: "openai-codex", model: "gpt-6-astra" },
-        implementer: { provider: "openai-codex", model: "gpt-5.6-sol" },
-        tester: { provider: "openai-codex", model: "gpt-5.6-sol" },
+        schemaVersion: 3,
+        hosts: [host],
         compaction: { threshold: 0.7, capability: "unknown" },
-        taskModels: defaultTaskModels(host),
+        agents: {},
+        taskModels:
+          preset === "team" ? defaultTaskModels(host) : currentTaskModels(),
+        evolution: preset === "team" ? teamEvolution() : null,
       }),
     };
   }

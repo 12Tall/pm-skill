@@ -19,7 +19,13 @@ import {
   runQueue,
   validateQueueJobs,
 } from "./headless-queue.js";
-import { commonGitDir, runWorker, validateTask } from "./headless.js";
+import {
+  commonGitDir,
+  resolveKindTask,
+  runWorker,
+  validateKindTask,
+  validateTask,
+} from "./headless.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
@@ -298,6 +304,7 @@ function publicResult(result, out, dispatch = null) {
       ...fields,
       kind: dispatch.kind,
       effort: dispatch.effort,
+      ...(Object.hasOwn(dispatch, "agent") ? { agent: dispatch.agent } : {}),
       out,
     };
   }
@@ -329,36 +336,40 @@ async function runOne(parsed, deps) {
   let gitDir = null;
   let prevalidatedOut = null;
   if (parsed.kind === "pi") {
-    const taskValue = {
-      cli: options.cli ?? "pi",
-      model: options.model ?? "pending/model",
-      mode: options.mode,
-      cwd: options.cwd,
-      prompt: readPrompt(options["prompt-file"]),
-      timeoutSeconds: timeoutValue(options.timeout),
-      sandbox: options.sandbox ?? "bwrap",
-      ...(Object.hasOwn(options, "effort") ? { effort: options.effort } : {}),
-    };
     if (Object.hasOwn(options, "kind")) {
-      const preliminary = validateTask(taskValue);
+      const taskValue = {
+        ...(Object.hasOwn(options, "cli") ? { cli: options.cli } : {}),
+        mode: options.mode,
+        cwd: options.cwd,
+        prompt: readPrompt(options["prompt-file"]),
+        timeoutSeconds: timeoutValue(options.timeout),
+        ...(Object.hasOwn(options, "sandbox")
+          ? { sandbox: options.sandbox }
+          : {}),
+      };
+      const preliminary = validateKindTask(taskValue);
       prevalidatedOut = prepareOut(options.out, preliminary.cwd);
       prepareSqliteCli();
       const selected = resolveTaskModel({
         project: options.project,
         kind: options.kind,
       });
-      if (selected.via !== "pi") {
-        throw cliError(
-          "KIND_NOT_HEADLESS",
-          "task kind is not configured for headless pi",
-        );
-      }
-      taskValue.model = `${selected.provider}/${selected.model}`;
-      taskValue.effort = selected.effort;
-      dispatch = { kind: selected.kind, effort: selected.effort };
+      ({ task, dispatch } = resolveKindTask(preliminary, selected));
+    } else {
+      task = validateTask({
+        cli: options.cli ?? "pi",
+        model: options.model,
+        mode: options.mode,
+        cwd: options.cwd,
+        prompt: readPrompt(options["prompt-file"]),
+        timeoutSeconds: timeoutValue(options.timeout),
+        sandbox: options.sandbox ?? "bwrap",
+        ...(Object.hasOwn(options, "effort") ? { effort: options.effort } : {}),
+      });
     }
-    task = validateTask(taskValue);
-    if (task.sandbox === "bwrap") gitDir = commonGitDir(task.cwd);
+    if (!Object.hasOwn(task, "command") && task.sandbox === "bwrap") {
+      gitDir = commonGitDir(task.cwd);
+    }
   } else {
     task = validateTask({
       command: parsed.workerCommand,

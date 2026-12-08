@@ -347,7 +347,11 @@ export class RuntimeStore {
     if (profile.revision !== checkedRevision) {
       throw codedError("STALE_REVISION", "runtime revision does not match");
     }
-    if (profile.config.host !== checkedHost) {
+    const hosts =
+      profile.config.schemaVersion === 3
+        ? profile.config.hosts
+        : [profile.config.host];
+    if (!hosts.includes(checkedHost)) {
       throw codedError("HOST_MISMATCH", "runtime host does not match");
     }
     return profile;

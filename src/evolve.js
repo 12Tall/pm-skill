@@ -567,13 +567,36 @@ function validateDeps(value) {
   };
 }
 
-function modelName(profile, role) {
-  const model = profile?.config?.[role];
+function modelName(config, role) {
+  const source = config.schemaVersion === 3 ? config.evolution : config;
+  const model = source?.[role];
   const value = model ? `${model.provider}/${model.model}` : "";
   if (!MODEL_PATTERN.test(value)) {
     throw codedError("RUNTIME_NOT_READY", "runtime model configuration is not ready");
   }
   return value;
+}
+
+export function selectEvolutionModels(profile) {
+  const legacyReady =
+    profile?.config?.schemaVersion !== 3 &&
+    profile?.config?.host === "pi" &&
+    profile?.config?.dispatchMode === "external-cli";
+  const currentReady =
+    profile?.config?.schemaVersion === 3 &&
+    profile.config.evolution !== null;
+  if (
+    !profile ||
+    profile.state !== "confirmed" ||
+    (!legacyReady && !currentReady)
+  ) {
+    throw codedError("RUNTIME_NOT_READY", "runtime configuration is not ready");
+  }
+  return {
+    scheduler: modelName(profile.config, "scheduler"),
+    implementer: modelName(profile.config, "implementer"),
+    tester: modelName(profile.config, "tester"),
+  };
 }
 
 async function runtimeModels(project) {
@@ -584,21 +607,8 @@ async function runtimeModels(project) {
   const RuntimeStore = await runtimeStoreClass();
   let store;
   try {
-    store = new RuntimeStore(dbPath);
-    const profile = store.get();
-    if (
-      !profile ||
-      profile.state !== "confirmed" ||
-      profile.config.host !== "pi" ||
-      profile.config.dispatchMode !== "external-cli"
-    ) {
-      throw codedError("RUNTIME_NOT_READY", "runtime configuration is not ready");
-    }
-    return {
-      scheduler: modelName(profile, "scheduler"),
-      implementer: modelName(profile, "implementer"),
-      tester: modelName(profile, "tester"),
-    };
+    store = new RuntimeStore(dbPath, { readOnly: true });
+    return selectEvolutionModels(store.get());
   } catch (error) {
     if (error?.code === "RUNTIME_NOT_READY") throw error;
     throw codedError("RUNTIME_NOT_READY", "runtime configuration is not ready");

@@ -1,6 +1,6 @@
 ---
 name: pm-skill
-description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用确认调度和模型。可用任意CLI命令派无头子智能体，自选时限、并发、多任务与循环。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
+description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用先选team/current并确认8类模型或登记命令。可用pi或任意CLI命令派无头子智能体，自选时限、并发、多任务与循环。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
 compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验收报告）；宿主须能读取文件、运行命令并与用户交互。子智能体与自动压缩需要宿主适配。
 ---
 
@@ -29,7 +29,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
-| [8种任务类型的模型与强度](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
+| [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
@@ -92,9 +92,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 ## 首次加载：确认项目与运行配置
 
 ```
-info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2且无变化 ─► check
-      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► defaults ─► 逐类展示8项
-      └─ 其它错误 ─► 停止核对，不init                                      └─ 用户修改/确认 ─► propose ─► confirm ─► check
+info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2/v3且无变化 ─► check
+      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► 先问team/current ─► defaults
+      └─ 其它错误 ─► 停止核对，不init                                  └─ 逐类展示8项/命令 ─► 明确同意 ─► propose/confirm/check
 ```
 
 | 步骤 | 命令（前缀`node <技能目录>/src/`） | 规则 |
@@ -102,17 +102,19 @@ info ─┬─ 成功 ───────────────► dbPath �
 | 1 | `project-cli.js info --project <根目录>` | 先核实是用户要管理的项目 |
 | 2 | `project-cli.js init --project <根目录> --name <名称> --objective <目标>` | 仅未建档且获同意；用真实名称和目标；不覆盖 |
 | 3 | `cli.js show --db <dbPath>` | dbPath取自`info` |
-| 4 | `cli.js defaults --host <实际宿主>` | 需要第2版时生成候选；不打开数据库 |
-| 5 | `cli.js propose --db <dbPath> --config <候选JSON>` | 把8类`via/provider/model/effort`逐项展示；用户可修改 |
-| 6 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前8项候选**；默认值不是批准 |
+| 4 | `cli.js defaults --host <实际宿主> --preset team\|current` | 先问用户选哪种；生成第3版候选，不打开数据库 |
+| 5 | `cli.js propose --db <dbPath> --config <候选JSON>` | 逐类展示8项；使用`agents`时每条命令原样展示；用户可修改 |
+| 6 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前8项和命令**；默认值不是批准 |
 | 7 | `cli.js check --db <dbPath> --host <实际宿主> --revision <运行版本>` | 每次调用模型前；拒绝则停止 |
 | 8 | `cli.js model --db <dbPath> --host <实际宿主> --revision <运行版本> --kind <类型>` | 读取明确类型；工具不自动判断 |
 | 9 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
 
 | 候选字段 | 规则 |
 | --- | --- |
-| 宿主、调度方式、主/实现/测试模型 | 按实际环境填，全部可替换；只供自进化，不覆盖任务类型配置 |
-| 8类任务模型 | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
+| `hosts` | 列出全部宿主；新增宿主须重新提案并确认 |
+| `taskModels` | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
+| `agents` | 可登记任意argv命令；无本工具沙箱；命令须原样展示，不能含密钥 |
+| `evolution` | `team`提供本仓库自进化模型；`current`为`null` |
 | 压缩能力 | 阈值固定0.7（仅第1版已存的0.5仍有效）；未核验填`unknown` |
 | `config/runtime.example.json` | 第1版开发快照，不是默认批准，也不含任务类型配置 |
 
@@ -120,7 +122,9 @@ info ─┬─ 成功 ───────────────► dbPath �
 | --- | --- |
 | `via: host` | 技能不能切换主会话模型或强度；不同或未知时告诉用户，由用户切换，不声称已切换 |
 | `via: advisor` | 只看用户批准文件、没有工具；每次调用仍须用户同意 |
-| `write` / `test` | 不同会话；测试者不看实现者对话 |
+| `via: agent` | 运行用户确认的命令；无本工具沙箱；权限由对应工具控制 |
+| `current` | 技能不知道也不能切换当前模型；不同或未知时由用户处理 |
+| `write` / `test` | 不同的新会话；测试者不看实现者对话 |
 | `confirm` | 全新会话；只给需求、最终改动和证据；Claude Code中由用户新开 |
 | `effort` | 只是传给CLI的请求；不核验模型是否实际支持该级别 |
 
@@ -223,13 +227,14 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 ## 无头子智能体
 
 ```
-用户选择 ─┬─ 一个任务 ──► headless-cli.js run  ─┬─ pi预设（默认沙箱）
-          └─ 多任务/循环 ► headless-cli.js jobs ─┴─ -- 任意命令
+用户选择 ─┬─ 一个任务 ──► headless-cli.js run  ─┬─ via: pi（默认沙箱）
+          └─ 多任务/循环 ► headless-cli.js jobs ─┼─ via: agent（无本工具沙箱）
+                                                └─ -- 任意命令
 ```
 
 | 用户决定 | 选项 |
 | --- | --- |
-| 命令 | pi可用`--model … [--effort …]`或`--kind … --project …`；也可`-- COMMAND ARGS` |
+| 命令 | pi可用`--model … [--effort …]`；`--kind … --project …`可解析pi或登记agent；也可`-- COMMAND ARGS` |
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
@@ -241,7 +246,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 同时动手的任务各用一个worktree | 派工前 |
 | `git status` → 读diff → 跑测试；按`reason`如实报告 | 收活后 |
 
-按`kind`派工只接受`via: pi`；`host`/`advisor`返回`KIND_NOT_HEADLESS`，不自动调用顾问。完整命令、结果与安全边界见[使用说明](docs/headless.md)。
+按`kind`派工接受`via: pi`或`agent`；`host`/`advisor`返回`KIND_NOT_HEADLESS`，不自动调用顾问。agent没有对应模式报`AGENT_MODE_UNSUPPORTED`，明确要求`bwrap`报`SANDBOX_UNSUPPORTED`。自定义命令会进入计划库/备份，不写密钥；`{prompt}`会进入进程参数，stdin可避免。其它智能体仅“可按此配置，未实测”。完整边界见[使用说明](docs/headless.md)。
 
 ## 改进交付
 

@@ -13,8 +13,14 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  assertAgentModeSupported,
+  assertAgentSandboxSupported,
+  assertKindHeadless,
   commonGitDir,
+  markAgentPromptIndex,
+  materializeKindTask,
   runWorker as defaultRunWorker,
+  validateKindTask,
   validateTask,
 } from "./headless.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -197,11 +203,11 @@ export function validateJobs(value, optionsValue) {
       }
       taskValue[key] = job[key];
     }
-    if (hasKind) taskValue.model = "pending/model";
     taskValue.cwd = resolveJobPath(baseDir, taskValue.cwd);
     if (hasPromptFile) taskValue.prompt = "prompt loaded from file";
-    const task = validateTask(taskValue);
-    if (hasKind) delete task.model;
+    const task = hasKind
+      ? validateKindTask(taskValue)
+      : validateTask(taskValue);
     const dispatch = hasKind ? { kind: job.kind, project: job.project } : {};
     if (hasPromptFile) {
       const { prompt: _prompt, ...withoutPrompt } = task;
@@ -214,27 +220,57 @@ export function validateJobs(value, optionsValue) {
 }
 
 export function resolveJobsTaskModels(jobs) {
-  if (jobs.some((job) => Object.hasOwn(job, "kind"))) prepareSqliteCli();
-  return jobs.map((job) => {
-    if (!Object.hasOwn(job, "kind")) {
+  const plans = jobs.map((job) => ({ job, selected: null }));
+  if (plans.some(({ job }) => Object.hasOwn(job, "kind"))) prepareSqliteCli();
+
+  for (const plan of plans) {
+    if (Object.hasOwn(plan.job, "kind")) {
+      plan.selected = resolveTaskModel({
+        project: plan.job.project,
+        kind: plan.job.kind,
+      });
+    }
+  }
+  for (const { job, selected } of plans) {
+    if (selected !== null) assertKindHeadless(job, selected);
+  }
+  for (const { job, selected } of plans) {
+    if (selected !== null) assertAgentModeSupported(job, selected);
+  }
+  for (const { job, selected } of plans) {
+    if (selected !== null) assertAgentSandboxSupported(job, selected);
+  }
+
+  return plans.map(({ job, selected }) => {
+    if (selected === null) {
       return {
         ...job,
         ...(Object.hasOwn(job, "command") ? { command: [...job.command] } : {}),
       };
     }
-    const selected = resolveTaskModel({ project: job.project, kind: job.kind });
-    if (selected.via !== "pi") {
-      throw codedError(
-        "KIND_NOT_HEADLESS",
-        "task kind is not configured for headless pi",
-      );
-    }
+    const source = { ...job };
+    delete source.name;
+    delete source.kind;
+    delete source.project;
+    delete source.promptFile;
+    const promptFile = Object.hasOwn(job, "promptFile") ? job.promptFile : null;
+    if (promptFile !== null) source.prompt = "prompt loaded from file";
+    const materialized = materializeKindTask(source, selected);
     const resolved = {
-      ...job,
-      model: `${selected.provider}/${selected.model}`,
-      effort: selected.effort,
+      name: job.name,
+      ...materialized.task,
+      kind: materialized.dispatch.kind,
+      effort: materialized.dispatch.effort,
+      ...(Object.hasOwn(materialized.dispatch, "agent")
+        ? {
+            agent: materialized.dispatch.agent,
+            promptIndex: materialized.promptIndex,
+          }
+        : {}),
+      ...(promptFile !== null ? { promptFile } : {}),
+      ...(Object.hasOwn(job, "writes") ? { writes: [...job.writes] } : {}),
     };
-    delete resolved.project;
+    if (promptFile !== null) delete resolved.prompt;
     return resolved;
   });
 }
@@ -411,6 +447,15 @@ function readPromptFile(path) {
   }
 }
 
+function validAgentPrompt(value) {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    !value.includes("\0") &&
+    Buffer.byteLength(value, "utf8") <= 100000
+  );
+}
+
 function zeroUsage() {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
 }
@@ -438,19 +483,37 @@ function thrownReason(error) {
 }
 
 function materializeTask(job) {
+  const promptIndex = Object.hasOwn(job, "promptIndex")
+    ? job.promptIndex
+    : null;
   const task = { ...job };
   delete task.name;
   delete task.kind;
   delete task.project;
-  if (Object.hasOwn(task, "command")) task.command = [...task.command];
+  delete task.agent;
+  delete task.promptIndex;
+  if (Object.hasOwn(task, "command")) {
+    task.command = [...task.command];
+    if (Object.hasOwn(job, "agent")) delete task.effort;
+  }
   if (Object.hasOwn(job, "promptFile")) {
     delete task.promptFile;
     const prompt = readPromptFile(job.promptFile);
     if (prompt === null) return { task: null, reason: "prompt_unreadable" };
     task.prompt = prompt;
   }
+  if (Object.hasOwn(job, "agent") && !validAgentPrompt(task.prompt)) {
+    return { task: null, reason: "invalid_task" };
+  }
   try {
-    return { task: validateTask(task), reason: null };
+    const checked = validateTask(task);
+    return {
+      task:
+        promptIndex === null
+          ? checked
+          : markAgentPromptIndex(checked, promptIndex),
+      reason: null,
+    };
   } catch {
     return { task: null, reason: "invalid_task" };
   }
@@ -483,6 +546,7 @@ function publicResult(round, job, result, out) {
   if (Object.hasOwn(job, "kind")) {
     visible.kind = job.kind;
     visible.effort = job.effort;
+    if (Object.hasOwn(job, "agent")) visible.agent = job.agent;
   }
   visible.out = out;
   return visible;
@@ -492,6 +556,7 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
   const document = Array.isArray(jobsValue) ? { jobs: jobsValue } : jobsValue;
   const checked = validateJobs(document, { baseDir: "/" });
   const options = validateRunOptions(optionsValue);
+  const outDir = prepareOutDirectory(options.outDir, checked.jobs);
   const normalized = { jobs: resolveJobsTaskModels(checked.jobs) };
   const deps = validateDeps(depsValue);
   const gitDirs = new Map(
@@ -506,8 +571,6 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
   const deadline = options.maxTimeSeconds === null
     ? null
     : startedAt + options.maxTimeSeconds * 1000;
-  const outDir = prepareOutDirectory(options.outDir, normalized.jobs);
-
   mkdirSync(outDir, { mode: 0o700 });
   chmodSync(outDir, 0o700);
   const resultsFd = openResults(join(outDir, "results.jsonl"));

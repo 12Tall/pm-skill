@@ -287,9 +287,10 @@ test("resolveTaskModel is read-only and distinguishes missing, unready, v1, and 
 
 test("runtime CLI defaults and model preserve check ordering and never create a missing database", async (t) => {
   const defaults = await runRuntimeCli(["defaults", "--host", "claude-code"]);
-  assert.equal(defaults.schemaVersion, 2);
-  assert.equal(defaults.dispatchMode, "host");
-  assert.deepEqual(defaults.scheduler, {
+  assert.equal(defaults.schemaVersion, 3);
+  assert.deepEqual(defaults.hosts, ["claude-code"]);
+  assert.deepEqual(defaults.agents, {});
+  assert.deepEqual(defaults.evolution.scheduler, {
     provider: "openai-codex",
     model: "gpt-6-astra",
   });

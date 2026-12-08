@@ -22,7 +22,7 @@ flowchart LR
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
 | 运行配置：提案、确认、撤销、检查 | [运行配置](docs/runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
-| 按8种任务类型选择模型与强度 | [任务模型](docs/task-models.md) | 默认值须逐类确认；`via: host/advisor`不由无头入口自动调用 |
+| 按8种任务类型选择模型、强度或登记命令 | [任务模型](docs/task-models.md) | 首次先选`team/current`并逐类确认；agent命令无本工具沙箱 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
@@ -41,7 +41,7 @@ flowchart LR
 | SQLite表结构导出为离线ER网页：外键、筛选 | [数据库ER网页](docs/er-view.md) | 只读结构，不含行数据；文件由你指定 |
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
-| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；`kind`仅接受`via: pi` |
+| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | `via: pi`默认沙箱；`via: agent`执行用户登记命令且无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
@@ -97,8 +97,9 @@ sequenceDiagram
   participant A as 智能体
   participant D as 项目数据库
   A->>D: 读取现有项目（不覆盖）
-  A->>U: 逐类展示8种任务的via、模型与强度候选
-  U->>A: 确认
+  A->>U: 先问team/current，再逐类展示8项
+  A->>U: 使用agents时逐条原样展示命令
+  U->>A: 明确确认
   loop 每轮
     U->>A: 需求原话
     A->>D: 保存原话
@@ -109,6 +110,14 @@ sequenceDiagram
   U->>A: 确认工作量
   A->>D: 验收通过后记录完成
 ```
+
+| 第3版边界 | 说明 |
+| --- | --- |
+| 多宿主 | 全部列入`hosts`；新增宿主须重新提案并确认 |
+| `current` | 技能不知道也不能切换当前模型；`write`、`test`、`confirm`仍须会话隔离 |
+| 自定义命令 | 会写入计划库并可能进入备份；不要放密钥；`{prompt}`可能出现在进程参数中，stdin可避免 |
+| 支持程度 | pi与Claude Code只按现有记录说明；其它智能体可配置但未实测 |
+| 兼容性 | 旧技能读不了v3；v3不包含pi以外宿主的自动压缩 |
 
 ## 运行要求与验证范围
 

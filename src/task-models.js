@@ -143,6 +143,24 @@ export function selectTaskModel(profileValue, kindValue) {
     );
   }
   const selected = config.taskModels[kind];
+  if (selected.via === "agent") {
+    const commands = {};
+    for (const mode of ["read-only", "write"]) {
+      if (Object.hasOwn(config.agents[selected.agent].commands, mode)) {
+        commands[mode] = [...config.agents[selected.agent].commands[mode]];
+      }
+    }
+    return {
+      kind,
+      via: selected.via,
+      agent: selected.agent,
+      commands,
+      provider: selected.provider,
+      model: selected.model,
+      effort: selected.effort,
+      revision: profile.revision,
+    };
+  }
   return {
     kind,
     via: selected.via,

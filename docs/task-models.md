@@ -1,19 +1,35 @@
-# 按任务类型配置模型
+# 按任务类型配置模型或命令
 
 ```mermaid
 flowchart LR
-  D[defaults] --> S[逐类展示8项]
-  S --> E[用户修改]
-  E --> P[propose]
-  P --> U{用户明确同意?}
-  U -->|否| E
-  U -->|是| C[confirm]
-  C --> R[run / jobs / queue 按kind解析]
+  A[先问 team / current] --> D[defaults v3]
+  D --> S[逐类展示8项]
+  S --> X{用了agents?}
+  X -->|是| V[逐条原样展示命令]
+  X -->|否| U[用户答复]
+  V --> U
+  U -->|修改| S
+  U -->|明确同意| P[propose → confirm]
+  P --> R[model / run / jobs / queue]
 ```
 
-默认值只是候选；没有用户对当前8项的明确答复，不得`confirm`或据此派工。任务类型由派工者明确填写，工具不自动判断。
+默认值只是候选。首次使用须先问用户选`team`还是`current`，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，工具不自动判断。
 
-## 8类默认值
+## 两种第3版候选
+
+| preset | `taskModels` | `evolution` | 适用 |
+| --- | --- | --- | --- |
+| `team`（默认） | 下表默认值 | 本仓库自进化的3个模型 | 分角色工作 |
+| `current` | 8类均为`via: host`且模型/强度为`null` | `null` | 全部使用当前主会话 |
+
+```sh
+node src/cli.js defaults --host claude-code --preset team > runtime-v3.json
+node src/cli.js defaults --host claude-code --preset current > runtime-current-v3.json
+```
+
+`current`不表示技能知道当前模型：技能既不知道，也不能切换主会话模型或强度。即使选择`current`，`write`与`test`仍用不同的新会话，`confirm`仍用全新会话。
+
+## `team`的8类默认值
 
 | 顺序 | `kind` | 默认 `via` | provider/model | effort |
 | ---: | --- | --- | --- | --- |
@@ -26,52 +42,86 @@ flowchart LR
 | 7 | `conclude` | `pi` | `openai-codex/gpt-6-astra` | `high` |
 | 8 | `confirm` | Claude Code=`host`；其它=`advisor` | `anthropic/claude-opus-5-5` | `high` |
 
-```sh
-node src/cli.js defaults --host claude-code > runtime-v2.json
-node src/cli.js propose --db /project/.pm/project.sqlite --config runtime-v2.json
-# 逐项展示并得到明确答复后：
-node src/cli.js confirm --db /project/.pm/project.sqlite --revision 1 --by USER --evidence '真实答复'
-node src/cli.js model --db /project/.pm/project.sqlite --host claude-code --revision 1 --kind write
-```
+`defaultTaskModels(host)`保持上述含义；默认值不是批准。
 
-`defaults`不打开数据库。第2版保留`scheduler`、`implementer`、`tester`供自进化循环使用；它们不覆盖`taskModels`。
+## 第3版结构
+
+| 根字段 | 规则 |
+| --- | --- |
+| `schemaVersion` | 固定`3` |
+| `hosts` | 1–16个宿主名；多个宿主都列在这里；新增宿主须重新提案并确认 |
+| `compaction` | 阈值固定`0.7`；只是能力声明 |
+| `agents` | 0–16个用户登记的命令智能体 |
+| `taskModels` | 恰好8类 |
+| `evolution` | `null`或本仓库自进化的`scheduler/implementer/tester` |
+
+第3版没有`host`、`dispatchMode`或根级`scheduler/implementer/tester`。
 
 ## `via`边界
 
-| `via` | 含义 | 必须遵守 |
+| `via` | 含义 | 无头入口 |
 | --- | --- | --- |
-| `pi` | 无头pi | `run/jobs/queue`可按`kind`解析；模型不可用时原样失败，不换模型或强度 |
-| `host` | 当前宿主主会话 | 技能不能切换主会话模型或强度；当前值不同或未知时告诉用户，由用户切换；不得声称已切换 |
-| `advisor` | Claude只读顾问 | 只看用户批准的文件、没有工具；**每次调用**都须用户同意，运行配置确认不代替本次同意 |
+| `pi` | 无头pi | 可运行；省略`cli`等于`pi`，默认`bwrap` |
+| `agent` | 用户登记的任意命令 | 可运行；无本工具沙箱 |
+| `host` | 当前宿主主会话 | `KIND_NOT_HEADLESS` |
+| `advisor` | Claude只读顾问 | `KIND_NOT_HEADLESS`；不会自动调用顾问 |
 
-`advisor`只允许`understand`、`design`、`plan`、`review`、`conclude`、`confirm`。
+`advisor`只允许`understand`、`design`、`plan`、`review`、`conclude`、`confirm`。顾问每次调用仍须用户单独同意。
+
+## 登记任意命令
+
+下面的`my-agent`是**虚构名称**；参数须以该工具自己的文档为准，不表示真实工具已核验：
+
+```json
+{
+  "agents": {
+    "my-agent": {
+      "commands": {
+        "read-only": ["my-agent", "run", "--provider", "{provider}", "{prompt}"],
+        "write": ["my-agent", "run", "--model", "{model}", "--effort", "{effort}"]
+      }
+    }
+  }
+}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 名称 | 小写字母/数字/连字符，1–40字符 |
+| 模式 | `read-only`、`write`中的一个或两个；模式名只用于选命令，不证明权限 |
+| 命令 | argv数组，不经过shell；首项不能含占位符 |
+| `{prompt}` | 最多一个，且必须独占整个argv元素；没有时任务说明走stdin |
+| `{provider}` `{model}` `{effort}` | 可嵌入元素、可重复，按字面替换一次 |
+| 其它花括号 | 原样保留 |
+
+登记后，把每条命令**原样**给用户看并获得明确答复。`taskModels`使用时写：
+
+```json
+{"via":"agent","agent":"my-agent","provider":"vendor","model":"model-id","effort":"high"}
+```
+
+## 自定义命令安全
+
+| 风险 | 处理 |
+| --- | --- |
+| 沙箱 | 自定义命令没有本工具的`bwrap`沙箱；权限由那个工具控制 |
+| 配置留存 | 命令会存入计划数据库，也可能出现在备份中；不要写密钥、token或其它凭据 |
+| 进程参数 | 使用`{prompt}`时任务说明进入进程参数，本机其它用户可能看见；不用占位符则经stdin传入 |
+| `read-only` | 只是选择对应命令；本工具不能保证它只读 |
+| 支持程度 | pi与Claude Code仅按现有记录说明实测范围；其它智能体“可按此配置，未实测”，不能写“已支持” |
 
 ## 会话隔离
 
 ```mermaid
 flowchart LR
-  W[write会话] --> X[只交付改动与证据]
-  X --> T[test新会话]
-  T --> Y[测试证据]
-  Y --> C[confirm全新会话]
+  W[write新会话] --> T[test另一个新会话] --> C[confirm全新会话]
 ```
 
 | 阶段 | 规则 |
 | --- | --- |
-| `write` / `test` | 使用不同会话；测试者不看实现者对话 |
-| `confirm` | 总用全新会话，不带前面步骤的对话；Claude Code中由用户新开会话 |
-| 给`confirm`的材料 | 只给需求、最终改动和证据 |
-
-## 强度
-
-| 项 | 规则 |
-| --- | --- |
-| 可选值 | `low` `medium` `high` `xhigh` `max` |
-| 含义 | 传给对应CLI的请求，不是本工具对实际推理强度的证明 |
-| 不支持某级 | 由CLI处理，可能报错，也可能改用别的级别（未验证）；本工具自己不降级、不替换，也不核验实际强度 |
-| 未提供 | 旧的pi/顾问参数、摘要和结果形状保持不变 |
-
-真实模型在各强度下的表现、Claude CLI真实`--effort`调用尚未验证。
+| `write` / `test` | 不同会话；测试者不看实现者对话 |
+| `confirm` | 全新会话；只给需求、最终改动和证据 |
+| `host` / `current` | 当前模型不同或未知时告诉用户，由用户切换；不得声称技能已切换 |
 
 ## 按类型运行
 
@@ -80,16 +130,26 @@ node src/headless-cli.js run --cwd /repo --out /tmp/a.txt \
   --kind write --project /project --mode write --prompt-file task.txt
 ```
 
-任务文件用`kind`+绝对`project`代替`model`：
+任务文件中的`cli`可省略：
 
 ```json
-{"jobs":[{"name":"writer","cli":"pi","kind":"write","project":"/project","mode":"write","cwd":"/repo","promptFile":"task.txt"}]}
+{"jobs":[{"name":"writer","kind":"write","project":"/project","mode":"write","cwd":"/repo","promptFile":"task.txt"}]}
 ```
 
 | 入口 | 解析时机 |
 | --- | --- |
 | `run` | 启动前 |
-| `jobs` | 整份文件先解析；全部成功后才启动第一个任务；每轮不重解析 |
-| `queue` | 加入时解析并保存`model`与`effort`；以后修改配置不影响已入队任务 |
+| `jobs` | 整份先解析；任何一项失败则全部不启动 |
+| `queue` | 加入时保存解析后的pi模型或agent命令；以后修改配置不影响已入队任务 |
 
-`via`不是`pi`时报`KIND_NOT_HEADLESS`，不会自动调用顾问或启动进程。第1版已确认配置报`TASK_MODELS_NOT_CONFIGURED`；须重新提案并由用户确认，不自动升级。旧版本技能不能读取第2版配置，会报错。
+agent命令没有对应`mode`时报`AGENT_MODE_UNSUPPORTED`；明确要求`bwrap`时报`SANDBOX_UNSUPPORTED`。agent结果另含`kind`、`agent`、`effort`；命令没用`{effort}`时`effort`为`null`。
+
+## 版本兼容
+
+| 已确认版本 | 行为 |
+| --- | --- |
+| v1 | 不变；按类型选择时报`TASK_MODELS_NOT_CONFIGURED` |
+| v2 | 不变；不接受`via: agent`或`null`模型 |
+| v3 | 多宿主、agent命令、`current` |
+
+不自动升级。旧版本技能读不了第3版配置，会报错。第3版也不包含pi以外宿主的自动压缩。

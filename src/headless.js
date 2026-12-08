@@ -30,12 +30,21 @@ const PI_TASK_KEYS = [
   "sandbox",
 ];
 const COMMAND_TASK_KEYS = ["command", "cwd", "prompt", "timeoutSeconds"];
+const DISPATCH_TASK_KEYS = [
+  "cli",
+  "mode",
+  "cwd",
+  "prompt",
+  "timeoutSeconds",
+  "sandbox",
+];
 const TASK_KEYS = [...new Set([...PI_TASK_KEYS, ...COMMAND_TASK_KEYS])];
 const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir", "signal"];
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
 const MAX_TIMEOUT_SECONDS = 2_147_483;
 const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
+const AGENT_PROMPT_INDICES = new WeakMap();
 
 function codedError(code, message) {
   const error = new Error(message);
@@ -134,7 +143,7 @@ export function commonGitDir(cwd) {
   }
 }
 
-function dataArgv(value, name) {
+function dataArgv(value, name, { allowEmpty = false } = {}) {
   if (!Array.isArray(value)) {
     throw invalid(`${name} must be a non-empty argv array`);
   }
@@ -143,7 +152,7 @@ function dataArgv(value, name) {
   if (
     !Object.hasOwn(lengthDescriptor ?? {}, "value") ||
     !Number.isSafeInteger(length) ||
-    length === 0 ||
+    (!allowEmpty && length === 0) ||
     Reflect.ownKeys(value).length !== length + 1
   ) {
     throw invalid(`${name} must be a non-empty argv array`);
@@ -290,6 +299,163 @@ export function validateTask(value) {
     timeoutSeconds: taskTimeout(task),
     sandbox,
   };
+}
+
+export function validateKindTask(value) {
+  const task = plainDataObject(value, DISPATCH_TASK_KEYS, "task");
+  const hasCli = Object.hasOwn(task, "cli");
+  if (hasCli) {
+    if (typeof task.cli !== "string" || task.cli.trim().length === 0) {
+      throw invalid("task.cli is invalid");
+    }
+    if (task.cli !== "pi") {
+      throw codedError("UNSUPPORTED_CLI", "task CLI is not supported");
+    }
+  }
+
+  const mode = requiredOwn(task, "mode", "task");
+  if (mode !== "read-only" && mode !== "write") {
+    throw invalid("task.mode is invalid");
+  }
+  const prompt = requiredOwn(task, "prompt", "task");
+  if (
+    typeof prompt !== "string" ||
+    prompt.trim().length === 0 ||
+    prompt.includes("\0") ||
+    Buffer.byteLength(prompt, "utf8") > 100000
+  ) {
+    throw invalid("task.prompt is invalid");
+  }
+  if (
+    Object.hasOwn(task, "sandbox") &&
+    task.sandbox !== "bwrap" &&
+    task.sandbox !== "none"
+  ) {
+    throw invalid("task.sandbox is invalid");
+  }
+
+  return {
+    ...(hasCli ? { cli: task.cli } : {}),
+    mode,
+    cwd: taskCwd(task),
+    prompt,
+    timeoutSeconds: taskTimeout(task),
+    ...(Object.hasOwn(task, "sandbox") ? { sandbox: task.sandbox } : {}),
+  };
+}
+
+export function assertKindHeadless(task, selected) {
+  if (selected.via === "pi") return;
+  if (
+    selected.via === "host" ||
+    selected.via === "advisor" ||
+    (selected.via === "agent" && Object.hasOwn(task, "cli"))
+  ) {
+    throw codedError(
+      "KIND_NOT_HEADLESS",
+      "task kind is not configured for headless pi",
+    );
+  }
+  if (selected.via !== "agent") {
+    throw invalid("task model dispatch is invalid");
+  }
+}
+
+export function assertAgentModeSupported(task, selected) {
+  if (
+    selected.via === "agent" &&
+    !Object.hasOwn(selected.commands, task.mode)
+  ) {
+    throw codedError(
+      "AGENT_MODE_UNSUPPORTED",
+      "configured agent does not support the task mode",
+    );
+  }
+}
+
+export function assertAgentSandboxSupported(task, selected) {
+  if (selected.via === "agent" && task.sandbox === "bwrap") {
+    throw codedError(
+      "SANDBOX_UNSUPPORTED",
+      "configured agent commands do not support bwrap",
+    );
+  }
+}
+
+function substitutedAgentCommand(command, selected) {
+  const replacements = {
+    "{provider}": selected.provider,
+    "{model}": selected.model,
+    "{effort}": selected.effort,
+  };
+  return command.map((element) =>
+    element.replace(
+      /\{provider\}|\{model\}|\{effort\}/g,
+      (placeholder) => replacements[placeholder],
+    ),
+  );
+}
+
+export function markAgentPromptIndex(task, promptIndex) {
+  if (
+    task === null ||
+    typeof task !== "object" ||
+    !Array.isArray(task.command) ||
+    !Number.isSafeInteger(promptIndex) ||
+    promptIndex < -1 ||
+    promptIndex >= task.command.length ||
+    (promptIndex >= 0 && task.command[promptIndex] !== "{prompt}")
+  ) {
+    throw invalid("agent prompt index is invalid");
+  }
+  AGENT_PROMPT_INDICES.set(task, promptIndex);
+  return task;
+}
+
+export function materializeKindTask(task, selected) {
+  if (selected.via === "pi") {
+    return {
+      task: validateTask({
+        cli: "pi",
+        model: `${selected.provider}/${selected.model}`,
+        effort: selected.effort,
+        mode: task.mode,
+        cwd: task.cwd,
+        prompt: task.prompt,
+        timeoutSeconds: task.timeoutSeconds,
+        sandbox: task.sandbox ?? "bwrap",
+      }),
+      dispatch: { kind: selected.kind, effort: selected.effort },
+    };
+  }
+
+  const template = selected.commands[task.mode];
+  const effortPassed = template.some((element) => element.includes("{effort}"));
+  const promptIndex = template.indexOf("{prompt}");
+  const materialized = validateTask({
+    command: substitutedAgentCommand(template, selected),
+    cwd: task.cwd,
+    prompt: task.prompt,
+    timeoutSeconds: task.timeoutSeconds,
+  });
+  markAgentPromptIndex(materialized, promptIndex);
+  return {
+    task: materialized,
+    dispatch: {
+      kind: selected.kind,
+      effort: effortPassed ? selected.effort : null,
+      agent: selected.agent,
+    },
+    promptIndex,
+  };
+}
+
+export function resolveKindTask(taskValue, selected) {
+  const task = validateKindTask(taskValue);
+  assertKindHeadless(task, selected);
+  assertAgentModeSupported(task, selected);
+  assertAgentSandboxSupported(task, selected);
+  return materializeKindTask(task, selected);
 }
 
 export function buildWorkerArgv(value) {
@@ -630,7 +796,7 @@ function validateInvocation(value) {
   if (typeof command !== "string" || command.length === 0) {
     throw invalid("launch command is invalid");
   }
-  const checkedArgs = dataArgv(args, "launch args");
+  const checkedArgs = dataArgv(args, "launch args", { allowEmpty: true });
   if (
     Object.hasOwn(invocation, "env") &&
     (invocation.env === null || typeof invocation.env !== "object" || Array.isArray(invocation.env))
@@ -658,12 +824,32 @@ function killProcessGroup(child, signal) {
 }
 
 export async function runWorker(taskValue, optionsValue = {}) {
+  const agentPromptIndex = AGENT_PROMPT_INDICES.get(taskValue);
   const task = validateTask(taskValue);
   const options = validateRunOptions(optionsValue);
   const isCommand = commandTask(task);
-  const hasPlaceholder = isCommand && task.command.includes("{prompt}");
+  if (
+    isCommand &&
+    agentPromptIndex !== undefined &&
+    (agentPromptIndex < -1 ||
+      agentPromptIndex >= task.command.length ||
+      (agentPromptIndex >= 0 && task.command[agentPromptIndex] !== "{prompt}"))
+  ) {
+    throw invalid("agent prompt index is invalid");
+  }
+  const hasPlaceholder = isCommand && (
+    agentPromptIndex === undefined
+      ? task.command.includes("{prompt}")
+      : agentPromptIndex >= 0
+  );
   const argv = isCommand
-    ? task.command.map((part) => (part === "{prompt}" ? task.prompt : part))
+    ? task.command.map((part, index) =>
+        (agentPromptIndex === undefined
+          ? part === "{prompt}"
+          : index === agentPromptIndex)
+          ? task.prompt
+          : part,
+      )
     : buildWorkerArgv(task);
   const stdinText = isCommand && task.prompt !== null && !hasPlaceholder
     ? task.prompt

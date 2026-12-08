@@ -5,24 +5,26 @@ flowchart LR
   U[用户] --> R["run：一个任务"]
   U --> J["jobs：多任务 / 循环"]
   J --> R
-  R -->|pi预设| P["pi（默认bwrap沙箱）"]
+  R -->|via: pi| P["pi（默认bwrap沙箱）"]
+  R -->|via: agent| A["登记命令（无本工具沙箱）"]
   R -->|"-- 自选命令"| C["任意CLI / 脚本"]
   P --> O[输出文件 + JSON结果]
+  A --> O
   C --> O
 ```
 
-接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
+接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)、[T-062](tasks/062-any-agent.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
 
 ## 选哪种
 
-| | pi预设 | 自选命令 |
+| | `via: pi` | `via: agent` / `-- COMMAND` |
 | --- | --- | --- |
-| 写法 | `--model P/ID [--effort E]`，或`--kind K --project ROOT` | `-- COMMAND ARGS...` |
-| 能用的CLI | pi | 任意 |
-| 权限 | `read-only`：只读工具+只读挂载；`write`：可改`--cwd` | 由命令自己的参数决定 |
-| 沙箱 | `--sandbox bwrap`（默认，仅Linux）或`none` | 无，使用当前用户权限 |
-| 任务说明 | `--prompt-file`必填 | 可选：`{prompt}`占位，否则经stdin |
-| 成功条件 | 退出0 ∧ 会话结束 ∧ 正常停止 ∧ 实际模型=请求模型 ∧ 有回复 | 退出0 |
+| 写法 | `--model P/ID [--effort E]`，或`--kind K --project ROOT` | `kind`解析登记命令，或显式`-- COMMAND ARGS...` |
+| CLI | pi | 任意命令；`agent`参数以对应工具文档为准 |
+| 权限 | `read-only`：只读工具+只读挂载；`write`：可改`cwd` | 由命令自己的参数和权限决定；模式名不保证权限 |
+| 沙箱 | `bwrap`（默认，仅Linux）或`none` | 无本工具沙箱；`agent`明确要求`bwrap`会拒绝 |
+| 任务说明 | `--prompt-file`必填 | agent必填；`{prompt}`走argv，否则走stdin；显式命令仍可不填 |
+| 成功条件 | 退出0 ∧ 会话正常结束 ∧ 实际模型匹配 ∧ 有回复 | 退出0 |
 
 ## `run`：一个任务
 
@@ -33,7 +35,7 @@ H=/绝对路径/pm-skill/src/headless-cli.js
 node $H run --cwd /repo --out /tmp/a.md --prompt-file task.txt \
   --model openai-codex/gpt-5.6-sol --effort high --mode read-only
 
-# 按已确认的任务类型解析（只接受via: pi）
+# 按已确认的任务类型解析（via: pi或agent；cli可省略）
 node $H run --cwd /repo --out /tmp/kind.md --prompt-file task.txt \
   --kind write --project /project --mode write
 
@@ -49,7 +51,7 @@ node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 | --- | --- | --- |
 | `--timeout` | 秒，`0`=不限时 | 1800 |
 | `--out` | 新文件，在`--cwd`之外 | 必填 |
-| `--sandbox` | `bwrap` / `none`，仅pi | `bwrap` |
+| `--sandbox` | `bwrap` / `none`；agent只接受省略或`none` | pi=`bwrap`；agent=无沙箱 |
 | `--effort` | `low` / `medium` / `high` / `xhigh` / `max`；仅显式`--model` | 省略 |
 | `--kind` + `--project` | 代替`--model`；任务类型由派工者明确填写 | 省略 |
 
@@ -69,7 +71,7 @@ flowchart LR
   {"name": "review", "cwd": "/repo", "promptFile": "review.txt",
    "cli": "pi", "model": "openai-codex/gpt-5.6-sol", "effort": "high", "mode": "read-only"},
   {"name": "write", "cwd": "/repo", "promptFile": "write.txt",
-   "cli": "pi", "kind": "write", "project": "/project", "mode": "write"},
+   "kind": "write", "project": "/project", "mode": "write"},
   {"name": "second-opinion", "cwd": "/repo", "promptFile": "review.txt",
    "command": ["claude", "-p", "--permission-mode", "plan", "{prompt}"]},
   {"name": "tests", "cwd": "/repo", "command": ["npm", "test"], "timeoutSeconds": 0}
@@ -97,7 +99,7 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
     └── review.stderr.txt      有错误输出时才有
 ```
 
-`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`的整份任务文件会在第一个进程启动前解析一次；全部成功才启动，以后各轮不重解析。
+`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`的整份任务文件会在第一个进程启动前解析一次；配置错误、`KIND_NOT_HEADLESS`、`AGENT_MODE_UNSUPPORTED`或`SANDBOX_UNSUPPORTED`任一发生时，整份都不启动，以后各轮也不重解析。
 
 ## `queue`：运行中插入任务
 
@@ -120,12 +122,12 @@ node $H queue status --dir /tmp/q1
 node $H queue decide --dir /tmp/q1 --job urgent --action after
 ```
 
-任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。`kind`任务在加入时解析，队列只保存得到的`model`与`effort`；以后修改运行配置不影响已加入任务。
+任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。`kind`任务在加入时解析：pi保存模型与强度，agent保存替换好的命令并保留`{prompt}`；以后修改运行配置不影响已加入任务。
 
 | 没写`writes` | 按什么算 |
 | --- | --- |
 | pi `read-only` | 不写 |
-| 其它 | 整个`cwd`，所以同目录的任务都算冲突 |
+| agent / 其它命令 | 整个`cwd`，所以同目录的任务都算冲突 |
 
 只比较声明的写入位置：不检查读，也不阻止任务写别处。
 
@@ -180,7 +182,7 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 2 | 任务失败，见`reason` | 有任务失败，或被信号停止 |
 | 1 | 参数或环境错误 | 同左，未启动任何任务 |
 
-按`kind`派工时，`run`与`jobs`结果另含`kind`和`effort`；其它用法的结果形状不变。`via`不是`pi`时报`KIND_NOT_HEADLESS`，不启动进程，也不自动调用顾问。
+按`kind`派工时，pi的结果形状保持原样并含`kind`、`effort`。agent结果另含`kind`、`effort`、`agent`；所选命令没有`{effort}`时`effort:null`。`host`/`advisor`或明确写`cli: pi`但配置不是pi时返回`KIND_NOT_HEADLESS`；agent缺少任务模式返回`AGENT_MODE_UNSUPPORTED`；agent明确要求`bwrap`返回`SANDBOX_UNSUPPORTED`。这些错误都不启动进程。
 
 | `reason` | 含义 |
 | --- | --- |
@@ -204,13 +206,12 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 
 ## 安全边界
 
-| 内容 | pi + `bwrap` | pi + `none`、自选命令 |
+| 内容 | pi + `bwrap` | pi + `none`、agent、自选命令 |
 | --- | --- | --- |
 | 主目录、SSH、GitHub凭据 | 隐藏 | 可见 |
 | 环境变量 | 清空 | 继承 |
-| `--cwd`之外写入 | 不落宿主 | 当前用户能写的都能写 |
-| pi登录凭据 | 可读 | 可读 |
-| 网络 | 可用 | 可用 |
-| 模型额度 | 消耗 | 消耗（取决于命令） |
+| `cwd`之外写入 | 不落宿主 | 当前用户能写的都能写 |
+| 权限控制 | 本工具的工具集+挂载 | 对应命令/工具自己控制 |
+| 网络 / 模型额度 | 可用 / 消耗 | 取决于命令 |
 
-`--repeat 0`会持续消耗额度，直到手动停止；需要上限时加`--max-time`。
+agent命令会存入计划数据库并可能进入备份，不要写密钥。使用`{prompt}`时任务说明出现在进程参数中，本机其它用户可能看到；不用占位符可走stdin。示例中的`my-agent`是虚构工具，参数须查其自身文档。`--repeat 0`会持续消耗额度，直到手动停止；需要上限时加`--max-time`。

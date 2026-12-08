@@ -103,11 +103,13 @@ stateDiagram-v2
   revoked --> pending: propose
 ```
 
-前缀`node "$SKILL_HOME/src/cli.js"`；`<dbPath>`取自上一步`info`：
+前缀`node "$SKILL_HOME/src/cli.js"`；`<dbPath>`取自上一步`info`。首次先问用户选择`team`还是`current`，再生成第3版候选：
 
 | 步骤 | 命令 |
 | --- | --- |
 | 读取 | `show --db <dbPath>` |
+| 生成候选 | `defaults --host <当前宿主> --preset team\|current`（不打开数据库） |
+| 展示确认 | 逐类展示8项；若有`agents`，每条命令原样展示 |
 | 提案 | `propose --db <dbPath> --config <候选JSON>` |
 | 用户同意后 | `confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` |
 | 调用模型前 | `check --db <dbPath> --host <实际宿主> --revision <运行版本>` |
@@ -119,9 +121,13 @@ stateDiagram-v2
 | 项目revision与运行revision | 两套版本，不通用 |
 | `--db`指向别处 | 可能创建文件，不用来探测路径 |
 | `check`通过 | 只证明配置一致，不证明模型可用或已运行 |
-| 未变化的确认 | 不重复询问 |
+| 未变化的已确认v2/v3配置 | 不重复询问 |
+| 多个宿主 | 全部写入`hosts`；新增宿主须重新提案并确认 |
+| `current` | 技能不知道也不能切换当前模型；`write`、`test`和`confirm`仍须隔离新会话 |
+| 自定义命令 | 无本工具沙箱；会进入计划库/备份；不要写密钥；`{prompt}`会出现在进程参数中，stdin可避免 |
+| 旧技能 | 不能读取第3版配置，会报错 |
 
-字段见[运行配置协议](runtime-onboarding.md)。
+字段见[运行配置协议](runtime-onboarding.md)和[任务模型](task-models.md)。pi以外宿主的自动压缩不在第3版范围内。
 
 ## 5. 原话 → 澄清 → 计划 → 核对
 

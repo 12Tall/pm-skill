@@ -24,12 +24,16 @@ import {
   join,
   resolve,
 } from "node:path";
-import { commonGitDir, validateTask } from "./headless.js";
+import {
+  commonGitDir,
+  markAgentPromptIndex,
+  validateTask,
+} from "./headless.js";
 import {
   resolveJobsTaskModels,
   validateJobs,
 } from "./headless-jobs.js";
-import { EFFORT_LEVELS } from "./task-models.js";
+import { EFFORT_LEVELS, TASK_KINDS } from "./task-models.js";
 import {
   decideSlots,
   readMachine as readCapacityMachine,
@@ -80,6 +84,23 @@ const QUEUE_JOB_KEYS = [
   "command",
   "writes",
 ];
+const PREPARED_QUEUE_JOB_KEYS = [
+  "name",
+  "cli",
+  "model",
+  "effort",
+  "mode",
+  "cwd",
+  "prompt",
+  "promptFile",
+  "timeoutSeconds",
+  "sandbox",
+  "command",
+  "writes",
+  "dispatch",
+];
+const DISPATCH_KEYS = ["kind", "effort", "agent", "promptIndex"];
+const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const STATES = new Set([
   "queued",
   "running",
@@ -125,6 +146,7 @@ const STATE_JOB_KEYS = [
   "finishedAt",
   "result",
   "out",
+  "dispatch",
 ];
 const TASK_KEYS = [
   "cli",
@@ -140,7 +162,7 @@ const TASK_KEYS = [
 const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
 const WORKER_MODULE = new URL("./headless.js", import.meta.url).href;
 const WORKER_SOURCE = `
-import { runWorker } from ${JSON.stringify(WORKER_MODULE)};
+import { markAgentPromptIndex, runWorker } from ${JSON.stringify(WORKER_MODULE)};
 let input = "";
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) input += chunk;
@@ -151,7 +173,10 @@ try {
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   try {
-    const result = await runWorker(payload.task, {
+    const task = Object.hasOwn(payload, "agentPromptIndex")
+      ? markAgentPromptIndex(payload.task, payload.agentPromptIndex)
+      : payload.task;
+    const result = await runWorker(task, {
       gitDir: payload.gitDir ?? null,
       signal: controller.signal,
     });
@@ -284,8 +309,116 @@ function resolveQueueTaskModels(jobs) {
     if (Object.hasOwn(resolved, "command")) {
       resolved.command = [...resolved.command];
     }
+    if (Object.hasOwn(resolved, "agent")) {
+      resolved.dispatch = {
+        kind: job.kind,
+        effort: job.effort,
+        agent: job.agent,
+        promptIndex: job.promptIndex,
+      };
+      delete resolved.agent;
+      delete resolved.effort;
+      delete resolved.promptIndex;
+    }
     return resolved;
   });
+}
+
+function validateAgentDispatch(value) {
+  const dispatch = plainDataObject(value, DISPATCH_KEYS, "queue dispatch");
+  if (
+    DISPATCH_KEYS.some((key) => !Object.hasOwn(dispatch, key)) ||
+    !TASK_KINDS.includes(dispatch.kind) ||
+    !(dispatch.effort === null || EFFORT_LEVEL_SET.has(dispatch.effort)) ||
+    typeof dispatch.agent !== "string" ||
+    !AGENT_NAME_PATTERN.test(dispatch.agent) ||
+    !Number.isSafeInteger(dispatch.promptIndex) ||
+    dispatch.promptIndex < -1 ||
+    dispatch.promptIndex > 63
+  ) {
+    throw invalid("queue dispatch is invalid");
+  }
+  return {
+    kind: dispatch.kind,
+    effort: dispatch.effort,
+    agent: dispatch.agent,
+    promptIndex: dispatch.promptIndex,
+  };
+}
+
+function validAgentPrompt(value) {
+  return (
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    !value.includes("\0") &&
+    Buffer.byteLength(value, "utf8") <= 100000
+  );
+}
+
+function validatePreparedQueueJobs(value) {
+  const document = plainDataObject(value, ["jobs"], "prepared queue jobs");
+  if (!Object.hasOwn(document, "jobs")) {
+    throw invalid("prepared queue jobs.jobs is required");
+  }
+  const entries = denseArray(document.jobs, "prepared queue jobs.jobs", {
+    allowEmpty: false,
+  });
+  const stripped = [];
+  const writes = new Map();
+  const dispatches = new Map();
+
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = plainDataObject(
+      entries[index],
+      PREPARED_QUEUE_JOB_KEYS,
+      `prepared queue job[${index}]`,
+    );
+    const copy = {};
+    for (const key of PREPARED_QUEUE_JOB_KEYS) {
+      if (
+        key === "writes" ||
+        key === "dispatch" ||
+        !Object.hasOwn(entry, key)
+      ) {
+        continue;
+      }
+      copy[key] = entry[key];
+    }
+    stripped.push(copy);
+    if (Object.hasOwn(entry, "writes")) {
+      writes.set(
+        entry.name,
+        denseStrings(entry.writes, `prepared queue job[${index}].writes`),
+      );
+    }
+    if (Object.hasOwn(entry, "dispatch")) {
+      const dispatch = validateAgentDispatch(entry.dispatch);
+      if (
+        !Object.hasOwn(entry, "command") ||
+        !Array.isArray(entry.command) ||
+        (dispatch.promptIndex >= 0 &&
+          entry.command[dispatch.promptIndex] !== "{prompt}") ||
+        (!Object.hasOwn(entry, "prompt") &&
+          !Object.hasOwn(entry, "promptFile")) ||
+        (Object.hasOwn(entry, "prompt") && !validAgentPrompt(entry.prompt))
+      ) {
+        throw invalid("prepared agent queue job is invalid");
+      }
+      dispatches.set(entry.name, dispatch);
+    }
+  }
+
+  const normalized = validateJobs({ jobs: stripped }, { baseDir: "/" });
+  return {
+    jobs: normalized.jobs.map((job) => {
+      const result = { ...job };
+      if (Object.hasOwn(result, "command")) result.command = [...result.command];
+      if (writes.has(job.name)) result.writes = [...writes.get(job.name)];
+      if (dispatches.has(job.name)) result.dispatch = { ...dispatches.get(job.name) };
+      resolveJobWriteScope(result, `queue job ${job.name}`);
+      return result;
+    }),
+  };
 }
 
 function nowMilliseconds(now) {
@@ -453,6 +586,14 @@ function validateStoredTask(value) {
   return task;
 }
 
+function validateStoredDispatch(value) {
+  try {
+    return validateAgentDispatch(value);
+  } catch {
+    throw invalidState();
+  }
+}
+
 function validateStoredConflict(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw invalidState();
@@ -592,6 +733,18 @@ function validateStoredJob(value, names, sequences) {
     throw invalidState();
   }
   if (!stateString(job.out)) throw invalidState();
+  if (Object.hasOwn(job, "dispatch")) {
+    const dispatch = validateStoredDispatch(job.dispatch);
+    if (
+      !Object.hasOwn(job.task, "command") ||
+      Object.hasOwn(job.task, "effort") ||
+      !Object.hasOwn(job.task, "promptFile") ||
+      (dispatch.promptIndex >= 0 &&
+        job.task.command[dispatch.promptIndex] !== "{prompt}")
+    ) {
+      throw invalidState();
+    }
+  }
 }
 
 function loadState(dir) {
@@ -907,11 +1060,15 @@ function promptPath(dir, name, sequence) {
 function makeStoredJob(job, state, dir, batch) {
   const sequence = state.nextSequence;
   state.nextSequence += 1;
+  const dispatch = Object.hasOwn(job, "dispatch")
+    ? { ...job.dispatch }
+    : null;
   const task = { ...job };
   delete task.name;
   delete task.writes;
   delete task.kind;
   delete task.project;
+  delete task.dispatch;
   if (Object.hasOwn(task, "command")) task.command = [...task.command];
   if (Object.hasOwn(task, "prompt")) {
     if (task.prompt !== null) {
@@ -937,6 +1094,7 @@ function makeStoredJob(job, state, dir, batch) {
     finishedAt: null,
     result: null,
     out: null,
+    ...(dispatch === null ? {} : { dispatch }),
   };
 }
 
@@ -1184,7 +1342,7 @@ function recoverRunning(state, now) {
 
 function applyOperation(state, operation, payload, dir, now) {
   if (operation === "add") {
-    const checked = validateQueueJobs({ jobs: payload.jobs }, { baseDir: "/" });
+    const checked = validatePreparedQueueJobs({ jobs: payload.jobs });
     addJobsToState(state, checked.jobs, dir);
     return;
   }
@@ -1228,6 +1386,13 @@ function publicJob(job) {
     startedAt: job.startedAt,
     finishedAt: job.finishedAt,
     ok: job.result?.ok ?? null,
+    ...(Object.hasOwn(job, "dispatch")
+      ? {
+          kind: job.dispatch.kind,
+          effort: job.dispatch.effort,
+          agent: job.dispatch.agent,
+        }
+      : {}),
     out: job.out,
   };
 }
@@ -1388,8 +1553,12 @@ async function submitOrApply(dirValue, operation, payload, now = Date.now) {
 
 export async function addQueueJobs(dir, jobsValue, optionsValue) {
   const checked = validateQueueJobs(jobsValue, optionsValue);
-  const jobs = resolveQueueTaskModels(checked.jobs);
-  return submitOrApply(dir, "add", { jobs });
+  const located = queueDirectory(dir);
+  ensureQueueOutsideJobs(located.dir, checked.jobs);
+  const jobs = validatePreparedQueueJobs({
+    jobs: resolveQueueTaskModels(checked.jobs),
+  }).jobs;
+  return submitOrApply(located.dir, "add", { jobs });
 }
 
 export async function decideQueueJob(dir, job, action) {
@@ -1507,10 +1676,24 @@ function materializeTask(job) {
     if (prompt === null) return { task: null, reason: "prompt_unreadable" };
     task.prompt = prompt;
   }
-  try {
-    return { task: validateTask(task), reason: null };
-  } catch {
+  if (Object.hasOwn(job, "dispatch") && !validAgentPrompt(task.prompt)) {
     return { task: null, reason: "invalid_task" };
+  }
+  try {
+    const checked = validateTask(task);
+    const promptIndex = Object.hasOwn(job, "dispatch")
+      ? job.dispatch.promptIndex
+      : null;
+    return {
+      task:
+        promptIndex === null
+          ? checked
+          : markAgentPromptIndex(checked, promptIndex),
+      reason: null,
+      promptIndex,
+    };
+  } catch {
+    return { task: null, reason: "invalid_task", promptIndex: null };
   }
 }
 
@@ -1627,7 +1810,13 @@ async function runWorkerSubprocess(task, options) {
       );
     });
     child.stdin.on("error", () => {});
-    child.stdin.end(JSON.stringify({ task, gitDir: options.gitDir ?? null }));
+    child.stdin.end(JSON.stringify({
+      task,
+      gitDir: options.gitDir ?? null,
+      ...(options.agentPromptIndex === null
+        ? {}
+        : { agentPromptIndex: options.agentPromptIndex }),
+    }));
     if (options.signal.aborted) abort();
   });
 }
@@ -1647,6 +1836,9 @@ async function executeJob(job, controller, deps) {
     return await worker(materialized.task, {
       signal: controller.signal,
       gitDir,
+      ...(deps.runWorker === null
+        ? { agentPromptIndex: materialized.promptIndex }
+        : {}),
     });
   } catch (error) {
     return failedResult(thrownReason(error));
@@ -1857,14 +2049,19 @@ function validateQueueDeps(value) {
 export async function runQueue(optionsValue, depsValue = {}) {
   const checkedOptions = validateRunQueueOptions(optionsValue);
   const deps = validateQueueDeps(depsValue);
+  const located = queueDirectory(checkedOptions.dir, { allowMissing: true });
+  if (checkedOptions.jobs) {
+    ensureQueueOutsideJobs(located.dir, checkedOptions.jobs);
+  }
   const options = {
     ...checkedOptions,
     jobs:
       checkedOptions.jobs === null
         ? null
-        : resolveQueueTaskModels(checkedOptions.jobs),
+        : validatePreparedQueueJobs({
+            jobs: resolveQueueTaskModels(checkedOptions.jobs),
+          }).jobs,
   };
-  const located = queueDirectory(options.dir, { allowMissing: true });
   if (options.jobs) ensureQueueOutsideJobs(located.dir, options.jobs);
 
   let state;

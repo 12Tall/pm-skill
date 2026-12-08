@@ -245,6 +245,30 @@ function v2Config(host = "pi") {
   };
 }
 
+function v3Defaults(host = "pi", preset = "team") {
+  const current = Object.fromEntries(
+    EXPECTED_KINDS.map((kind) => [
+      kind,
+      { via: "host", provider: null, model: null, effort: null },
+    ]),
+  );
+  return {
+    schemaVersion: 3,
+    hosts: [host],
+    compaction: { threshold: 0.7, capability: "unknown" },
+    agents: {},
+    taskModels: preset === "team" ? expectedTaskModels(host) : current,
+    evolution:
+      preset === "team"
+        ? {
+            scheduler: { provider: "openai-codex", model: "gpt-6-astra" },
+            implementer: { provider: "openai-codex", model: "gpt-5.6-sol" },
+            tester: { provider: "openai-codex", model: "gpt-5.6-sol" },
+          }
+        : null,
+  };
+}
+
 function mixedV2Config() {
   const config = v2Config("claude-code");
   config.scheduler = { provider: "legacy-control", model: "scheduler-only" };
@@ -509,7 +533,7 @@ test("runtime CLI help lists defaults/model and defaults is formatted without op
   assert.equal(defaults.status, 0, defaults.stderr);
   assert.equal(defaults.stderr, "");
   assert.ok(defaults.stdout.trim().split("\n").length > 2, "defaults must be formatted JSON");
-  assert.deepEqual(JSON.parse(defaults.stdout), v2Config("claude-code"));
+  assert.deepEqual(JSON.parse(defaults.stdout), v3Defaults("claude-code"));
   assert.deepEqual(readdirSync(directory), before);
 });
 
