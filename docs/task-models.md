@@ -13,7 +13,7 @@ flowchart LR
   P --> R[model / run / jobs / queue]
 ```
 
-默认值只是候选。首次使用须先问用户选`team`还是`current`，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，工具不自动判断。
+默认值只是候选。首次使用须先问用户选`team`还是`current`，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，或用`kind.set`登记到计划节点；工具不自动判断。
 
 ## 两种第3版候选
 
@@ -124,11 +124,18 @@ flowchart LR
 | `confirm` | 全新会话；只给需求、最终改动和证据 |
 | `host` / `current` | 当前模型不同或未知时告诉用户，由用户切换；不得声称技能已切换 |
 
-## 按类型运行
+## 按类型或计划节点运行
 
 ```sh
 node src/headless-cli.js run --cwd /repo --out /tmp/a.txt \
   --kind write --project /project --mode write --prompt-file task.txt
+```
+
+计划节点须先登记类型；派工时读取登记值，不根据标题、分类或说明猜测。完整门禁与任务说明见[按计划任务派工](node-dispatch.md)。
+
+```sh
+node src/headless-cli.js run --node T-001 --project /project \
+  --cwd /repo --out /tmp/node.txt --mode write
 ```
 
 任务文件中的`cli`可省略：
@@ -139,9 +146,10 @@ node src/headless-cli.js run --cwd /repo --out /tmp/a.txt \
 
 | 入口 | 解析时机 |
 | --- | --- |
-| `run` | 启动前 |
-| `jobs` | 整份先解析；任何一项失败则全部不启动 |
-| `queue` | 加入时保存解析后的pi模型或agent命令；以后修改配置不影响已入队任务 |
+| `run --kind` | 启动前 |
+| `run --node` | 在同一计划库读事务中检查节点、读取登记类型与运行配置 |
+| `jobs` | 整份先解析；任何一项失败则全部不启动；节点计划文字只生成一次 |
+| `queue` | 加入时保存解析后的pi模型或agent命令；以后修改配置不影响已入队任务；不支持`node` |
 
 agent命令没有对应`mode`时报`AGENT_MODE_UNSUPPORTED`；明确要求`bwrap`时报`SANDBOX_UNSUPPORTED`。agent结果另含`kind`、`agent`、`effort`；命令没用`{effort}`时`effort`为`null`。
 

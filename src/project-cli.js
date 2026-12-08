@@ -9,6 +9,7 @@ import {
   validateProject,
 } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { TASK_KINDS } from "./task-models.js";
 
 const COMMANDS = {
   init: {
@@ -42,6 +43,10 @@ const COMMANDS = {
   owners: {
     required: ["project"],
     allowed: ["project", "root", "owner"],
+  },
+  kinds: {
+    required: ["project"],
+    allowed: ["project", "root", "kind"],
   },
   intake: {
     required: ["project"],
@@ -90,6 +95,7 @@ function helpPayload() {
       impact: "--project ROOT --file GRAPH_JSON --changed ID[,ID...]",
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
       owners: "--project ROOT [--root ID] [--owner NAME]",
+      kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
       records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
@@ -320,6 +326,16 @@ function prepare(command, options) {
         query.owner = normalizeOwnerLabel(options.owner, "owner");
       }
       return { execute: ({ store }) => store.owners(query) };
+    }
+    case "kinds": {
+      const query = {};
+      if (Object.hasOwn(options, "root")) {
+        query.rootId = idValue(options.root, "root");
+      }
+      if (Object.hasOwn(options, "kind")) {
+        query.kind = enumValue(options.kind, TASK_KINDS, "kind");
+      }
+      return { execute: ({ store }) => store.kinds(query) };
     }
     case "intake": {
       const query = {};

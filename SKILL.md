@@ -29,6 +29,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
+| [按计划任务派工](docs/node-dispatch.md)（类型须先登记） | `project-cli.js kinds`、`headless-cli.js node-prompt/run/jobs` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
@@ -48,7 +49,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 工时/资源排期、按计划自动判断任务类型并派工、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；`kind`须由派工者明确填写 |
+| 工时/资源排期、按计划自动判断任务类型、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按节点派工，但`kind`须由派工者明确登记 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -86,6 +87,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
 | 检查或升级数据库结构 | [结构版本升级](docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
+| 按计划节点预览或派工 | [按计划任务派工](docs/node-dispatch.md)；先核对叶子、验收、问题、依赖和已登记类型 |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
 | pi、Antigravity CLI或Claude Code压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
@@ -235,14 +237,14 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 ## 无头子智能体
 
 ```
-用户选择 ─┬─ 一个任务 ──► headless-cli.js run  ─┬─ via: pi（默认沙箱）
+用户选择 ─┬─ 一个任务/计划叶子 ─► headless-cli.js run ─┬─ via: pi（默认沙箱）
           └─ 多任务/循环 ► headless-cli.js jobs ─┼─ via: agent（无本工具沙箱）
                                                 └─ -- 任意命令
 ```
 
 | 用户决定 | 选项 |
 | --- | --- |
-| 命令 | pi可用`--model … [--effort …]`；`--kind … --project …`可解析pi或登记agent；也可`-- COMMAND ARGS` |
+| 命令 | pi可用`--model … [--effort …]`；`--kind … --project …`或已登记的`--node … --project …`可解析pi或登记agent；也可`-- COMMAND ARGS` |
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |

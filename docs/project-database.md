@@ -46,6 +46,7 @@ flowchart LR
 | 审计 | `node src/project-cli.js history --project /path/to/project --after 1 --limit 5` |
 | 叶子工作量 | `node src/project-cli.js workload --project /path/to/project --id TASK-EXAMPLE` |
 | 进度 | `node src/project-cli.js progress --project /path/to/project` |
+| 已登记任务类型 | `node src/project-cli.js kinds --project /path/to/project [--root ID] [--kind KIND]` |
 | 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
 | 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk] [--state open\|closed] [--after ID] [--limit 1..50]` |
 | 依赖顺序 | `node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json` |
@@ -205,6 +206,21 @@ flowchart LR
 
 契约：[T-042](tasks/042-owners.md)。测试：`node --test test/owner-store.test.js test/owner-store-acceptance.test.js`。
 
+## 计划节点的任务类型
+
+```text
+{"op":"kind.set","nodeId":"BUILD","kind":"write","inputId":"U-REAL-INPUT"}
+{"op":"kind.clear","nodeId":"BUILD","inputId":"U-REAL-INPUT"}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 类型 | 8种[任务类型](task-models.md)之一；工具不根据文字自动判断 |
+| 来源 | 必须是用户输入；再次设置会替换，清除未登记值时报`NOT_FOUND` |
+| 查询 | `kinds --project ROOT [--root ID] [--kind KIND]`只列已登记节点，按计划树顺序 |
+| 兼容 | 没有登记类型的项目不建扩展表，现有查询不增加字段 |
+| 派工 | 叶子节点可通过[`headless-cli.js --node`](node-dispatch.md)生成任务说明并派工 |
+
 ## 原话 → 澄清 → 事实 → 计划
 
 ```mermaid
@@ -265,6 +281,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 | `owner.set` `owner.clear` | [负责人](#负责人) |
+| `kind.set` `kind.clear` | [计划节点的任务类型](#计划节点的任务类型) |
 | `ledger.add` `ledger.update` `ledger.close` | [问题/风险台账](ledger.md) |
 
 | 项 | 规则 |
@@ -330,7 +347,7 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | 离线搬迁 | 停止写入 → 关闭连接 → 复制`.pm/`；UUID保留 |
 | 在线备份、恢复 | [备份与恢复](backup.md)；不直接复制活跃WAL库 |
 | 链接检查 | 防误用，不防恶意本地进程；不是沙箱 |
-| schema | 基础v1；工作量扩展在首次成功propose时创建；台账扩展v1在首次成功`ledger.add`时创建；未来/残缺扩展拒绝 |
+| schema | 基础v1；工作量、负责人、任务类型等可选扩展按首次成功写入创建；台账扩展v1在首次成功`ledger.add`时创建；未来/残缺扩展拒绝 |
 | 旧程序 | 不保证维护工作量或台账约束；保存过台账的库不要与不认识台账的旧版本混用 |
 
 | 不支持 |

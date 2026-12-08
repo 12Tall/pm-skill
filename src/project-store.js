@@ -35,6 +35,14 @@ import {
   readOwners,
 } from "./owner-store.js";
 import {
+  applyKindChange,
+  ensureKindExtension,
+  finalizeKindChanges,
+  readKinds,
+} from "./kind-store.js";
+import { readNodeDispatch } from "./node-dispatch.js";
+import { TASK_KINDS } from "./task-models.js";
+import {
   applyIntakeChange,
   ensureIntakeExtension,
   finalizeIntakeChanges,
@@ -845,6 +853,7 @@ export class ProjectStore {
         ensureWorkloadExtension(db);
         ensureDependencyExtension(db);
         ensureOwnerExtension(db);
+        ensureKindExtension(db);
         ensureIntakeExtension(db);
         ensureLedgerExtension(db);
         const initialized = db
@@ -908,6 +917,7 @@ export class ProjectStore {
         ensureWorkloadExtension(this.#db);
         ensureDependencyExtension(this.#db);
         ensureOwnerExtension(this.#db);
+        ensureKindExtension(this.#db);
         ensureIntakeExtension(this.#db);
         ensureLedgerExtension(this.#db);
       });
@@ -938,6 +948,7 @@ export class ProjectStore {
       let workloadExtensionPresent = ensureWorkloadExtension(this.#db);
       let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
       let ownerExtensionPresent = ensureOwnerExtension(this.#db);
+      let kindExtensionPresent = ensureKindExtension(this.#db);
       let intakeExtensionPresent = ensureIntakeExtension(this.#db);
       let ledgerExtensionPresent = ensureLedgerExtension(this.#db);
       const current = this.#db
@@ -973,6 +984,13 @@ export class ProjectStore {
             revision,
             ownerExtensionPresent,
           );
+        } else if (change.op.startsWith("kind.")) {
+          kindExtensionPresent = applyKindChange(
+            this.#db,
+            change,
+            revision,
+            kindExtensionPresent,
+          );
         } else if (change.op.startsWith("intake.")) {
           intakeExtensionPresent = applyIntakeChange(
             this.#db,
@@ -999,6 +1017,7 @@ export class ProjectStore {
         dependencyExtensionPresent,
       );
       finalizeOwnerChanges(this.#db, revision, ownerExtensionPresent);
+      finalizeKindChanges(this.#db, revision, kindExtensionPresent);
       finalizeIntakeChanges(this.#db, revision, intakeExtensionPresent);
       const now = new Date().toISOString();
       this.#db
@@ -1265,6 +1284,36 @@ export class ProjectStore {
         ownerExtensionPresent,
         workloadExtensionPresent,
       );
+    });
+  }
+
+  kinds(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId", "kind"], "kinds options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    const kind = Object.hasOwn(checked, "kind") ? checked.kind : null;
+    if (kind !== null && !TASK_KINDS.includes(kind)) {
+      throw invalid("kind is invalid");
+    }
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureKindExtension(this.#db);
+      return readKinds(this.#db, rootId, kind, extensionPresent);
+    });
+  }
+
+  nodeDispatch(nodeId, options = {}) {
+    this.#ensureOpen();
+    const checkedId = entityId(nodeId, "nodeId");
+    const checked = plainOptions(
+      options,
+      ["task", "extraPrompt"],
+      "node dispatch options",
+    );
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      return readNodeDispatch(this.#db, checkedId, checked);
     });
   }
 

@@ -28,6 +28,7 @@ flowchart LR
 | 计划树生成Markdown或终端树形表格 | [树形表格](docs/tree-table.md) | 只读文字；Markdown不能折叠 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
 | 负责人：每人的任务与点数、谁都没领的任务 | [负责人](docs/project-database.md#负责人) | 文字标签；不是账号、权限或派工 |
+| 给计划节点登记任务类型、预览任务说明并派工 | [按计划任务派工](docs/node-dispatch.md) | 类型仍须明确登记；只派叶子且不自动改状态 |
 | 计划范围与基线对比：新增、移除、修改、点数变化 | [范围对比](docs/scope-baseline.md) | 基线是你选的备份；不预测日期 |
 | 剩余天数预测：50%、85%、95%把握 | [预测](docs/forecast.md) | 按过去每天完成的点数估算，不是承诺；历史太少不给结果 |
 | 需求追踪：一条输入影响了什么、哪些输入没被用到 | [需求追踪](docs/trace.md) | 只看明确的引用；不判断需求是否完成 |
@@ -44,7 +45,7 @@ flowchart LR
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 计划数据库结构版本检查与升级 | [结构版本升级](docs/schema-upgrade.md) | 当前仅v1、没有升级步骤；真正升级须用户同意并先关闭其它使用者 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
-| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | `via: pi`默认沙箱；`via: agent`执行用户登记命令且无本工具沙箱 |
+| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | `via: pi`默认沙箱；`via: agent`执行用户登记命令且无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
@@ -58,7 +59,7 @@ flowchart LR
 | 功能 | 状态 |
 | --- | --- |
 | 工时、资源排期 | 未实现；带`--file`的依赖查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
-| 按计划自动判断类型并派工 | 未实现；现有`kind`必须由派工者明确填写 |
+| 按计划自动判断类型 | 未实现；可按计划节点派工，但类型仍须由派工者用`kind.set`明确登记 |
 | 暂停运行中的任务 | 未实现；[队列](docs/headless.md#queue运行中插入任务)只能保持未启动的任务 |
 | pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；已提供的三个适配见下表 |
 | 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |

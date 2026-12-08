@@ -3,6 +3,7 @@
 ```mermaid
 flowchart LR
   U[用户] --> R["run：一个任务"]
+  U --> NP["node-prompt：预览计划任务说明"]
   U --> J["jobs：多任务 / 循环"]
   J --> R
   R -->|via: pi| P["pi（默认bwrap沙箱）"]
@@ -19,11 +20,11 @@ flowchart LR
 
 | | `via: pi` | `via: agent` / `-- COMMAND` |
 | --- | --- | --- |
-| 写法 | `--model P/ID [--effort E]`，或`--kind K --project ROOT` | `kind`解析登记命令，或显式`-- COMMAND ARGS...` |
+| 写法 | `--model P/ID [--effort E]`、`--kind K --project ROOT`，或`--node ID --project ROOT` | `kind`/已登记节点类型解析登记命令，或显式`-- COMMAND ARGS...` |
 | CLI | pi | 任意命令；`agent`参数以对应工具文档为准 |
 | 权限 | `read-only`：只读工具+只读挂载；`write`：可改`cwd` | 由命令自己的参数和权限决定；模式名不保证权限 |
 | 沙箱 | `bwrap`（默认，仅Linux）或`none` | 无本工具沙箱；`agent`明确要求`bwrap`会拒绝 |
-| 任务说明 | `--prompt-file`必填 | agent必填；`{prompt}`走argv，否则走stdin；显式命令仍可不填 |
+| 任务说明 | 显式模型/`kind`须给`--prompt-file`；`node`自动生成且补充文件可省略 | agent同左；`{prompt}`走argv，否则走stdin；显式命令仍可不填 |
 | 成功条件 | 退出0 ∧ 会话正常结束 ∧ 实际模型匹配 ∧ 有回复 | 登记的agent：退出0且有非空白回复；显式`-- COMMAND`：退出0 |
 
 ## `run`：一个任务
@@ -38,6 +39,11 @@ node $H run --cwd /repo --out /tmp/a.md --prompt-file task.txt \
 # 按已确认的任务类型解析（via: pi或agent；cli可省略）
 node $H run --cwd /repo --out /tmp/kind.md --prompt-file task.txt \
   --kind write --project /project --mode write
+
+# 按计划叶子节点派工；类型须先kind.set，补充说明可省略
+node $H run --node T-001 --project /project --cwd /repo --mode write \
+  --out /tmp/node.md --prompt-file extra.txt
+node $H node-prompt --node T-001 --project /project
 
 # Claude Code，计划模式
 node $H run --cwd /repo --out /tmp/b.md --prompt-file task.txt -- \
@@ -54,6 +60,7 @@ node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 | `--sandbox` | `bwrap` / `none`；agent只接受省略或`none` | pi=`bwrap`；agent=无沙箱 |
 | `--effort` | `low` / `medium` / `high` / `xhigh` / `max`；仅显式`--model` | 省略 |
 | `--kind` + `--project` | 代替`--model`；任务类型由派工者明确填写 | 省略 |
+| `--node` + `--project` | 代替`--kind`；读取节点已登记类型并生成任务说明，见[按计划任务派工](node-dispatch.md) | 省略 |
 
 ## `jobs`：多任务与循环
 
@@ -72,6 +79,8 @@ flowchart LR
    "cli": "pi", "model": "openai-codex/gpt-5.6-sol", "effort": "high", "mode": "read-only"},
   {"name": "write", "cwd": "/repo", "promptFile": "write.txt",
    "kind": "write", "project": "/project", "mode": "write"},
+  {"name": "planned", "cwd": "/repo", "node": "T-001",
+   "project": "/project", "mode": "write"},
   {"name": "second-opinion", "cwd": "/repo", "promptFile": "review.txt",
    "command": ["claude", "-p", "--permission-mode", "plan", "{prompt}"]},
   {"name": "tests", "cwd": "/repo", "command": ["npm", "test"], "timeoutSeconds": 0}
@@ -99,7 +108,7 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
     └── review.stderr.txt      有错误输出时才有
 ```
 
-`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`的整份任务文件会在第一个进程启动前解析一次；配置错误、`KIND_NOT_HEADLESS`、`AGENT_MODE_UNSUPPORTED`或`SANDBOX_UNSUPPORTED`任一发生时，整份都不启动，以后各轮也不重解析。
+`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`或`node`的整份任务文件会在第一个进程启动前解析一次；任一节点或配置错误时整份都不启动。节点的计划部分只生成一次，以后各轮不变；完整规则见[按计划任务派工](node-dispatch.md)。
 
 ## `queue`：运行中插入任务
 
@@ -122,7 +131,7 @@ node $H queue status --dir /tmp/q1
 node $H queue decide --dir /tmp/q1 --job urgent --action after
 ```
 
-任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。`kind`任务在加入时解析：pi保存模型与强度，agent保存替换好的命令并保留`{prompt}`；以后修改运行配置不影响已加入任务。
+任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写），但`queue`不支持`node`。`kind`任务在加入时解析：pi保存模型与强度，agent保存替换好的命令并保留`{prompt}`；以后修改运行配置不影响已加入任务。
 
 | 没写`writes` | 按什么算 |
 | --- | --- |
@@ -182,7 +191,7 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 2 | 任务失败，见`reason` | 有任务失败，或被信号停止 |
 | 1 | 参数或环境错误 | 同左，未启动任何任务 |
 
-按`kind`派工时，pi的结果形状保持原样并含`kind`、`effort`。agent结果另含`kind`、`effort`、`agent`；所选命令没有`{effort}`时`effort:null`。`host`/`advisor`或明确写`cli: pi`但配置不是pi时返回`KIND_NOT_HEADLESS`；agent缺少任务模式返回`AGENT_MODE_UNSUPPORTED`；agent明确要求`bwrap`返回`SANDBOX_UNSUPPORTED`。这些错误都不启动进程。
+按`kind`派工时，pi的结果形状保持原样并含`kind`、`effort`。按`node`派工再增加`node`。agent结果另含`agent`；所选命令没有`{effort}`时`effort:null`。`host`/`advisor`或明确写`cli: pi`但配置不是pi时返回`KIND_NOT_HEADLESS`；agent缺少任务模式返回`AGENT_MODE_UNSUPPORTED`；agent明确要求`bwrap`返回`SANDBOX_UNSUPPORTED`。这些错误都不启动进程。
 
 | `reason` | 含义 |
 | --- | --- |

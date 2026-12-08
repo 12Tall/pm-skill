@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { ensureDependencyExtension } from "./dependency-store.js";
+import { ensureKindExtension } from "./kind-store.js";
 import { ProjectStore, projectDatabasePath } from "./project-store.js";
 import { ensureWorkloadExtension } from "./workload.js";
 
@@ -208,6 +209,7 @@ function readSnapshot(db) {
 
   const workloadPresent = ensureWorkloadExtension(db);
   const dependencyPresent = ensureDependencyExtension(db);
+  const kindPresent = ensureKindExtension(db);
 
   const inputs = db
     .prepare(`
@@ -295,6 +297,20 @@ function readSnapshot(db) {
         }))
     : [];
 
+  const kinds = kindPresent
+    ? db
+        .prepare(`
+          SELECT node_id, input_id
+          FROM pm_project_kinds
+          ORDER BY node_id ASC
+        `)
+        .all()
+        .map((row) => ({
+          nodeId: storedId(row.node_id),
+          inputId: storedId(row.input_id),
+        }))
+    : [];
+
   const history = analyzeHistory(
     db
       .prepare(`
@@ -314,6 +330,7 @@ function readSnapshot(db) {
     nodes,
     workload,
     dependencies,
+    kinds,
     history,
   };
 }
@@ -448,6 +465,7 @@ function unusedSnapshot(snapshot, kind) {
     if (entry.revokeInputId !== null) used.add(entry.revokeInputId);
   }
   for (const entry of snapshot.dependencies) used.add(entry.inputId);
+  for (const entry of snapshot.kinds) used.add(entry.inputId);
 
   const inputs = snapshot.inputs
     .filter((entry) => (kind === null || entry.kind === kind) && !used.has(entry.id))

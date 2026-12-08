@@ -33,6 +33,7 @@ const PI_RUN_OPTIONS = new Set([
   "model",
   "effort",
   "kind",
+  "node",
   "project",
   "mode",
   "cwd",
@@ -43,6 +44,7 @@ const PI_RUN_OPTIONS = new Set([
   "timeout",
 ]);
 const COMMAND_RUN_OPTIONS = new Set(["cwd", "prompt-file", "out", "timeout"]);
+const NODE_PROMPT_OPTIONS = new Set(["node", "project", "prompt-file"]);
 const JOB_OPTIONS = new Set([
   "file",
   "out-dir",
@@ -73,13 +75,15 @@ function cliError(code, message) {
 
 function helpPayload() {
   return {
-    usage: "node src/headless-cli.js <run|jobs|queue> [options]",
+    usage: "node src/headless-cli.js <run|node-prompt|jobs|queue> [options]",
     commands: {
       run: [
         "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
         "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
+        "run --node NODE --project ROOT --cwd DIR --mode read-only|write --out FILE [--prompt-file EXTRA] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
         "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] -- COMMAND [ARGS...]",
       ],
+      "node-prompt": "node-prompt --node NODE --project ROOT [--prompt-file EXTRA]",
       jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail]",
       queue: [
         "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
@@ -132,13 +136,18 @@ function parseRun(argv) {
   const delimiter = argv.indexOf("--", 1);
   if (delimiter === -1) {
     const options = parseOptionPairs(argv.slice(1), PI_RUN_OPTIONS);
-    requireOptions(options, ["mode", "cwd", "prompt-file", "out"]);
+    requireOptions(options, ["mode", "cwd", "out"]);
     const hasKind = Object.hasOwn(options, "kind");
+    const hasNode = Object.hasOwn(options, "node");
     const hasProject = Object.hasOwn(options, "project");
-    if (hasKind !== hasProject) {
-      throw cliError("INVALID_ARGUMENT", "kind and project must be used together");
+    if ((hasKind || hasNode) !== hasProject || (hasKind && hasNode)) {
+      throw cliError(
+        "INVALID_ARGUMENT",
+        "kind or node must be used with project",
+      );
     }
     if (hasKind) {
+      requireOptions(options, ["prompt-file"]);
       if (!TASK_KINDS.includes(options.kind)) {
         throw cliError("INVALID_ARGUMENT", "kind is invalid");
       }
@@ -148,8 +157,18 @@ function parseRun(argv) {
           "kind cannot be used with model or effort",
         );
       }
+    } else if (hasNode) {
+      if (!/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(options.node)) {
+        throw cliError("INVALID_ARGUMENT", "node is invalid");
+      }
+      if (Object.hasOwn(options, "model") || Object.hasOwn(options, "effort")) {
+        throw cliError(
+          "INVALID_ARGUMENT",
+          "node cannot be used with kind, model, effort, or command",
+        );
+      }
     } else {
-      requireOptions(options, ["model"]);
+      requireOptions(options, ["model", "prompt-file"]);
     }
     return { command: "run", kind: "pi", options, workerCommand: null };
   }
@@ -202,6 +221,14 @@ function parseArguments(argv) {
     return { help: true };
   }
   if (argv[0] === "run") return parseRun(argv);
+  if (argv[0] === "node-prompt") {
+    const options = parseOptionPairs(argv.slice(1), NODE_PROMPT_OPTIONS);
+    requireOptions(options, ["node", "project"]);
+    if (!/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(options.node)) {
+      throw cliError("INVALID_ARGUMENT", "node is invalid");
+    }
+    return { command: "node-prompt", options };
+  }
   if (argv[0] === "jobs") {
     const options = parseOptionPairs(argv.slice(1), JOB_OPTIONS, JOB_FLAGS);
     requireOptions(options, ["file", "out-dir"]);
@@ -304,6 +331,7 @@ function publicResult(result, out, dispatch = null) {
       ...fields,
       kind: dispatch.kind,
       effort: dispatch.effort,
+      ...(Object.hasOwn(dispatch, "node") ? { node: dispatch.node } : {}),
       ...(Object.hasOwn(dispatch, "agent") ? { agent: dispatch.agent } : {}),
       out,
     };
@@ -336,12 +364,19 @@ async function runOne(parsed, deps) {
   let gitDir = null;
   let prevalidatedOut = null;
   if (parsed.kind === "pi") {
-    if (Object.hasOwn(options, "kind")) {
+    if (
+      Object.hasOwn(options, "kind") ||
+      Object.hasOwn(options, "node")
+    ) {
+      const hasNode = Object.hasOwn(options, "node");
+      const extraPrompt = Object.hasOwn(options, "prompt-file")
+        ? readPrompt(options["prompt-file"])
+        : null;
       const taskValue = {
         ...(Object.hasOwn(options, "cli") ? { cli: options.cli } : {}),
         mode: options.mode,
         cwd: options.cwd,
-        prompt: readPrompt(options["prompt-file"]),
+        prompt: hasNode ? "prompt loaded from plan" : extraPrompt,
         timeoutSeconds: timeoutValue(options.timeout),
         ...(Object.hasOwn(options, "sandbox")
           ? { sandbox: options.sandbox }
@@ -350,11 +385,30 @@ async function runOne(parsed, deps) {
       const preliminary = validateKindTask(taskValue);
       prevalidatedOut = prepareOut(options.out, preliminary.cwd);
       prepareSqliteCli();
-      const selected = resolveTaskModel({
-        project: options.project,
-        kind: options.kind,
-      });
-      ({ task, dispatch } = resolveKindTask(preliminary, selected));
+      if (hasNode) {
+        const { ProjectStore } = await import("./project-store.js");
+        const store = new ProjectStore(options.project);
+        let plan;
+        try {
+          plan = store.nodeDispatch(options.node, {
+            task: preliminary,
+            ...(extraPrompt !== null ? { extraPrompt } : {}),
+          });
+        } finally {
+          store.close();
+        }
+        ({ task, dispatch } = resolveKindTask(
+          { ...preliminary, prompt: plan.prompt },
+          plan.selected,
+        ));
+        dispatch = { ...dispatch, node: plan.node };
+      } else {
+        const selected = resolveTaskModel({
+          project: options.project,
+          kind: options.kind,
+        });
+        ({ task, dispatch } = resolveKindTask(preliminary, selected));
+      }
     } else {
       task = validateTask({
         cli: options.cli ?? "pi",
@@ -394,6 +448,24 @@ async function runOne(parsed, deps) {
     throw cliError("INVALID_ARGUMENT", "out could not be written");
   }
   return { result: publicResult(result, out, dispatch), exitCode: 0 };
+}
+
+async function runNodePrompt(parsed) {
+  const options = parsed.options;
+  const extraPrompt = Object.hasOwn(options, "prompt-file")
+    ? readPrompt(options["prompt-file"])
+    : null;
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
+  const store = new ProjectStore(options.project);
+  try {
+    const plan = store.nodeDispatch(options.node, {
+      ...(extraPrompt !== null ? { extraPrompt } : {}),
+    });
+    return { result: plan.prompt, exitCode: 0, raw: true };
+  } finally {
+    store.close();
+  }
 }
 
 async function runMany(parsed, deps) {
@@ -530,6 +602,7 @@ export async function run(argv, deps = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return { result: helpPayload(), exitCode: 0 };
   if (parsed.command === "run") return runOne(parsed, deps);
+  if (parsed.command === "node-prompt") return runNodePrompt(parsed);
   if (parsed.command === "jobs") return runMany(parsed, deps);
   return runQueueCommand(parsed, deps);
 }
@@ -595,7 +668,11 @@ if (isMain) {
         ((entry) => process.stdout.write(`${JSON.stringify(entry)}\n`)),
     });
     if (!outcome.streamOnly) {
-      process.stdout.write(`${JSON.stringify(outcome.result)}\n`);
+      process.stdout.write(
+        outcome.raw === true
+          ? outcome.result
+          : `${JSON.stringify(outcome.result)}\n`,
+      );
     }
     process.exitCode = outcome.exitCode;
   } catch (error) {

@@ -1267,6 +1267,7 @@ test("project CLI help and argument prevalidation expose only record and records
       "impact",
       "impact --stored",
       "owners",
+      "kinds",
       "intake",
     ],
     "help.commands",

@@ -24,6 +24,7 @@ import {
   validateTask,
 } from "./headless.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { appendNodePrompt } from "./node-dispatch.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -33,6 +34,7 @@ const JOB_KEYS = [
   "model",
   "effort",
   "kind",
+  "node",
   "project",
   "mode",
   "cwd",
@@ -172,21 +174,39 @@ export function validateJobs(value, optionsValue) {
     }
 
     const hasKind = Object.hasOwn(job, "kind");
+    const hasNode = Object.hasOwn(job, "node");
     const hasProject = Object.hasOwn(job, "project");
-    if (hasKind !== hasProject) {
-      throw invalid("job.kind and job.project must be used together");
+    if ((hasKind || hasNode) !== hasProject || (hasKind && hasNode)) {
+      throw invalid("job kind or node must be used with project");
     }
-    if (hasKind) {
-      if (!TASK_KINDS.includes(job.kind)) throw invalid("job.kind is invalid");
+    if (hasProject) {
       if (typeof job.project !== "string" || !isAbsolute(job.project)) {
         throw invalid("job.project must be an absolute path");
       }
+    }
+    if (hasKind) {
+      if (!TASK_KINDS.includes(job.kind)) throw invalid("job.kind is invalid");
       if (
         Object.hasOwn(job, "command") ||
         Object.hasOwn(job, "model") ||
         Object.hasOwn(job, "effort")
       ) {
         throw invalid("job.kind cannot be used with model, effort, or command");
+      }
+    }
+    if (hasNode) {
+      if (
+        typeof job.node !== "string" ||
+        !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(job.node)
+      ) {
+        throw invalid("job.node is invalid");
+      }
+      if (
+        Object.hasOwn(job, "command") ||
+        Object.hasOwn(job, "model") ||
+        Object.hasOwn(job, "effort")
+      ) {
+        throw invalid("job.node cannot be used with kind, model, effort, or command");
       }
     }
 
@@ -196,6 +216,7 @@ export function validateJobs(value, optionsValue) {
         key === "name" ||
         key === "promptFile" ||
         key === "kind" ||
+        key === "node" ||
         key === "project" ||
         !Object.hasOwn(job, key)
       ) {
@@ -204,14 +225,25 @@ export function validateJobs(value, optionsValue) {
       taskValue[key] = job[key];
     }
     taskValue.cwd = resolveJobPath(baseDir, taskValue.cwd);
-    if (hasPromptFile) taskValue.prompt = "prompt loaded from file";
-    const task = hasKind
+    if (hasPromptFile || (hasNode && !hasPrompt)) {
+      taskValue.prompt = "prompt loaded from plan";
+    }
+    const task = hasKind || hasNode
       ? validateKindTask(taskValue)
       : validateTask(taskValue);
-    const dispatch = hasKind ? { kind: job.kind, project: job.project } : {};
-    if (hasPromptFile) {
+    const dispatch = hasKind
+      ? { kind: job.kind, project: job.project }
+      : hasNode
+        ? { node: job.node, project: job.project }
+        : {};
+    if (hasPromptFile || (hasNode && !hasPrompt)) {
       const { prompt: _prompt, ...withoutPrompt } = task;
-      return { name: job.name, ...withoutPrompt, ...dispatch, promptFile };
+      return {
+        name: job.name,
+        ...withoutPrompt,
+        ...dispatch,
+        ...(hasPromptFile ? { promptFile } : {}),
+      };
     }
     return { name: job.name, ...task, ...dispatch };
   });
@@ -219,8 +251,49 @@ export function validateJobs(value, optionsValue) {
   return { jobs };
 }
 
-export function resolveJobsTaskModels(jobs) {
-  const plans = jobs.map((job) => ({ job, selected: null }));
+function nodeTaskForDispatch(job) {
+  const source = { ...job, prompt: "prompt loaded from plan" };
+  delete source.name;
+  delete source.kind;
+  delete source.node;
+  delete source.project;
+  delete source.promptFile;
+  delete source.writes;
+  return validateKindTask(source);
+}
+
+async function prepareNodePlans(jobs) {
+  const nodeJobs = jobs.filter((job) => Object.hasOwn(job, "node"));
+  if (nodeJobs.length === 0) return new Map();
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
+  const plans = new Map();
+  for (const job of nodeJobs) {
+    const store = new ProjectStore(job.project);
+    try {
+      plans.set(
+        job.name,
+        store.nodeDispatch(job.node, {
+          task: nodeTaskForDispatch(job),
+          ...(Object.hasOwn(job, "prompt")
+            ? { extraPrompt: job.prompt }
+            : {}),
+        }),
+      );
+    } finally {
+      store.close();
+    }
+  }
+  return plans;
+}
+
+export function resolveJobsTaskModels(jobs, nodePlans = new Map()) {
+  const plans = jobs.map((job) => ({
+    job,
+    selected: Object.hasOwn(job, "node")
+      ? (nodePlans.get(job.name)?.selected ?? null)
+      : null,
+  }));
   if (plans.some(({ job }) => Object.hasOwn(job, "kind"))) prepareSqliteCli();
 
   for (const plan of plans) {
@@ -230,15 +303,24 @@ export function resolveJobsTaskModels(jobs) {
         kind: plan.job.kind,
       });
     }
+    if (Object.hasOwn(plan.job, "node") && plan.selected === null) {
+      throw invalid("node dispatch plan is missing");
+    }
   }
   for (const { job, selected } of plans) {
-    if (selected !== null) assertKindHeadless(job, selected);
+    if (selected !== null && !Object.hasOwn(job, "node")) {
+      assertKindHeadless(job, selected);
+    }
   }
   for (const { job, selected } of plans) {
-    if (selected !== null) assertAgentModeSupported(job, selected);
+    if (selected !== null && !Object.hasOwn(job, "node")) {
+      assertAgentModeSupported(job, selected);
+    }
   }
   for (const { job, selected } of plans) {
-    if (selected !== null) assertAgentSandboxSupported(job, selected);
+    if (selected !== null && !Object.hasOwn(job, "node")) {
+      assertAgentSandboxSupported(job, selected);
+    }
   }
 
   return plans.map(({ job, selected }) => {
@@ -248,19 +330,23 @@ export function resolveJobsTaskModels(jobs) {
         ...(Object.hasOwn(job, "command") ? { command: [...job.command] } : {}),
       };
     }
+    const nodePlan = Object.hasOwn(job, "node") ? nodePlans.get(job.name) : null;
     const source = { ...job };
     delete source.name;
     delete source.kind;
+    delete source.node;
     delete source.project;
     delete source.promptFile;
+    delete source.writes;
     const promptFile = Object.hasOwn(job, "promptFile") ? job.promptFile : null;
-    if (promptFile !== null) source.prompt = "prompt loaded from file";
+    source.prompt = nodePlan?.prompt ?? source.prompt ?? "prompt loaded from file";
     const materialized = materializeKindTask(source, selected);
     const resolved = {
       name: job.name,
       ...materialized.task,
       kind: materialized.dispatch.kind,
       effort: materialized.dispatch.effort,
+      ...(nodePlan !== null ? { node: job.node } : {}),
       ...(Object.hasOwn(materialized.dispatch, "agent")
         ? {
             agent: materialized.dispatch.agent,
@@ -268,6 +354,9 @@ export function resolveJobsTaskModels(jobs) {
           }
         : {}),
       ...(promptFile !== null ? { promptFile } : {}),
+      ...(nodePlan !== null && promptFile !== null
+        ? { nodePrompt: nodePlan.prompt }
+        : {}),
       ...(Object.hasOwn(job, "writes") ? { writes: [...job.writes] } : {}),
     };
     if (promptFile !== null) delete resolved.prompt;
@@ -447,6 +536,19 @@ function readPromptFile(path) {
   }
 }
 
+function preflightNodePromptFiles(jobs) {
+  for (const job of jobs) {
+    if (
+      !Object.hasOwn(job, "nodePrompt") ||
+      !Object.hasOwn(job, "promptFile")
+    ) {
+      continue;
+    }
+    const prompt = readPromptFile(job.promptFile);
+    if (prompt !== null) appendNodePrompt(job.nodePrompt, prompt);
+  }
+}
+
 function validAgentPrompt(value) {
   return (
     typeof value === "string" &&
@@ -489,9 +591,14 @@ function materializeTask(job) {
   const task = { ...job };
   delete task.name;
   delete task.kind;
+  delete task.node;
   delete task.project;
   delete task.agent;
   delete task.promptIndex;
+  const nodePrompt = Object.hasOwn(task, "nodePrompt")
+    ? task.nodePrompt
+    : null;
+  delete task.nodePrompt;
   if (Object.hasOwn(task, "command")) {
     task.command = [...task.command];
     if (Object.hasOwn(job, "agent")) delete task.effort;
@@ -500,7 +607,13 @@ function materializeTask(job) {
     delete task.promptFile;
     const prompt = readPromptFile(job.promptFile);
     if (prompt === null) return { task: null, reason: "prompt_unreadable" };
-    task.prompt = prompt;
+    try {
+      task.prompt = nodePrompt === null
+        ? prompt
+        : appendNodePrompt(nodePrompt, prompt);
+    } catch {
+      return { task: null, reason: "invalid_task" };
+    }
   }
   if (Object.hasOwn(job, "agent") && !validAgentPrompt(task.prompt)) {
     return { task: null, reason: "invalid_task" };
@@ -546,6 +659,7 @@ function publicResult(round, job, result, out) {
   if (Object.hasOwn(job, "kind")) {
     visible.kind = job.kind;
     visible.effort = job.effort;
+    if (Object.hasOwn(job, "node")) visible.node = job.node;
     if (Object.hasOwn(job, "agent")) visible.agent = job.agent;
   }
   visible.out = out;
@@ -557,7 +671,9 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
   const checked = validateJobs(document, { baseDir: "/" });
   const options = validateRunOptions(optionsValue);
   const outDir = prepareOutDirectory(options.outDir, checked.jobs);
-  const normalized = { jobs: resolveJobsTaskModels(checked.jobs) };
+  const nodePlans = await prepareNodePlans(checked.jobs);
+  const normalized = { jobs: resolveJobsTaskModels(checked.jobs, nodePlans) };
+  preflightNodePromptFiles(normalized.jobs);
   const deps = validateDeps(depsValue);
   const gitDirs = new Map(
     normalized.jobs.map((job) => [

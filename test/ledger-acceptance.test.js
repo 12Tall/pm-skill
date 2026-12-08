@@ -1352,6 +1352,7 @@ test("CLI help, prevalidation, record/records success and failure use strict one
     "init",
     "input",
     "intake",
+    "kinds",
     "next",
     "owners",
     "progress",

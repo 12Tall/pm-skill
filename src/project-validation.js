@@ -1,3 +1,5 @@
+import { TASK_KINDS } from "./task-models.js";
+
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
 const INPUT_KINDS = new Set(["user", "observation"]);
 const CERTAINTIES = new Set(["confirmed", "observed", "proposed"]);
@@ -11,6 +13,7 @@ const NODE_STATES = new Set([
 const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
 const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
 const LEDGER_KINDS = new Set(["issue", "risk"]);
+const TASK_KIND_SET = new Set(TASK_KINDS);
 const FORBIDDEN_OWNER_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -569,6 +572,21 @@ function validateChange(value, index) {
         reason: normalizedText(value.reason, `${name}.reason`, 4000, {
           codePoints: true,
         }),
+      };
+    case "kind.set":
+      exactKeys(value, ["op", "nodeId", "kind", "inputId"], [], name);
+      return {
+        op: value.op,
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        kind: enumValue(value.kind, TASK_KIND_SET, `${name}.kind`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+      };
+    case "kind.clear":
+      exactKeys(value, ["op", "nodeId", "inputId"], [], name);
+      return {
+        op: value.op,
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
       };
     case "dependency.add":
       exactKeys(
