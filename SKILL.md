@@ -34,7 +34,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
-| [pi与Antigravity CLI压缩次数上限、现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展）、`hosts/antigravity/compaction-guard.js`（命令钩子）；用户决定是否启用 |
+| [pi、Antigravity CLI与Claude Code压缩次数上限、现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展）、`hosts/antigravity/compaction-guard.js`与`hosts/claude-code/compaction-guard.js`（命令钩子）；用户决定是否启用 |
 | [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [收件处置](docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
@@ -48,7 +48,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 工时/资源排期、按计划自动判断任务类型并派工、暂停运行中的任务、pi与Antigravity CLI以外宿主的自动压缩 | 未实现；`kind`须由派工者明确填写 |
+| 工时/资源排期、按计划自动判断任务类型并派工、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；`kind`须由派工者明确填写 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -88,7 +88,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
-| pi或Antigravity CLI压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
+| pi、Antigravity CLI或Claude Code压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
 | 证据清单检查 | [清单API](docs/evidence-inventory.md) |
 | 改进提交/发布预览 | [改进交付](#改进交付)、[离线预览](docs/improvement-preview.md) |
 | 已交付与候选的区别 | [README](README.md#还不能做什么) |
@@ -299,6 +299,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 技能记录的阈值 | 0.7（运行配置的声明值，不触发压缩） |
 | pi | 70%触发、每session ≤ 5次，见[压缩次数上限](docs/compaction-limit.md) |
 | Antigravity CLI | 启动环境变量设70%；命令钩子按真实`CHECKPOINT`限制每session ≤ 5次，见同上 |
+| Claude Code | 项目设置设70%；命令钩子按真实`compact_boundary`限制每session ≤ 5次，见同上 |
 | 宿主无用量/压缩接口 | 报告“不支持/未验证” |
 | 手工摘要或手动压缩 | ≠ 自动策略已实现 |
 | 改宿主设置后 | 核验当前会话已加载；磁盘配置 ≠ 已生效 |

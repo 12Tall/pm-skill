@@ -46,7 +46,7 @@ flowchart LR
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | `via: pi`默认沙箱；`via: agent`执行用户登记命令且无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
-| pi与Antigravity CLI每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用扩展；Antigravity用项目命令钩子；均由用户决定是否启用 |
+| pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
 | UX任务：按请求装配提示、检查专家的回复 | [UX任务](docs/ux-task.md) | 不调用模型；须有用户决定；结果只是建议 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
@@ -60,7 +60,7 @@ flowchart LR
 | 工时、资源排期 | 未实现；带`--file`的依赖查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
 | 按计划自动判断类型并派工 | 未实现；现有`kind`必须由派工者明确填写 |
 | 暂停运行中的任务 | 未实现；[队列](docs/headless.md#queue运行中插入任务)只能保持未启动的任务 |
-| pi与Antigravity CLI以外宿主的压缩策略 | 未实现；已提供的两个适配见下表 |
+| pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；已提供的三个适配见下表 |
 | 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |
 
 | 压缩需求（宿主适配） | 已确认的值 |
@@ -69,7 +69,7 @@ flowchart LR
 | 每个session上限 | 自动 + 手动 ≤ 5次 |
 | 计数 | 普通对话不清零；新session归零 |
 | 达到上限 | 提醒新开session，保存恢复现场 |
-| 现状 | pi：本仓库已启用，历史真实pi进程 + 假模型验证190400自动触发、第6次取消；Antigravity：需按说明合并钩子并用70%环境变量启动 |
+| 现状 | pi：本仓库已启用，历史真实pi进程 + 假模型验证190400自动触发、第6次取消；Antigravity：需按说明合并钩子并用70%环境变量启动；Claude Code：需按说明合并项目钩子；2.1.339在Linux非交互模式实测第6次取消与新session恢复 |
 
 ## 开始使用
 

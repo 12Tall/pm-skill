@@ -35,7 +35,7 @@ flowchart LR
 | [宿主协议测试](host-protocol.md)、[UX协议测试](expert-use.md) | 纯函数契约、畸形输入 | `test/host-protocol*.test.js`、`test/expert-use*.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
-| [压缩上限测试](compaction-limit.md#限制) | pi与Antigravity CLI的次数、现场；真实pi | 四个文件 |
+| [压缩上限测试](compaction-limit.md#限制) | pi、Antigravity CLI与Claude Code的次数、现场；真实pi | 七个文件 |
 
 | 改了什么 | 至少运行 |
 | --- | --- |

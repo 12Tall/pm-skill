@@ -28,4 +28,4 @@
 - 不读取 / 打印密钥，不上传本地数据库、会话或日志。不要自行 git commit / push；由主智能体审核后执行。
 - 子智能体只能修改任务列出的文件；该约束是协作约定，不是操作系统沙箱。
 - 改动 pi 集成前，完整阅读已安装 pi 对应的文档与相关示例。核心模块不得 import pi SDK。
-- 当前压缩需求为70%阈值、同一session自动/手动累计最多5次，普通对话不清零，新session归零；达到上限须提醒新开session并保存恢复现场。pi由`hosts/pi/compaction-guard.js`实现，Antigravity CLI由`hosts/antigravity/compaction-guard.js`实现（`docs/compaction-limit.md`），其它宿主未实现；runtime v1新提案只接受0.7，已存的0.5仍可读取；不注入新字段。历史50%记录保留；本仓库 `.pi/` 仅为开发设置，不证明其它项目或宿主已启用。
+- 当前压缩需求为70%阈值、同一session自动/手动累计最多5次，普通对话不清零，新session归零；达到上限须提醒新开session并保存恢复现场。pi由`hosts/pi/compaction-guard.js`实现，Antigravity CLI由`hosts/antigravity/compaction-guard.js`实现，Claude Code由`hosts/claude-code/compaction-guard.js`实现（`docs/compaction-limit.md`），其它宿主未实现；runtime v1新提案只接受0.7，已存的0.5仍可读取；不注入新字段。历史50%记录保留；本仓库 `.pi/` 仅为开发设置，不证明其它项目或宿主已启用。

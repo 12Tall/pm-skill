@@ -251,6 +251,25 @@ export async function saveSessionCheckpoint({
   return { checkpoint, path };
 }
 
+export async function readSessionCheckpoint(cwd, sessionId) {
+  if (
+    typeof sessionId !== "string" ||
+    !/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/.test(sessionId)
+  ) {
+    throw new Error("sessionId is invalid");
+  }
+  const directory = await checkpointDirectoryForRead(cwd);
+  if (directory === null) return null;
+
+  const path = join(directory, `${sessionId}.json`);
+  const stat = await lstatOrNull(path);
+  if (stat === null) return null;
+  requireRegularFile(stat, "checkpoint");
+  const checkpoint = await readCheckpointFile(path);
+  if (checkpoint.sessionId !== sessionId) return null;
+  return { checkpoint, path };
+}
+
 export async function latestSessionCheckpoint(cwd, currentSessionId) {
   const directory = await checkpointDirectoryForRead(cwd);
   if (directory === null) return null;

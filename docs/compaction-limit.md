@@ -1,25 +1,25 @@
-# pi与Antigravity CLI压缩次数上限
+# pi、Antigravity CLI与Claude Code压缩次数上限
 
-每个session最多5次真实压缩；达到上限后保存现场并提醒新开session。两个宿主共用`<项目>/.pm/checkpoints/<sessionId>.json`。
+每个session最多5次真实压缩；达到上限后保存现场并提醒新开session。三个宿主共用`<项目>/.pm/checkpoints/<sessionId>.json`。
 
 ```mermaid
 flowchart LR
   A["真实压缩记录"] --> B{"已完成 < 5次?"}
-  B -->|是| C[继续本轮]
-  B -->|否| D[保存现场] --> E[停止并提醒新开session]
-  E --> F[新session读取现场]
+  B -->|是| C[继续]
+  B -->|否| D[保存现场] --> E[拦截压缩或下一次调用]
+  E --> F[提醒新开session] --> G[新session读取现场]
 ```
 
 ## 宿主差异
 
-| 项 | pi | Antigravity CLI |
-| --- | --- | --- |
-| 实现 | `hosts/pi/compaction-guard.js`扩展 | `hosts/antigravity/compaction-guard.js`命令钩子 |
-| 70%触发 | pi项目设置 | 启动时环境变量`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` |
-| 检查时机 | 压缩开始前 | 每次模型调用前的`PreInvocation` |
-| 第5次之后 | 第6次压缩被取消 | 第5次压缩所在调用完成；下一次调用前停止，因此不会发生第6次 |
-| 计数来源 | pi session里的`compaction`记录 | 当前`conversationId`的JSONL中`CHECKPOINT`且`status:DONE`或无`status` |
-| 恢复 | `/pm-restore` | `restore --project DIR [--exclude SESSION_ID]` |
+| 项 | pi | Antigravity CLI | Claude Code |
+| --- | --- | --- | --- |
+| 实现 | `hosts/pi/compaction-guard.js`扩展 | `hosts/antigravity/compaction-guard.js`命令钩子 | `hosts/claude-code/compaction-guard.js`命令钩子 |
+| 70%触发 | pi项目设置 | 启动时环境变量`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
+| 检查时机 | 压缩开始前 | 每次模型调用前的`PreInvocation` | 压缩开始前的`PreCompact` |
+| 第5次之后 | 第6次压缩被取消 | 第5次压缩所在调用完成；下一次调用前停止，因此不会发生第6次 | 第6次压缩被取消；对话继续，`Stop`再提醒 |
+| 计数来源 | pi session里的`compaction`记录 | 当前`conversationId`的JSONL中`CHECKPOINT`且`status:DONE`或无`status` | 当前记录JSONL中`type:"system"`且`subtype:"compact_boundary"` |
+| 恢复 | `/pm-restore` | `restore --project DIR [--exclude SESSION_ID]` | `restore --project DIR [--exclude SESSION_ID]` |
 
 ## 启用pi
 
@@ -55,16 +55,43 @@ node /绝对路径/pm-skill/hosts/antigravity/compaction-guard.js restore --proj
 
 从`.agents/hooks.json`删去`pm-compaction-limit`键；不要删除其它钩子。环境变量只控制70%自动压缩阈值，不安装钩子。
 
+## 启用Claude Code
+
+要求Claude Code ≥ 2.1.295。先生成可合并配置，不写文件：
+
+```sh
+node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js hooks --project /绝对路径/项目
+```
+
+| 步骤 | 做法 |
+| --- | --- |
+| 1 | 把输出合并进项目`.claude/settings.local.json`，保留已有`env`键和各事件已有钩子；不要整段覆盖 |
+| 2 | 确认`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`为`"70"`；`PreCompact`命令保留`onFailure:"block"` |
+| 3 | 新开Claude Code session使项目设置生效 |
+
+达到上限时，`PreCompact`退出2取消本次压缩。手动`/compact`会显示原因；自动压缩取消后对话继续，直到本轮结束时`Stop`提醒。继续留在原session可能耗尽上下文并报错。
+
+新session的`SessionStart`会在最近24小时内存在其它已达上限现场时提示恢复命令；它不会把摘要或消息正文直接放进上下文。也可手动只读恢复：
+
+```sh
+node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --project /绝对路径/项目
+```
+
+### 停用Claude Code
+
+从`.claude/settings.local.json`中只删去上述命令对应的`PreCompact`、`Stop`、`SessionStart`钩子，并按需删去`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`；保留其它设置和钩子。
+
 ## 次数怎么算
 
-| 情形 | pi | Antigravity CLI |
-| --- | --- | --- |
-| 自动压缩 | 计数 | 真实`CHECKPOINT`计数 |
-| 手动压缩 | `/compact`计数 | 交互模式手动压缩未核验；非交互`/compact`实测不产生真实压缩，因此不计模型文字 |
-| 普通对话 | 不清零 | 不清零 |
-| 新session / 子智能体 | 从0开始 | 新`conversationId`从0开始 |
-| 失败或未完成 | 不计 | `status`不是`DONE`时不计 |
-| 次数读不出来 | 不压缩 | 停止下一次调用并说明原因；能取得合法session ID时尝试保存未知次数现场 |
+| 情形 | pi | Antigravity CLI | Claude Code |
+| --- | --- | --- | --- |
+| 自动压缩 | 计数 | 真实`CHECKPOINT`计数 | 真实`compact_boundary`计数 |
+| 手动压缩 | `/compact`计数 | 交互模式手动压缩未核验；非交互`/compact`实测不产生真实压缩，因此不计模型文字 | `/compact`产生真实边界时计数 |
+| 普通对话 | 不清零 | 不清零 | 不清零 |
+| 新session | 从0开始 | 新`conversationId`从0开始 | 从0开始；`/clear`同样从0开始 |
+| 子智能体 | 新session从0开始 | 新`conversationId`从0开始 | stdin有非空`agent_id`时钩子不计数；真实子智能体流程未核验 |
+| 失败或未完成 | 不计 | `status`不是`DONE`时不计 | 没有`compact_boundary`时不计 |
+| 次数读不出来 | 不压缩 | 停止下一次调用并说明原因；能取得合法session ID时尝试保存未知次数现场 | `PreCompact`取消压缩；`Stop`只提醒；合法session ID时`PreCompact`尝试保存未知次数现场 |
 
 ## pi命令
 
@@ -83,7 +110,7 @@ node /绝对路径/pm-skill/hosts/antigravity/compaction-guard.js restore --proj
 | Git分支、提交、改动的文件名 | 文件内容 |
 | 计划简报、用量、次数 | 环境变量、凭据文件 |
 
-摘要和你的消息按原文保存：如果其中写过密钥，现场里也会有。pi的`/pm-restore`会把现场发给当前模型；Antigravity的`restore`只打印数据。
+摘要和你的消息按原文保存：如果其中写过密钥，现场里也会有。pi的`/pm-restore`会把现场发给当前模型；两个命令钩子的`restore`只打印数据。
 
 ## 限制
 
@@ -91,18 +118,22 @@ node /绝对路径/pm-skill/hosts/antigravity/compaction-guard.js restore --proj
 | --- | --- |
 | pi满5次后继续使用同一session | 不再压缩，可能超出上下文并报错；新开session |
 | Antigravity满5次后继续使用同一session | 每次调用模型前都会停止；新开session |
-| “现场未保存” | 门禁仍停止；常见原因是`.pm/`未被Git忽略，或路径是符号链接 |
+| Claude Code满5次后继续使用同一session | 压缩会被取消但对话继续；上下文用完会报错；新开session |
+| “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略，或路径是符号链接 |
+| Claude Code会话记录 | 格式不是官方承诺；宿主升级后须重新核验 |
+| Claude Code分叉 | 记录可能继承最近一次压缩标记且无法区分，因此最多多算1次 |
+| Claude Code百分比 | 按“自动压缩窗口”计算，不等于总上下文窗口的直接百分比 |
 | Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；宿主本身如何处理其它钩子失败不在本工具控制内 |
-| Windows | Antigravity的POSIX shell引号未核验，`hooks`返回`UNSUPPORTED_PLATFORM` |
-| macOS | 未核验 |
-| Antigravity交互模式手动压缩 | 未核验 |
+| Windows | Antigravity与Claude Code的POSIX shell引号未核验，`hooks`返回`UNSUPPORTED_PLATFORM` |
+| macOS | 三个宿主均未核验 |
+| 交互界面 | Antigravity手动压缩、Claude Code交互界面未核验 |
 | Antigravity的70% | `60K`与`6%`实测会触发真实压缩；`70%`本身未实测 |
 | 其它宿主 | 未实现 |
 
-契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)。测试：
+契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)。测试：
 
 ```sh
-node --test test/antigravity.test.js test/compaction-guard.test.js test/compaction-policy-acceptance.test.js test/compaction-guard-acceptance.test.js
+node --test test/claude-compaction.test.js test/claude-compaction-acceptance.test.js test/antigravity.test.js test/antigravity-acceptance.test.js test/compaction-guard.test.js test/compaction-policy-acceptance.test.js test/compaction-guard-acceptance.test.js
 ```
 
-测试只使用合成项目；真实pi用例使用本地假模型，不产生费用。真实Antigravity CLI核验不在自动测试中；1.5.26在Linux上手工核验过：5次真实压缩后停止、提醒、保存现场，并用`restore`读回。
+测试只使用合成项目；真实pi用例使用本地假模型，不产生费用。真实Antigravity CLI与Claude Code核验不在新增自动测试中；Antigravity CLI 1.5.26在Linux上手工核验过停止、提醒、保存与恢复，Claude Code 2.1.339在Linux非交互模式手工核验过：窗口设为10万token、百分比70时约6万触发；自动与手动累计5次后第6次被取消、提醒并保存现场，新session按提示恢复。
