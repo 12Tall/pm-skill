@@ -129,6 +129,7 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | macOS | 三个宿主均未核验 |
 | 交互界面 | Antigravity手动压缩、Claude Code交互界面未核验 |
 | Antigravity的70% | `60K`与`6%`实测会触发真实压缩；`70%`本身未实测 |
+| Antigravity新session继续 | `restore`读回现场已实测；新session里由模型使用现场继续工作未实测 |
 | 其它宿主 | 未实现 |
 
 契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)。测试：
