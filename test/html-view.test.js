@@ -371,12 +371,54 @@ function createPageScriptHarness(script) {
       this.focused = true;
     },
   });
-  const category = fakeEventTarget({ value: "" });
+  const categoryOptions = [
+    { value: "", textContent: "全部分类" },
+    { value: "0", textContent: "产品" },
+    { value: "1", textContent: "研究 <试验>" },
+  ];
+  const category = fakeEventTarget({
+    value: "",
+    querySelectorAll(selector) {
+      return selector === "option" ? categoryOptions : [];
+    },
+  });
   const unfinished = fakeEventTarget({ checked: false });
+  const statusLabels = {
+    done: "已完成",
+    in_progress: "进行中",
+    blocked: "受阻",
+    planned: "计划中",
+    cancelled: "已取消",
+  };
   const statusBoxes = ["done", "in_progress", "blocked", "planned", "cancelled"].map(
-    (value) => fakeEventTarget({ value, checked: true }),
+    (value) => fakeEventTarget({
+      value,
+      checked: true,
+      disabled: false,
+      dataset: { statusLabel: statusLabels[value] },
+    }),
   );
   const count = { textContent: "" };
+  const conditionPrefix = { textContent: "" };
+  const conditionSearchLabel = { textContent: "" };
+  const conditionSearch = { textContent: "" };
+  const conditionCategoryLabel = { textContent: "" };
+  const conditionCategory = { textContent: "" };
+  const conditionStatus = { textContent: "" };
+  const conditionParts = [
+    conditionPrefix,
+    conditionSearchLabel,
+    conditionSearch,
+    conditionCategoryLabel,
+    conditionCategory,
+    conditionStatus,
+  ];
+  const conditions = {
+    hidden: true,
+    get textContent() {
+      return conditionParts.map((part) => part.textContent).join("");
+    },
+  };
   const empty = { hidden: true };
   const clear = fakeEventTarget();
   const expand = fakeEventTarget();
@@ -388,6 +430,13 @@ function createPageScriptHarness(script) {
     ["category-filter", category],
     ["unfinished-filter", unfinished],
     ["filter-count", count],
+    ["filter-conditions", conditions],
+    ["filter-condition-prefix", conditionPrefix],
+    ["filter-condition-search-label", conditionSearchLabel],
+    ["filter-condition-search", conditionSearch],
+    ["filter-condition-category-label", conditionCategoryLabel],
+    ["filter-condition-category", conditionCategory],
+    ["filter-condition-status", conditionStatus],
     ["empty-results", empty],
     ["expand-all", expand],
     ["collapse-all", collapse],
@@ -414,9 +463,11 @@ function createPageScriptHarness(script) {
     branch,
     leaf,
     search,
+    category,
     unfinished,
     statusBoxes,
     count,
+    conditions,
     clear,
     expand,
     collapse,
@@ -746,6 +797,107 @@ test("T-059 renders contextual detail names, actionable overview links, and larg
   for (const node of flatten(quiet.nodes)) node.state = "planned";
   quiet.openQuestions = [];
   assert.equal(render(quiet).includes('class="card attention-card"'), false);
+});
+
+test("T-060 names group controls and reports current filter conditions safely and in order", (t) => {
+  const project = createFixture(t);
+  const store = new ProjectStore(project);
+  const snapshot = store.snapshot({ rootId: "A-ROOT" });
+  store.close();
+  const html = render(snapshot);
+  const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(style);
+  assert.ok(script);
+
+  assert.match(html, /<button id="expand-all" type="button">展开全部分组<\/button>/u);
+  assert.match(html, /<button id="collapse-all" type="button">收起全部分组<\/button>/u);
+  assert.equal(html.includes(">全部展开</button>"), false);
+  assert.equal(html.includes(">全部收起</button>"), false);
+  assert.match(
+    html,
+    /<span id="filter-count" aria-live="polite">显示 6 \/ 6 项<\/span><span id="filter-conditions" class="filter-conditions" hidden><span id="filter-condition-prefix"><\/span>/u,
+  );
+  assert.match(html, /<bdi id="filter-condition-search"><\/bdi>/u);
+  assert.match(html, /<bdi id="filter-condition-category"><\/bdi>/u);
+  const conditionElement = /<span id="filter-conditions"([^>]*)>/u.exec(html);
+  assert.ok(conditionElement);
+  assert.equal(conditionElement[1].includes("aria-live"), false);
+  assert.match(style, /\.filter-summary\s*\{[\s\S]*?flex-wrap:\s*wrap/iu);
+  assert.match(style, /\.filter-conditions\s*\{[\s\S]*?overflow-wrap:\s*anywhere/iu);
+  const printStyle = style.slice(style.indexOf("@media print"));
+  assert.match(
+    printStyle,
+    /\.filters\s*,\s*\.filter-summary\s*,\s*\.empty-results\s*\{[^}]*display:\s*none\s*!important/iu,
+  );
+
+  const page = createPageScriptHarness(script);
+  assert.equal(page.count.textContent, "显示 3 / 3 项");
+  assert.equal(page.conditions.textContent, "");
+  assert.equal(page.conditions.hidden, true);
+
+  page.search.value = "  MiXeD <needle>  ";
+  page.search.dispatch("input");
+  assert.equal(page.conditions.textContent, "当前条件：搜索：MiXeD <needle>");
+  assert.equal(page.conditions.hidden, false);
+
+  page.category.value = "1";
+  page.category.dispatch("change");
+  assert.equal(
+    page.conditions.textContent,
+    "当前条件：搜索：MiXeD <needle>；分类：研究 <试验>",
+  );
+
+  const blocked = page.statusBoxes.find((box) => box.value === "blocked");
+  blocked.checked = false;
+  blocked.dispatch("change");
+  assert.equal(
+    page.conditions.textContent,
+    "当前条件：搜索：MiXeD <needle>；分类：研究 <试验>；状态：已完成、进行中、计划中、已取消",
+  );
+
+  page.clear.dispatch("click");
+  assert.equal(page.conditions.textContent, "");
+  assert.equal(page.conditions.hidden, true);
+
+  page.unfinished.checked = true;
+  page.unfinished.dispatch("change");
+  assert.equal(page.conditions.textContent, "当前条件：状态：仅未完成");
+  blocked.checked = false;
+  blocked.dispatch("change");
+  assert.equal(page.conditions.textContent, "当前条件：状态：仅未完成（进行中、计划中）");
+  const inProgress = page.statusBoxes.find((box) => box.value === "in_progress");
+  const planned = page.statusBoxes.find((box) => box.value === "planned");
+  inProgress.checked = false;
+  inProgress.dispatch("change");
+  planned.checked = false;
+  planned.dispatch("change");
+  assert.equal(page.conditions.textContent, "当前条件：状态：仅未完成（未选择）");
+
+  page.unfinished.checked = false;
+  page.unfinished.dispatch("change");
+  assert.equal(page.conditions.textContent, "当前条件：状态：已完成、已取消");
+  const done = page.statusBoxes.find((box) => box.value === "done");
+  const cancelled = page.statusBoxes.find((box) => box.value === "cancelled");
+  done.checked = false;
+  done.dispatch("change");
+  cancelled.checked = false;
+  cancelled.dispatch("change");
+  assert.equal(page.conditions.textContent, "当前条件：状态：未选择");
+
+  for (const box of page.statusBoxes) {
+    box.checked = true;
+    box.dispatch("change");
+  }
+  assert.equal(page.conditions.textContent, "");
+  assert.equal(page.conditions.hidden, true);
+
+  page.search.value = "no match";
+  page.search.dispatch("input");
+  assert.equal(page.conditions.hidden, false);
+  page.blockedLink.dispatch("click");
+  assert.equal(page.conditions.textContent, "");
+  assert.equal(page.conditions.hidden, true);
 });
 
 test("page script opens only matching ancestors and restores tree/detail state", (t) => {

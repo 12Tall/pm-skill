@@ -337,14 +337,22 @@ button {
 button:hover { background: var(--surface-soft); }
 .filter-summary {
   display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 7px 12px;
   padding: 11px 28px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 13px;
 }
+.filter-summary > * { min-width: 0; }
+.filter-conditions {
+  flex: 1 1 300px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.filter-progress-note { margin-inline-start: auto; }
 .content-section { padding: 22px 28px 28px; }
 .content-section + .content-section { border-top: 1px solid var(--line); }
 .section-heading {
@@ -621,6 +629,7 @@ button:hover { background: var(--surface-soft); }
   .hero, .overview, .content-section { padding-inline: 16px; }
   .filters { position: static; grid-template-columns: 1fr; padding-inline: 16px; }
   .filter-summary { padding-inline: 16px; }
+  .filter-progress-note { margin-inline-start: 0; }
   .task-row {
     padding-block: 5px;
     padding-inline-end: 6px;
@@ -693,13 +702,27 @@ const SCRIPT = `
   const completionStatusBoxes = statusBoxes.filter(
     (box) => box.value === "done" || box.value === "cancelled",
   );
+  const unfinishedStatusBoxes = statusBoxes.filter(
+    (box) => box.value !== "done" && box.value !== "cancelled",
+  );
   const blockedLinks = Array.from(document.querySelectorAll("[data-blocked-task-link]"));
   const count = document.getElementById("filter-count");
+  const conditions = document.getElementById("filter-conditions");
+  const conditionPrefix = document.getElementById("filter-condition-prefix");
+  const conditionSearchLabel = document.getElementById("filter-condition-search-label");
+  const conditionSearch = document.getElementById("filter-condition-search");
+  const conditionCategoryLabel = document.getElementById("filter-condition-category-label");
+  const conditionCategory = document.getElementById("filter-condition-category");
+  const conditionStatus = document.getElementById("filter-condition-status");
   const empty = document.getElementById("empty-results");
   const clearButtons = Array.from(document.querySelectorAll("[data-clear-filters]"));
   const expand = document.getElementById("expand-all");
   const collapse = document.getElementById("collapse-all");
-  if (!tree || !search || !category || !unfinished || !count || !empty) return;
+  if (
+    !tree || !search || !category || !unfinished || !count || !conditions ||
+    !conditionPrefix || !conditionSearchLabel || !conditionSearch ||
+    !conditionCategoryLabel || !conditionCategory || !conditionStatus || !empty
+  ) return;
 
   const items = Array.from(tree.querySelectorAll(".tree-item"));
   const records = items.map((item) => {
@@ -779,8 +802,61 @@ const SCRIPT = `
     unfinishedStatusState = null;
   }
 
+  function statusText(boxes) {
+    const labels = boxes
+      .filter((box) => box.checked)
+      .map((box) => box.dataset.statusLabel);
+    return labels.length === 0 ? "未选择" : labels.join("、");
+  }
+
+  function clearFilterConditionText() {
+    conditionPrefix.textContent = "";
+    conditionSearchLabel.textContent = "";
+    conditionSearch.textContent = "";
+    conditionCategoryLabel.textContent = "";
+    conditionCategory.textContent = "";
+    conditionStatus.textContent = "";
+  }
+
+  function updateFilterConditions(active, rawQuery, selectedCategory) {
+    clearFilterConditionText();
+    if (!active) {
+      conditions.hidden = true;
+      return;
+    }
+    conditionPrefix.textContent = "当前条件：";
+    let hasPrevious = false;
+    if (rawQuery !== "") {
+      conditionSearchLabel.textContent = "搜索：";
+      conditionSearch.textContent = rawQuery;
+      hasPrevious = true;
+    }
+    if (selectedCategory !== "") {
+      const selectedOption = Array.from(category.querySelectorAll("option")).find(
+        (option) => option.value === selectedCategory,
+      );
+      conditionCategoryLabel.textContent = (hasPrevious ? "；" : "") + "分类：";
+      conditionCategory.textContent = selectedOption ? selectedOption.textContent : "";
+      hasPrevious = true;
+    }
+    let status = "";
+    if (unfinished.checked) {
+      const allUnfinishedStates = unfinishedStatusBoxes.every((box) => box.checked);
+      status = allUnfinishedStates
+        ? "状态：仅未完成"
+        : "状态：仅未完成（" + statusText(unfinishedStatusBoxes) + "）";
+    } else if (statusBoxes.some((box) => !box.checked)) {
+      status = "状态：" + statusText(statusBoxes);
+    }
+    if (status !== "") {
+      conditionStatus.textContent = (hasPrevious ? "；" : "") + status;
+    }
+    conditions.hidden = false;
+  }
+
   function applyFilters() {
-    const query = search.value.trim().toLowerCase();
+    const rawQuery = search.value.trim();
+    const query = rawQuery.toLowerCase();
     const selectedCategory = category.value;
     const selectedStates = new Set(
       statusBoxes.filter((box) => box.checked).map((box) => box.value),
@@ -843,6 +919,7 @@ const SCRIPT = `
     count.textContent = ancestorCount > 0
       ? "匹配 " + direct.size + " / " + records.length + " 项，另显示 " + ancestorCount + " 个上级"
       : "显示 " + direct.size + " / " + records.length + " 项";
+    updateFilterConditions(active, rawQuery, selectedCategory);
     empty.hidden = direct.size !== 0;
   }
 
@@ -1596,7 +1673,7 @@ export function renderPlanHtml(snapshot, options) {
     .join("");
   const statusControls = NODE_STATES.map(
     (state) =>
-      `<label><input type="checkbox" value="${state}" data-status-filter checked> ${STATUS[state].icon} ${STATUS[state].label}</label>`,
+      `<label><input type="checkbox" value="${state}" data-status-filter data-status-label="${STATUS[state].label}" checked> ${STATUS[state].icon} ${STATUS[state].label}</label>`,
   ).join("");
   const rootMeta =
     model.rootId === null
@@ -1641,9 +1718,9 @@ ${renderAttention(model, checkedOptions.details, taskAnchors)}
 <div class="control"><label for="task-search">搜索任务</label><input id="task-search" type="search" autocomplete="off" placeholder="ID、标题、分类或详情"></div>
 <div class="control"><label for="category-filter">分类</label><bdi class="select-isolate"><select id="category-filter"><option value="">全部分类</option>${categoryOptions}</select></bdi></div>
 <fieldset class="status-filter"><legend>状态（可多选）</legend><div class="status-options">${statusControls}<label class="unfinished-toggle"><input id="unfinished-filter" type="checkbox"> 仅未完成</label></div></fieldset>
-<div class="actions"><button id="expand-all" type="button">全部展开</button><button id="collapse-all" type="button">全部收起</button><button type="button" data-clear-filters>清除</button></div>
+<div class="actions"><button id="expand-all" type="button">展开全部分组</button><button id="collapse-all" type="button">收起全部分组</button><button type="button" data-clear-filters>清除</button></div>
 </section>
-<div class="filter-summary"><span id="filter-count" aria-live="polite">显示 ${model.flat.length} / ${model.flat.length} 项</span><span>筛选不改变上方进度</span></div>
+<div class="filter-summary"><span id="filter-count" aria-live="polite">显示 ${model.flat.length} / ${model.flat.length} 项</span><span id="filter-conditions" class="filter-conditions" hidden><span id="filter-condition-prefix"></span><span id="filter-condition-search-label"></span><bdi id="filter-condition-search"></bdi><span id="filter-condition-category-label"></span><bdi id="filter-condition-category"></bdi><span id="filter-condition-status"></span></span><span class="filter-progress-note">筛选不改变上方进度</span></div>
 <section class="content-section" aria-labelledby="tree-heading">
 <div class="section-heading"><h2 id="tree-heading">计划树</h2><p>父子关系表示计划分组，不表示任务依赖。</p></div>
 ${renderTree(model, checkedOptions.details, categoryIndexes, taskAnchors)}
