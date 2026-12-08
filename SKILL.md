@@ -38,6 +38,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [收件处置](docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
+| [问题/风险台账](docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
 | [证据核验](docs/evidence-binding.md)（`bind`只写批次文件，检查后再应用） | `src/evidence-cli.js bind` / `check` |
 | [UX任务准备与结果检查](docs/ux-task.md)（不调用模型；用户逐次确认后才准备） | `src/ux-cli.js` |
 | [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
@@ -47,7 +48,6 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
 | 工时/资源排期、按计划自动判断任务类型并派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现；`kind`须由派工者明确填写 |
 
 | 路径 | 含义 |
@@ -78,6 +78,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 建档、需求/澄清、计划变更、恢复、依赖影响 | [项目数据协议](docs/project-database.md) |
 | 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md)、[任务模型](docs/task-models.md) |
 | 工作量与进度 | [工作量协议](docs/workload.md) |
+| 用户提出问题或风险；登记、查询或关闭台账 | [问题/风险台账](docs/ledger.md)；先保存用户原话，再登记；不得编造来源、结论或依据 |
 | 用Markdown或终端文字查看、展示计划 | [树形表格](docs/tree-table.md)；贴到外面前检查私人信息与`@名字` |
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
@@ -152,6 +153,7 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | --- | --- | --- |
 | 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
+| 问题/风险 | 用户提出时先保存原话，再用`ledger.add`登记；关闭前取得真实结论与依据 | 因关联任务完成而自动关闭；自行补写来源、结论或依据 |
 | 定事实 | 见下表 | 把建议当用户决定 |
 | 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |
 | 计划 | 标题、分类、父级、状态、来源、验收、证据、问题 | 把parent当依赖；越过未决问题开工 |

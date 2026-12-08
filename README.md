@@ -32,6 +32,7 @@ flowchart LR
 | 剩余天数预测：50%、85%、95%把握 | [预测](docs/forecast.md) | 按过去每天完成的点数估算，不是承诺；历史太少不给结果 |
 | 需求追踪：一条输入影响了什么、哪些输入没被用到 | [需求追踪](docs/trace.md) | 只看明确的引用；不判断需求是否完成 |
 | 收件处置：每条用户需求是待处理、纳入还是搁置 | [收件处置](docs/intake.md) | 只记录处置；不自动建任务，不改变进度分母 |
+| 问题/风险台账：登记、关联任务、查询、显式关闭 | [问题/风险台账](docs/ledger.md) | 来源须真实；台账不计点，关闭不自动改变任务 |
 | 证据核验：任务绑定到提交里的文件，以后查出变化 | [证据核验](docs/evidence-binding.md) | 真实读取Git；只说明有没有变，不说明测试通过或任务完成 |
 | 显式v1依赖图的只读拓扑与下游影响查询 | [`dependencies` / `impact`](docs/project-database.md#只读依赖与影响查询) | 每次传入图文件；不持久化、不推断父子边、不排期或预测 |
 | 叶子1/2/3/5/8点，汇总进度 | [工作量与进度](docs/workload.md) | 验收后才计完成；缺权重不给百分比 |
@@ -56,7 +57,6 @@ flowchart LR
 
 | 功能 | 状态 |
 | --- | --- |
-| 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
 | 工时、资源排期 | 未实现；带`--file`的依赖查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
 | 按计划自动判断类型并派工 | 未实现；现有`kind`必须由派工者明确填写 |
 | 暂停运行中的任务 | 未实现；[队列](docs/headless.md#queue运行中插入任务)只能保持未启动的任务 |
@@ -178,6 +178,7 @@ flowchart LR
 | 没有本库的克隆 | 按[上手指南](docs/getting-started.md)确认建档；不复制开发库，不重放旧批次 |
 | 进度 | 状态数量 ≠ 工作量百分比 |
 | 待答问题 | 先核对已有答复，不重复询问 |
+| 用户提出问题或风险 | 先按原话保存`input.add`，再按需登记[台账](docs/ledger.md)；不编造来源、结论或依据 |
 | [自进化](docs/evolution.md) | 仅本仓库 |
 
 ```sh
@@ -193,6 +194,7 @@ C="$SKILL_HOME/src/project-cli.js"
 | 下一个待答问题 | `node "$C" next --project "$PROJECT"` |
 | 改进计划 | `node "$C" tree --project "$PROJECT" --root IMPR-ROOT` |
 | 改进进度 | `node "$C" progress --project "$PROJECT" --root IMPR-ROOT` |
+| 问题/风险台账 | `node "$C" records --project "$PROJECT"`；规则见[台账说明](docs/ledger.md) |
 | 归档原文（返回JSON的`text`） | `node "$C" input --project "$PROJECT" --id <输入ID>` |
 
 | 归档输入ID | 内容 |

@@ -55,6 +55,14 @@ const COMMANDS = {
     required: ["project", "changed"],
     allowed: ["project", "file", "stored", "changed"],
   },
+  record: {
+    required: ["project", "id"],
+    allowed: ["project", "id"],
+  },
+  records: {
+    required: ["project"],
+    allowed: ["project", "kind", "state", "after", "limit"],
+  },
 };
 
 function cliError(code, message) {
@@ -83,6 +91,8 @@ function helpPayload() {
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
       owners: "--project ROOT [--root ID] [--owner NAME]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
+      record: "--project ROOT --id RECORD_ID",
+      records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
     },
     examples: {
       dependencies:
@@ -147,6 +157,13 @@ function exactPath(value, name) {
 
 function idValue(value, name) {
   if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(value)) {
+    throw cliError("INVALID_ARGUMENT", `${name} is invalid`);
+  }
+  return value;
+}
+
+function enumValue(value, allowed, name) {
+  if (typeof value !== "string" || !allowed.includes(value)) {
     throw cliError("INVALID_ARGUMENT", `${name} is invalid`);
   }
   return value;
@@ -356,6 +373,27 @@ function prepare(command, options) {
             impactedNodes: selectProjectNodes(analysis.impactedNodeIds, nodesById),
           };
         },
+      };
+    }
+    case "record": {
+      const id = idValue(options.id, "id");
+      return { execute: ({ store }) => store.record(id) };
+    }
+    case "records": {
+      const kind = Object.hasOwn(options, "kind")
+        ? enumValue(options.kind, ["issue", "risk"], "kind")
+        : null;
+      const state = Object.hasOwn(options, "state")
+        ? enumValue(options.state, ["open", "closed"], "state")
+        : null;
+      const afterId = Object.hasOwn(options, "after")
+        ? idValue(options.after, "after")
+        : null;
+      const limit = Object.hasOwn(options, "limit")
+        ? integerValue(options.limit, "limit", { max: 50 })
+        : 20;
+      return {
+        execute: ({ store }) => store.records({ kind, state, afterId, limit }),
       };
     }
     default:

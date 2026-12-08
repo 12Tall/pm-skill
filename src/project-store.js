@@ -40,6 +40,12 @@ import {
   finalizeIntakeChanges,
   readIntake,
 } from "./intake-store.js";
+import {
+  applyLedgerChange,
+  ensureLedgerExtension,
+  readRecord,
+  readRecords,
+} from "./ledger.js";
 
 const SCHEMA_VERSION = 1;
 const NODE_STATES = [
@@ -101,6 +107,14 @@ function limitValue(value, name = "limit") {
 function afterValue(value) {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw invalid("after must be a non-negative safe integer");
+  }
+  return value;
+}
+
+function ledgerFilter(value, allowed, name) {
+  if (value === null) return null;
+  if (typeof value !== "string" || !allowed.includes(value)) {
+    throw invalid(`${name} is invalid`);
   }
   return value;
 }
@@ -832,6 +846,7 @@ export class ProjectStore {
         ensureDependencyExtension(db);
         ensureOwnerExtension(db);
         ensureIntakeExtension(db);
+        ensureLedgerExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -894,6 +909,7 @@ export class ProjectStore {
         ensureDependencyExtension(this.#db);
         ensureOwnerExtension(this.#db);
         ensureIntakeExtension(this.#db);
+        ensureLedgerExtension(this.#db);
       });
     } catch (error) {
       this.#db.close();
@@ -923,6 +939,7 @@ export class ProjectStore {
       let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
       let ownerExtensionPresent = ensureOwnerExtension(this.#db);
       let intakeExtensionPresent = ensureIntakeExtension(this.#db);
+      let ledgerExtensionPresent = ensureLedgerExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -963,6 +980,13 @@ export class ProjectStore {
             revision,
             intakeExtensionPresent,
           );
+        } else if (change.op.startsWith("ledger.")) {
+          ledgerExtensionPresent = applyLedgerChange(
+            this.#db,
+            change,
+            revision,
+            ledgerExtensionPresent,
+          );
         } else {
           applyChange(this.#db, change, revision, index);
         }
@@ -982,6 +1006,7 @@ export class ProjectStore {
           "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
         )
         .run(revision, now);
+      if (ledgerExtensionPresent) ensureLedgerExtension(this.#db);
       this.#db.prepare(`
         INSERT INTO pm_project_history (
           revision, actor, reason, changes_json, created_at
@@ -1138,6 +1163,51 @@ export class ProjectStore {
         nextQuestion: briefQuestion,
         truncated: truncation.truncated,
       };
+    });
+  }
+
+  record(id) {
+    this.#ensureOpen();
+    const checkedId = entityId(id, "id");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureLedgerExtension(this.#db);
+      return readRecord(this.#db, checkedId, extensionPresent);
+    });
+  }
+
+  records(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(
+      options,
+      ["kind", "state", "afterId", "limit"],
+      "records options",
+    );
+    const kind = ledgerFilter(
+      Object.hasOwn(checked, "kind") ? checked.kind : null,
+      ["issue", "risk"],
+      "kind",
+    );
+    const state = ledgerFilter(
+      Object.hasOwn(checked, "state") ? checked.state : null,
+      ["open", "closed"],
+      "state",
+    );
+    const afterId = Object.hasOwn(checked, "afterId")
+      ? checked.afterId
+      : null;
+    if (afterId !== null) entityId(afterId, "afterId");
+    const limit = limitValue(
+      Object.hasOwn(checked, "limit") ? checked.limit : 20,
+    );
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureLedgerExtension(this.#db);
+      return readRecords(
+        this.#db,
+        { kind, state, afterId, limit },
+        extensionPresent,
+      );
     });
   }
 

@@ -25,6 +25,7 @@ import { ensureWorkloadExtension } from "./workload.js";
 import { ensureDependencyExtension } from "./dependency-store.js";
 import { ensureOwnerExtension } from "./owner-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
+import { ensureLedgerExtension } from "./ledger.js";
 
 const PROJECT_SCHEMA_VERSION = 1;
 const RUNTIME_SCHEMA_VERSION = 1;
@@ -572,6 +573,15 @@ function validateIntakeSchema(db, names) {
   }
 }
 
+function validateLedgerSchema(db) {
+  try {
+    ensureLedgerExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("ledger schema is invalid");
+  }
+}
+
 function validateRuntimeSchema(db, names) {
   const runtimeTables = new Map(
     names
@@ -725,6 +735,7 @@ function inspectBackup(path) {
     validateDependencySchema(db, names);
     validateOwnerSchema(db, names);
     validateIntakeSchema(db, names);
+    validateLedgerSchema(db);
     validateRuntimeSchema(db, names);
   } catch (error) {
     if (OWN_CODES.has(error?.code)) throw error;

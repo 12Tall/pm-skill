@@ -883,6 +883,8 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
     "next",
     "owners",
     "progress",
+    "record",
+    "records",
     "tree",
     "workload",
   ]);

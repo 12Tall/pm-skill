@@ -1349,6 +1349,8 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
     "next",
     "owners",
     "progress",
+    "record",
+    "records",
     "tree",
     "workload",
   ]);

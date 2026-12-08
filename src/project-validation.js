@@ -10,6 +10,7 @@ const NODE_STATES = new Set([
 ]);
 const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
 const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
+const LEDGER_KINDS = new Set(["issue", "risk"]);
 const FORBIDDEN_OWNER_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -198,13 +199,17 @@ function denseDataArray(value, name, { minimum = 0, maximum } = {}) {
   return result;
 }
 
-function questionIds(value, name) {
-  const values = denseDataArray(value, name, { maximum: 50 });
+function idArray(value, name, maximum) {
+  const values = denseDataArray(value, name, { maximum });
   const result = values.map((id, index) => entityId(id, `${name}[${index}]`));
   if (new Set(result).size !== result.length) {
     throw invalid(`${name} contains duplicate ids`);
   }
   return result;
+}
+
+function questionIds(value, name) {
+  return idArray(value, name, 50);
 }
 
 function intakeNodeIds(value, name, disposition) {
@@ -218,6 +223,34 @@ function intakeNodeIds(value, name, disposition) {
     (disposition !== "accepted" && result.length !== 0)
   ) {
     throw invalid(`${name} is invalid`);
+  }
+  return result;
+}
+
+function ledgerNodeIds(value, name) {
+  return idArray(value, name, 100);
+}
+
+function validateLedgerPatch(value, name) {
+  plainObject(value, name);
+  exactKeys(value, [], ["title", "description", "nodeIds"], name);
+  if (Reflect.ownKeys(value).length === 0) {
+    throw invalid(`${name} must not be empty`);
+  }
+  const result = {};
+  if (Object.hasOwn(value, "title")) {
+    result.title = normalizedText(value.title, `${name}.title`, 300);
+  }
+  if (Object.hasOwn(value, "description")) {
+    result.description = normalizedText(
+      value.description,
+      `${name}.description`,
+      20000,
+      { empty: true },
+    );
+  }
+  if (Object.hasOwn(value, "nodeIds")) {
+    result.nodeIds = ledgerNodeIds(value.nodeIds, `${name}.nodeIds`);
   }
   return result;
 }
@@ -411,6 +444,58 @@ function validateChange(value, index) {
       }
       return { op: value.op, patch };
     }
+    case "ledger.add": {
+      exactKeys(
+        value,
+        ["op", "id", "kind", "title", "inputId"],
+        ["description", "nodeIds"],
+        name,
+      );
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        kind: enumValue(value.kind, LEDGER_KINDS, `${name}.kind`),
+        title: normalizedText(value.title, `${name}.title`, 300),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        description: Object.hasOwn(value, "description")
+          ? normalizedText(
+              value.description,
+              `${name}.description`,
+              20000,
+              { empty: true },
+            )
+          : "",
+        nodeIds: Object.hasOwn(value, "nodeIds")
+          ? ledgerNodeIds(value.nodeIds, `${name}.nodeIds`)
+          : [],
+      };
+    }
+    case "ledger.update":
+      exactKeys(value, ["op", "id", "inputId", "patch"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        patch: validateLedgerPatch(value.patch, `${name}.patch`),
+      };
+    case "ledger.close":
+      exactKeys(
+        value,
+        ["op", "id", "inputId", "conclusion", "evidence"],
+        [],
+        name,
+      );
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        conclusion: normalizedText(
+          value.conclusion,
+          `${name}.conclusion`,
+          4000,
+        ),
+        evidence: normalizedText(value.evidence, `${name}.evidence`, 4000),
+      };
     case "workload.propose":
       exactKeys(
         value,

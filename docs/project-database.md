@@ -7,6 +7,7 @@ flowchart LR
   T -->|失败| X["全部回滚"]
   DB --> Q["brief · next · tree · input · history"]
   DB --> W["workload · progress"]
+  DB --> L["record · records"]
   G["依赖图文件"] --> D["dependencies · impact"]
   DB --> D
 ```
@@ -45,6 +46,8 @@ flowchart LR
 | 审计 | `node src/project-cli.js history --project /path/to/project --after 1 --limit 5` |
 | 叶子工作量 | `node src/project-cli.js workload --project /path/to/project --id TASK-EXAMPLE` |
 | 进度 | `node src/project-cli.js progress --project /path/to/project` |
+| 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
+| 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk] [--state open\|closed] [--after ID] [--limit 1..50]` |
 | 依赖顺序 | `node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json` |
 | 下游影响 | `node src/project-cli.js impact --project /path/to/project --file /path/to/dependency-graph.json --changed BUILD,TEST` |
 
@@ -262,6 +265,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 | `owner.set` `owner.clear` | [负责人](#负责人) |
+| `ledger.add` `ledger.update` `ledger.close` | [问题/风险台账](ledger.md) |
 
 | 项 | 规则 |
 | --- | --- |
@@ -326,8 +330,8 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | 离线搬迁 | 停止写入 → 关闭连接 → 复制`.pm/`；UUID保留 |
 | 在线备份、恢复 | [备份与恢复](backup.md)；不直接复制活跃WAL库 |
 | 链接检查 | 防误用，不防恶意本地进程；不是沙箱 |
-| schema | 基础v1；工作量扩展v1在首次成功propose时创建；未来/残缺扩展拒绝 |
-| 旧程序 | 不保证维护工作量约束 |
+| schema | 基础v1；工作量扩展在首次成功propose时创建；台账扩展v1在首次成功`ledger.add`时创建；未来/残缺扩展拒绝 |
+| 旧程序 | 不保证维护工作量或台账约束；保存过台账的库不要与不认识台账的旧版本混用 |
 
 | 不支持 |
 | --- |
