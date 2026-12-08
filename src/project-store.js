@@ -766,6 +766,38 @@ function truncateText(value, state) {
   return value.slice(0, 240);
 }
 
+function projectInfo(db, dbPath) {
+  const row = db
+    .prepare(`
+      SELECT project_id, name, objective, revision, created_at, updated_at
+      FROM pm_project_meta WHERE id = 1
+    `)
+    .get();
+  return {
+    id: row.project_id,
+    name: row.name,
+    objective: row.objective,
+    revision: row.revision,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    dbPath,
+  };
+}
+
+function nextOpenQuestion(db) {
+  return questionObject(
+    db
+      .prepare(`
+        SELECT id, text, input_id, state, answer_input_id, decision
+        FROM pm_project_questions
+        WHERE state = 'open'
+        ORDER BY created_revision ASC, created_index ASC, id ASC
+        LIMIT 1
+      `)
+      .get(),
+  );
+}
+
 export class ProjectStore {
   #db;
   #closed = false;
@@ -876,21 +908,10 @@ export class ProjectStore {
 
   info() {
     this.#ensureOpen();
-    const row = this.#db
-      .prepare(`
-        SELECT project_id, name, objective, revision, created_at, updated_at
-        FROM pm_project_meta WHERE id = 1
-      `)
-      .get();
-    return {
-      id: row.project_id,
-      name: row.name,
-      objective: row.objective,
-      revision: row.revision,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      dbPath: this.#dbPath,
-    };
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      return projectInfo(this.#db, this.#dbPath);
+    });
   }
 
   apply(batch) {
@@ -979,11 +1000,14 @@ export class ProjectStore {
   input(id) {
     this.#ensureOpen();
     const checkedId = entityId(id, "id");
-    const row = this.#db
-      .prepare("SELECT id, kind, text, source FROM pm_project_inputs WHERE id = ?")
-      .get(checkedId);
-    if (!row) throw codedError("NOT_FOUND", "input was not found");
-    return { id: row.id, kind: row.kind, text: row.text, source: row.source };
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const row = this.#db
+        .prepare("SELECT id, kind, text, source FROM pm_project_inputs WHERE id = ?")
+        .get(checkedId);
+      if (!row) throw codedError("NOT_FOUND", "input was not found");
+      return { id: row.id, kind: row.kind, text: row.text, source: row.source };
+    });
   }
 
   tree(options = {}) {
@@ -993,6 +1017,7 @@ export class ProjectStore {
     if (rootId !== null) entityId(rootId, "rootId");
 
     return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
       const records = nodeRecords(this.#db);
       const { byId, children, roots } = analyzeTree(records);
       if (rootId !== null && !byId.has(rootId)) {
@@ -1020,17 +1045,10 @@ export class ProjectStore {
 
   nextQuestion() {
     this.#ensureOpen();
-    return questionObject(
-      this.#db
-        .prepare(`
-          SELECT id, text, input_id, state, answer_input_id, decision
-          FROM pm_project_questions
-          WHERE state = 'open'
-          ORDER BY created_revision ASC, created_index ASC, id ASC
-          LIMIT 1
-        `)
-        .get(),
-    );
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      return nextOpenQuestion(this.#db);
+    });
   }
 
   brief(options = {}) {
@@ -1040,8 +1058,9 @@ export class ProjectStore {
       Object.hasOwn(checked, "limit") ? checked.limit : 10,
     );
     return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
       const truncation = { truncated: false };
-      const info = this.info();
+      const info = projectInfo(this.#db, this.#dbPath);
       const count = (table) =>
         this.#db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count;
       const questionCounts = this.#db
@@ -1090,7 +1109,7 @@ export class ProjectStore {
           parentId: row.parent_id,
           state: row.state,
         }));
-      const next = this.nextQuestion();
+      const next = nextOpenQuestion(this.#db);
       const briefQuestion = next
         ? {
             ...next,
@@ -1263,30 +1282,33 @@ export class ProjectStore {
     const limit = limitValue(
       Object.hasOwn(checked, "limit") ? checked.limit : 20,
     );
-    return this.#db
-      .prepare(`
-        SELECT revision, actor, reason, changes_json, created_at
-        FROM pm_project_history
-        WHERE revision > ?
-        ORDER BY revision ASC
-        LIMIT ?
-      `)
-      .all(after, limit)
-      .map((row) => {
-        let changes;
-        try {
-          changes = JSON.parse(row.changes_json);
-        } catch {
-          throw codedError("INVALID_STATE", "project history is invalid");
-        }
-        return {
-          revision: row.revision,
-          actor: row.actor,
-          reason: row.reason,
-          changes,
-          createdAt: row.created_at,
-        };
-      });
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      return this.#db
+        .prepare(`
+          SELECT revision, actor, reason, changes_json, created_at
+          FROM pm_project_history
+          WHERE revision > ?
+          ORDER BY revision ASC
+          LIMIT ?
+        `)
+        .all(after, limit)
+        .map((row) => {
+          let changes;
+          try {
+            changes = JSON.parse(row.changes_json);
+          } catch {
+            throw codedError("INVALID_STATE", "project history is invalid");
+          }
+          return {
+            revision: row.revision,
+            actor: row.actor,
+            reason: row.reason,
+            changes,
+            createdAt: row.created_at,
+          };
+        });
+    });
   }
 
   close() {

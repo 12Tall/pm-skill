@@ -41,6 +41,7 @@ flowchart LR
 | 自动生成日期的离线甘特网页：实际与估算、筛选 | [甘特网页](docs/gantt-view.md) | 串行估算，不考虑依赖和并行；不写回计划库 |
 | SQLite表结构导出为离线ER网页：外键、筛选 | [数据库ER网页](docs/er-view.md) | 只读结构，不含行数据；文件由你指定 |
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
+| 计划数据库结构版本检查与升级 | [结构版本升级](docs/schema-upgrade.md) | 当前仅v1、没有升级步骤；真正升级须用户同意并先关闭其它使用者 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | `via: pi`默认沙箱；`via: agent`执行用户登记命令且无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
@@ -226,4 +227,5 @@ C="$SKILL_HOME/src/project-cli.js"
 | 配置、批准记录、SHA、审计 | 不是认证，不是沙箱 |
 | 本仓库的模型授权 | 不转给技能用户；业务UX另行确认模型与范围 |
 | 备份/搬迁 | 用[备份与恢复](docs/backup.md)；不直接复制活跃WAL库 |
+| 结构升级 | 用[结构版本升级](docs/schema-upgrade.md)；展示影响并获用户明确同意，先关闭其它使用者 |
 | 仓库 | <https://github.com/12Tall/pm-skill>；本地提交 ≠ 已推送 ≠ 已发布 |

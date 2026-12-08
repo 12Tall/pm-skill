@@ -27,6 +27,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [甘特网页](docs/gantt-view.md)（只读；日期自动估算，不是承诺） | `src/html-cli.js gantt` |
 | [数据库ER网页](docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
+| [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
@@ -82,6 +83,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
 | 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
+| 检查或升级数据库结构 | [结构版本升级](docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
