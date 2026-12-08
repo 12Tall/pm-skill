@@ -1337,8 +1337,8 @@ test("T-033 leaves the fixed-byte plan and repository renderer behavior unchange
   };
   const plan = renderPlanHtml(planSnapshot, { details: true, generatedAt });
   const repo = renderRepoHtml(repoSnapshot, { generatedAt });
-  assert.equal(Buffer.byteLength(plan), 25688);
-  assert.equal(sha256(plan), "c0a72a752cdfd50232ef0bb9b5f66ff3cfe3afb174f9408cebc05c7c547a169a");
+  assert.equal(Buffer.byteLength(plan), 29882);
+  assert.equal(sha256(plan), "20944067c78617d481a4e5cc14651d5cebc543773268c7fb9adf79ba96b2bd1f");
   assert.equal(Buffer.byteLength(repo), 19061);
   assert.equal(sha256(repo), "997a54903e4e7946c00aef805e55b38d74d3e58bb063cc2b8c09ec4f808dabce");
 });

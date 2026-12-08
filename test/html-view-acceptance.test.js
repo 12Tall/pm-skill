@@ -767,12 +767,19 @@ test("every free-text field is escaped, script/style endings cannot break out, c
   assert.match(renderedText, /\[x\]\(https:\/\/x\.invalid\)/u);
   const renderedDocument = parseDocument(html);
   const projectSentinels = Object.values(fixture.payloads).map((value) => value.split(" ")[0]);
+  const renderedIds = new Set(
+    descendants(renderedDocument, (node) => typeof node.attrs?.id === "string")
+      .map((node) => node.attrs.id),
+  );
   for (const anchor of descendants(renderedDocument, (node) => node.tag === "a")) {
+    const href = anchor.attrs.href ?? "";
+    assert.match(href, /^#[A-Za-z][A-Za-z0-9_-]*$/u, "link target is not a safe local ID");
     assert.equal(
-      projectSentinels.some((sentinel) => nodeText(anchor).includes(sentinel)),
+      projectSentinels.some((sentinel) => href.includes(sentinel)),
       false,
-      "project text became a link",
+      "project text became a link target",
     );
+    assert.equal(renderedIds.has(href.slice(1)), true, "local link target is missing");
   }
 
   const unusual = structuredClone(fixture.snapshot);
@@ -975,6 +982,13 @@ test("tree markup preserves order and native nesting while keeping node details 
   };
   const directSummary = (details) =>
     details.children.find((child) => child.tag === "summary") ?? null;
+  const hasVisibleDetailLabel = (summary) =>
+    summary?.children
+      .filter((child) => child.tag === "#text")
+      .map(nodeText)
+      .join("")
+      .replace(/\s+/gu, " ")
+      .trim() === "详情";
   const ownDetailsFor = (root, id) => {
     const listItem = listItemFor(root, id);
     const controls = descendants(
@@ -986,10 +1000,8 @@ test("tree markup preserves order and native nesting while keeping node details 
   };
   const detailPanelFor = (root, id) => {
     const { listItem, controls } = ownDetailsFor(root, id);
-    const panels = controls.filter((details) => {
-      const summary = directSummary(details);
-      return summary && nodeText(summary).replace(/\s+/gu, " ").trim() === "详情";
-    });
+    const panels = controls.filter((details) =>
+      hasVisibleDetailLabel(directSummary(details)));
     assert.equal(panels.length, 1, `expected one separate detail panel for ${id}`);
     assert.equal(
       Object.hasOwn(panels[0].attrs, "open"),
@@ -1060,10 +1072,8 @@ test("tree markup preserves order and native nesting while keeping node details 
     assert.equal(controls.length, 0, `${id} leaf has an empty disclosure with details:false`);
   }
   assert.equal(
-    descendants(withoutDetailsDocument, (node) => {
-      if (node.tag !== "summary") return false;
-      return nodeText(node).replace(/\s+/gu, " ").trim() === "详情";
-    }).length,
+    descendants(withoutDetailsDocument, (node) =>
+      node.tag === "summary" && hasVisibleDetailLabel(node)).length,
     0,
     "details:false retained a detail disclosure",
   );

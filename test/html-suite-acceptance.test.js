@@ -1379,7 +1379,7 @@ test("plan filters apply immediately, intersect controls, retain/open ancestors,
 
   search.value = "detail-only-needle";
   search.dispatchEvent(event("input"));
-  assert.equal(count.textContent, "显示 1 / 6 项");
+  assert.equal(count.textContent, "匹配 1 / 6 项，另显示 3 个上级");
   assert.equal(match.hidden, false);
   assert.equal(deep.hidden, false);
   assert.equal(root.hidden, false);
@@ -1397,7 +1397,7 @@ test("plan filters apply immediately, intersect controls, retain/open ancestors,
   assert.equal(empty.hidden, false);
   category.value = "";
   category.dispatchEvent(event("change"));
-  assert.equal(count.textContent, "显示 1 / 6 项");
+  assert.equal(count.textContent, "匹配 1 / 6 项，另显示 3 个上级");
 
   const planned = document.querySelectorAll("[data-status-filter]").find((box) => box.value === "planned");
   planned.checked = false;
@@ -1408,7 +1408,7 @@ test("plan filters apply immediately, intersect controls, retain/open ancestors,
 
   search.value = "other completed task";
   search.dispatchEvent(event("input"));
-  assert.equal(count.textContent, "显示 1 / 6 项");
+  assert.equal(count.textContent, "匹配 1 / 6 项，另显示 1 个上级");
   unfinished.checked = true;
   unfinished.dispatchEvent(event("change"));
   assert.equal(count.textContent, "显示 0 / 6 项");

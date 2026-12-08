@@ -88,6 +88,18 @@ button, input, select { font: inherit; }
 button, input, select, summary { outline-offset: 3px; }
 :focus-visible { outline: 2px solid currentColor; }
 bdi { unicode-bidi: isolate; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .page {
   width: min(1180px, calc(100% - 32px));
   margin: 28px auto 56px;
@@ -162,6 +174,38 @@ h1 {
   font-size: 16px;
   line-height: 1.3;
 }
+.attention-card { grid-column: 1 / -1; }
+.attention-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 22px;
+  margin-top: 12px;
+}
+.attention-group { min-width: 0; }
+.attention-group h3 {
+  margin: 0 0 7px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.attention-list {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.attention-list li + li { margin-top: 4px; }
+.attention-card a {
+  color: var(--text);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.attention-card a:hover { text-decoration-thickness: 2px; }
+.attention-task-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px 7px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.attention-more { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
 .progress-number {
   display: flex;
   align-items: baseline;
@@ -361,8 +405,7 @@ button:hover { background: var(--surface-soft); }
   color: var(--muted);
 }
 .tree-node[open] > summary::before { content: "▾"; }
-.tree-node > summary:hover,
-.node-detail > summary:hover { background: var(--surface-soft); }
+.tree-node > summary:hover { background: var(--surface-soft); }
 .leaf-node > .task-row { padding-inline-start: 22px; }
 .summary-primary,
 .summary-meta { min-width: 0; }
@@ -419,7 +462,8 @@ button:hover { background: var(--surface-soft); }
 }
 .category,
 .node-metric,
-.detail-match-label {
+.detail-match-label,
+.path-only-label {
   border: 1px solid var(--line);
   border-radius: 999px;
   max-width: 100%;
@@ -429,6 +473,7 @@ button:hover { background: var(--surface-soft); }
   white-space: normal;
 }
 .detail-match-label { color: var(--muted); }
+.path-only-label { border-style: dashed; font-weight: 700; }
 .node-detail {
   margin: 0 0 2px 22px;
   border: 0;
@@ -439,14 +484,42 @@ button:hover { background: var(--surface-soft); }
   overflow: visible;
 }
 .node-detail > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: max-content;
   max-width: 100%;
+  min-height: 24px;
+  border: 1px solid var(--line-strong);
   border-radius: 5px;
-  padding: 1px 6px 2px;
-  color: var(--muted);
+  background: var(--surface);
+  padding: 1px 7px;
+  color: var(--text);
   cursor: pointer;
   font-size: 12px;
   line-height: 1.5;
+  list-style: none;
+}
+.node-detail > summary::-webkit-details-marker { display: none; }
+.node-detail > summary::before {
+  content: "▸";
+  flex: 0 0 auto;
+  margin-inline-end: 4px;
+  color: currentColor;
+}
+.node-detail[open] > summary::before { content: "▾"; }
+@supports (content: "▸" / "") {
+  .node-detail > summary::before { content: "▸" / ""; }
+  .node-detail[open] > summary::before { content: "▾" / ""; }
+}
+.node-detail > summary:hover {
+  border-color: currentColor;
+  background: var(--surface-soft);
+}
+.node-detail > summary:focus-visible {
+  border-color: currentColor;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .node-detail:not([open]) > summary {
   position: absolute;
@@ -531,6 +604,7 @@ button:hover { background: var(--surface-soft); }
 }
 @media (max-width: 820px) {
   .overview { grid-template-columns: 1fr; }
+  .attention-groups { grid-template-columns: 1fr; }
   .filters { grid-template-columns: 1fr 1fr; }
   .actions { justify-content: flex-start; }
   .task-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -563,6 +637,7 @@ button:hover { background: var(--surface-soft); }
     margin: 0 0 2px 18px;
   }
   .node-detail:not([open]) > summary { position: static; }
+  .node-detail > summary { min-height: 32px; }
   .node-details { grid-template-columns: 1fr; }
   .node-details dt { padding-bottom: 0; border-bottom: 0; }
   .question { grid-template-columns: 1fr; gap: 3px; }
@@ -615,6 +690,10 @@ const SCRIPT = `
   const category = document.getElementById("category-filter");
   const unfinished = document.getElementById("unfinished-filter");
   const statusBoxes = Array.from(document.querySelectorAll("[data-status-filter]"));
+  const completionStatusBoxes = statusBoxes.filter(
+    (box) => box.value === "done" || box.value === "cancelled",
+  );
+  const blockedLinks = Array.from(document.querySelectorAll("[data-blocked-task-link]"));
   const count = document.getElementById("filter-count");
   const empty = document.getElementById("empty-results");
   const clearButtons = Array.from(document.querySelectorAll("[data-clear-filters]"));
@@ -634,11 +713,14 @@ const SCRIPT = `
       : item.querySelector(":scope > details.node-detail");
     const detailBody = detail ? detail.querySelector(":scope > .node-own") : null;
     const matchLabel = row ? row.querySelector(".detail-match-label") : null;
+    const pathLabel = row ? row.querySelector(".path-only-label") : null;
     return {
       item,
+      row,
       treeToggle,
       detail,
       matchLabel,
+      pathLabel,
       summaryText: row
         ? Array.from(row.querySelectorAll(".task-title, .task-id, .category"))
             .map((element) => element.textContent)
@@ -659,6 +741,7 @@ const SCRIPT = `
   let filtersActive = false;
   let filterOpenState = null;
   let printOpenState = null;
+  let unfinishedStatusState = null;
 
   function parentItem(item) {
     const list = item.parentElement;
@@ -672,6 +755,28 @@ const SCRIPT = `
   function restoreOpenState(state) {
     if (!state) return;
     for (const [toggle, open] of state) toggle.open = open;
+  }
+
+  function setUnfinishedMode(enabled) {
+    if (enabled) {
+      if (unfinishedStatusState === null) {
+        unfinishedStatusState = new Map(
+          completionStatusBoxes.map((box) => [box, box.checked]),
+        );
+      }
+      for (const box of completionStatusBoxes) {
+        box.checked = false;
+        box.disabled = true;
+      }
+      return;
+    }
+    for (const box of completionStatusBoxes) {
+      box.disabled = false;
+      if (unfinishedStatusState !== null) {
+        box.checked = unfinishedStatusState.get(box) ?? box.checked;
+      }
+    }
+    unfinishedStatusState = null;
   }
 
   function applyFilters() {
@@ -728,28 +833,40 @@ const SCRIPT = `
 
     for (const record of records) {
       const isVisible = visible.has(record.item);
+      const isPathOnly = isVisible && !direct.has(record.item);
       record.item.hidden = !isVisible;
-      record.item.classList.toggle("path-only", isVisible && !direct.has(record.item));
+      record.item.classList.toggle("path-only", isPathOnly);
       if (record.matchLabel) record.matchLabel.hidden = !detailOnly.has(record.item);
+      if (record.pathLabel) record.pathLabel.hidden = !isPathOnly;
     }
-    count.textContent = "显示 " + direct.size + " / " + records.length + " 项";
+    const ancestorCount = visible.size - direct.size;
+    count.textContent = ancestorCount > 0
+      ? "匹配 " + direct.size + " / " + records.length + " 项，另显示 " + ancestorCount + " 个上级"
+      : "显示 " + direct.size + " / " + records.length + " 项";
     empty.hidden = direct.size !== 0;
   }
 
-  function clearFilters() {
+  function clearFilters(focusSearch = true) {
     search.value = "";
     category.value = "";
     unfinished.checked = false;
-    for (const box of statusBoxes) box.checked = true;
+    unfinishedStatusState = null;
+    for (const box of statusBoxes) {
+      box.checked = true;
+      box.disabled = false;
+    }
     applyFilters();
-    search.focus();
+    if (focusSearch) search.focus();
   }
 
   search.addEventListener("input", applyFilters);
   category.addEventListener("change", applyFilters);
-  unfinished.addEventListener("change", applyFilters);
+  unfinished.addEventListener("change", () => {
+    setUnfinishedMode(unfinished.checked);
+    applyFilters();
+  });
   for (const box of statusBoxes) box.addEventListener("change", applyFilters);
-  for (const button of clearButtons) button.addEventListener("click", clearFilters);
+  for (const button of clearButtons) button.addEventListener("click", () => clearFilters());
   if (expand) expand.addEventListener("click", () => {
     for (const record of records) {
       if (!record.item.hidden && record.treeToggle) record.treeToggle.open = true;
@@ -758,6 +875,22 @@ const SCRIPT = `
   if (collapse) collapse.addEventListener("click", () => {
     for (const record of records) {
       if (!record.item.hidden && record.treeToggle) record.treeToggle.open = false;
+    }
+  });
+  for (const link of blockedLinks) link.addEventListener("click", () => {
+    const target = document.getElementById(link.dataset.taskTarget || "");
+    const targetItem = target ? target.closest(".tree-item") : null;
+    if (!target || !targetItem) return;
+    if (targetItem.hidden) clearFilters(false);
+    let parent = parentItem(targetItem);
+    while (parent) {
+      const parentRecord = recordByItem.get(parent);
+      if (parentRecord?.treeToggle) parentRecord.treeToggle.open = true;
+      parent = parentItem(parent);
+    }
+    target.focus();
+    if (typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "nearest" });
     }
   });
   window.addEventListener("beforeprint", () => {
@@ -1339,10 +1472,10 @@ function renderRelatedQuestions(node, questionById) {
 }
 
 function renderNodeDetails(node, questionById) {
-  return `<details class="node-detail"><summary>详情</summary><div class="node-own"><dl class="node-details"><div><dt>说明</dt><dd>${shown(node.description)}</dd></div><div><dt>验收</dt><dd>${shown(node.acceptance)}</dd></div><div><dt>证据</dt><dd>${shown(node.evidence)}</dd></div><div><dt>来源 ID</dt><dd>${node.inputId === null ? bdi("无") : bdi(node.inputId)}</dd></div><div><dt>问题 ID</dt><dd>${renderIdList(node.questionIds)}</dd></div><div><dt>关联待答问题</dt><dd>${renderRelatedQuestions(node, questionById)}</dd></div></dl></div></details>`;
+  return `<details class="node-detail"><summary>详情<span class="visually-hidden">：${bdi(node.title)}（${bdi(node.id)}）</span></summary><div class="node-own"><dl class="node-details"><div><dt>说明</dt><dd>${shown(node.description)}</dd></div><div><dt>验收</dt><dd>${shown(node.acceptance)}</dd></div><div><dt>证据</dt><dd>${shown(node.evidence)}</dd></div><div><dt>来源 ID</dt><dd>${node.inputId === null ? bdi("无") : bdi(node.inputId)}</dd></div><div><dt>问题 ID</dt><dd>${renderIdList(node.questionIds)}</dd></div><div><dt>关联待答问题</dt><dd>${renderRelatedQuestions(node, questionById)}</dd></div></dl></div></details>`;
 }
 
-function renderTree(model, details, categoryIndexes) {
+function renderTree(model, details, categoryIndexes, taskAnchors) {
   if (model.roots.length === 0) {
     return '<p class="muted">当前项目还没有计划节点。</p><ul id="plan-tree" class="tree" aria-label="计划树"></ul>';
   }
@@ -1367,20 +1500,22 @@ function renderTree(model, details, categoryIndexes) {
         ? "点数未确认"
         : `${node.effectivePoints} 点`
       : `${node.stats.completed} / ${node.stats.included} 个叶子完成`;
+    const anchor = taskAnchors.get(node.id);
     const detailMatchLabel = details
       ? '<span class="detail-match-label" hidden>详情中匹配</span>'
       : "";
-    const row = `<span class="summary-primary"><span class="task-title">${bdi(node.title)}</span> <span class="task-id">${bdi(node.id)}</span></span> <span class="summary-meta">${stateLabel(node.state)} <span class="category">${bdi(node.category)}</span> <span class="node-metric">${metric}</span>${detailMatchLabel === "" ? "" : ` ${detailMatchLabel}`}</span>`;
+    const pathLabel = '<span class="path-only-label" hidden>上级</span>';
+    const row = `<span class="summary-primary"><span class="task-title">${bdi(node.title)}</span> <span class="task-id">${bdi(node.id)}</span></span> <span class="summary-meta">${stateLabel(node.state)} <span class="category">${bdi(node.category)}</span> <span class="node-metric">${metric}</span>${detailMatchLabel === "" ? "" : ` ${detailMatchLabel}`} ${pathLabel}</span>`;
     const nodeDetails = details ? renderNodeDetails(node, questionById) : "";
     output.push(
       `<li class="tree-item" data-node-id="${escapeAttribute(node.id)}" data-state="${node.state}" data-category-index="${categoryIndexes.get(node.category)}">`,
     );
     if (leaf) {
-      output.push(`<div class="leaf-node"><div class="task-row">${row}</div></div>${nodeDetails}</li>`);
+      output.push(`<div class="leaf-node"><div class="task-row" id="${anchor.id}" tabindex="-1">${row}</div></div>${nodeDetails}</li>`);
       continue;
     }
     output.push(
-      `<details class="tree-node"${node.depth < 2 ? " open" : ""}><summary class="task-row">${row}</summary>${nodeDetails}<ul class="children">`,
+      `<details class="tree-node"${node.depth < 2 ? " open" : ""}><summary class="task-row" id="${anchor.id}">${row}</summary>${nodeDetails}<ul class="children">`,
     );
     actions.push({
       type: "close",
@@ -1392,6 +1527,33 @@ function renderTree(model, details, categoryIndexes) {
   }
   output.push("</ul>");
   return output.join("");
+}
+
+function renderAttention(model, details, taskAnchors) {
+  const blocked = model.flat.filter((node) => node.state === "blocked");
+  const questionCount = details ? model.openQuestions.length : 0;
+  if (blocked.length === 0 && questionCount === 0) return "";
+
+  let blockedGroup = "";
+  if (blocked.length > 0) {
+    const items = blocked
+      .slice(0, 5)
+      .map((node) => {
+        const anchor = taskAnchors.get(node.id).id;
+        return `<li><a class="attention-task-link" href="#${anchor}" data-blocked-task-link data-task-target="${anchor}"><span>${bdi(node.title)}</span> <span class="task-id">${bdi(node.id)}</span></a></li>`;
+      })
+      .join("");
+    const remaining = blocked.length - 5;
+    const more = remaining > 0
+      ? `<p class="attention-more">另有 ${remaining} 个，用状态筛选查看</p>`
+      : "";
+    blockedGroup = `<div class="attention-group"><h3>受阻任务 ${blocked.length}</h3><ul class="attention-list">${items}</ul>${more}</div>`;
+  }
+
+  const questionGroup = questionCount > 0
+    ? `<div class="attention-group"><h3><a href="#questions-heading">待答问题 ${questionCount}</a></h3></div>`
+    : "";
+  return `<section class="card attention-card" aria-labelledby="attention-heading"><h2 id="attention-heading">需要处理</h2><div class="attention-groups">${blockedGroup}${questionGroup}</div></section>`;
 }
 
 function renderQuestions(questions) {
@@ -1420,6 +1582,12 @@ export function renderPlanHtml(snapshot, options) {
       categories.push(node.category);
     }
   }
+  const taskAnchors = new Map(
+    model.flat.map((node, index) => [
+      node.id,
+      { id: `task-${index + 1}` },
+    ]),
+  );
   const categoryOptions = categories
     .map(
       (category, index) =>
@@ -1467,6 +1635,7 @@ export function renderPlanHtml(snapshot, options) {
 <div class="overview">
 ${renderProgress(model.progress)}
 ${renderStatusOverview(counts)}
+${renderAttention(model, checkedOptions.details, taskAnchors)}
 </div>
 <section class="filters" aria-label="任务筛选">
 <div class="control"><label for="task-search">搜索任务</label><input id="task-search" type="search" autocomplete="off" placeholder="ID、标题、分类或详情"></div>
@@ -1477,7 +1646,7 @@ ${renderStatusOverview(counts)}
 <div class="filter-summary"><span id="filter-count" aria-live="polite">显示 ${model.flat.length} / ${model.flat.length} 项</span><span>筛选不改变上方进度</span></div>
 <section class="content-section" aria-labelledby="tree-heading">
 <div class="section-heading"><h2 id="tree-heading">计划树</h2><p>父子关系表示计划分组，不表示任务依赖。</p></div>
-${renderTree(model, checkedOptions.details, categoryIndexes)}
+${renderTree(model, checkedOptions.details, categoryIndexes, taskAnchors)}
 <div id="empty-results" class="empty-results" hidden><p>没有符合条件的任务</p><button type="button" data-clear-filters>清除筛选</button></div>
 </section>
 ${questions}

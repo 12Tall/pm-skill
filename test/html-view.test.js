@@ -280,11 +280,27 @@ function createPageScriptHarness(script) {
     };
   }
 
-  function makeItem({ parts, detailValues, parent, branch }) {
+  function makeItem({ parts, detailValues, parent, branch, anchorId }) {
     const matchLabel = { hidden: true };
+    const pathLabel = { hidden: true };
+    let item;
     const row = {
+      id: anchorId,
+      focused: false,
+      scrollOptions: null,
+      focus() {
+        this.focused = true;
+      },
+      scrollIntoView(options) {
+        this.scrollOptions = options;
+      },
+      closest(selector) {
+        return selector === ".tree-item" ? item : null;
+      },
       querySelector(selector) {
-        return selector === ".detail-match-label" ? matchLabel : null;
+        if (selector === ".detail-match-label") return matchLabel;
+        if (selector === ".path-only-label") return pathLabel;
+        return null;
       },
       querySelectorAll(selector) {
         return selector === ".task-title, .task-id, .category"
@@ -302,7 +318,7 @@ function createPageScriptHarness(script) {
         return null;
       },
     };
-    const item = {
+    item = {
       dataset: { state: "planned", categoryIndex: "0" },
       hidden: false,
       classList: new FakeClassList(),
@@ -318,7 +334,7 @@ function createPageScriptHarness(script) {
         return null;
       },
     };
-    return { item, tree: branch ? node : null, detail, matchLabel };
+    return { item, row, tree: branch ? node : null, detail, matchLabel, pathLabel };
   }
 
   const root = makeItem({
@@ -326,18 +342,21 @@ function createPageScriptHarness(script) {
     detailValues: ["root detail"],
     parent: null,
     branch: true,
+    anchorId: "task-1",
   });
   const branch = makeItem({
     parts: ["Matching branch", "BRANCH", "产品"],
     detailValues: ["branch detail"],
     parent: root.item,
     branch: true,
+    anchorId: "task-2",
   });
   const leaf = makeItem({
     parts: ["Leaf", "LEAF", "产品"],
     detailValues: ["needle only in details"],
     parent: branch.item,
     branch: false,
+    anchorId: "task-3",
   });
   const items = [root.item, branch.item, leaf.item];
   const tree = {
@@ -362,6 +381,7 @@ function createPageScriptHarness(script) {
   const clear = fakeEventTarget();
   const expand = fakeEventTarget();
   const collapse = fakeEventTarget();
+  const blockedLink = fakeEventTarget({ dataset: { taskTarget: "task-3" } });
   const controls = new Map([
     ["plan-tree", tree],
     ["task-search", search],
@@ -371,6 +391,9 @@ function createPageScriptHarness(script) {
     ["empty-results", empty],
     ["expand-all", expand],
     ["collapse-all", collapse],
+    ["task-1", root.row],
+    ["task-2", branch.row],
+    ["task-3", leaf.row],
   ]);
   const document = {
     documentElement: { classList: new FakeClassList() },
@@ -380,6 +403,7 @@ function createPageScriptHarness(script) {
     querySelectorAll(selector) {
       if (selector === "[data-status-filter]") return statusBoxes;
       if (selector === "[data-clear-filters]") return [clear];
+      if (selector === "[data-blocked-task-link]") return [blockedLink];
       return [];
     },
   };
@@ -390,10 +414,13 @@ function createPageScriptHarness(script) {
     branch,
     leaf,
     search,
+    unfinished,
+    statusBoxes,
     count,
     clear,
     expand,
     collapse,
+    blockedLink,
     window,
   };
 }
@@ -546,7 +573,7 @@ test("rendered HTML is deterministic, calm, escaped, isolated, and hash-CSP prot
   assert.equal(/\sstyle\s*=/.test(first), false);
   assert.equal(/\son[a-z-]+\s*=/i.test(first), false);
   assert.equal(first.includes("<form"), false);
-  assert.equal(first.includes("<a "), false);
+  assert.doesNotMatch(first, /href=["'](?:https?:)?\/\//iu);
   assert.match(first, /default-src 'none'/);
 
   const style = first.match(/<style>([\s\S]*?)<\/style>/)?.[1];
@@ -633,7 +660,7 @@ test("tree source order is row, own detail, then children without CSS reordering
   assert.doesNotMatch(style, /(?:^|\{|;)\s*order\s*:/imu);
 
   const rootStart = html.indexOf('data-node-id="A-ROOT"');
-  const rootSummary = html.indexOf('<summary class="task-row">', rootStart);
+  const rootSummary = html.indexOf('<summary class="task-row" id="task-', rootStart);
   const rootSummaryEnd = html.indexOf("</summary>", rootSummary) + "</summary>".length;
   const rootDetail = html.indexOf('<details class="node-detail">', rootSummaryEnd);
   const rootDetailEnd = html.indexOf("</details>", rootDetail) + "</details>".length;
@@ -648,11 +675,77 @@ test("tree source order is row, own detail, then children without CSS reordering
   const leafStart = html.indexOf('data-node-id="A-DONE"');
   const leafDetail = html.indexOf('<details class="node-detail">', leafStart);
   const leafHtml = html.slice(leafStart, leafDetail);
-  assert.match(leafHtml, /<div class="leaf-node"><div class="task-row">/);
+  assert.match(leafHtml, /<div class="leaf-node"><div class="task-row" id="task-\d+" tabindex="-1">/u);
   assert.ok(leafDetail > leafStart);
   assert.equal(html.slice(leafDetail - "</div></div>".length, leafDetail), "</div></div>");
   assert.equal(leafHtml.includes('class="tree-node"'), false);
   assert.match(html, /A-CANCEL[\s\S]*?点数未确认/u);
+});
+
+test("T-059 renders contextual detail names, actionable overview links, and larger bordered detail controls", (t) => {
+  const project = createFixture(t);
+  const store = new ProjectStore(project);
+  const snapshot = store.snapshot({ rootId: "A-ROOT" });
+  store.close();
+
+  const named = structuredClone(snapshot);
+  named.nodes[0].title = "Primary <unsafe> branch";
+  const html = render(named);
+  const style = html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+  assert.ok(style);
+  assert.match(
+    html,
+    /<summary>详情<span class="visually-hidden">：<bdi>Primary &lt;unsafe&gt; branch<\/bdi>（<bdi>A-ROOT<\/bdi>）<\/span><\/summary>/u,
+  );
+  assert.doesNotMatch(html, /<summary[^>]*\baria-label=/u);
+  assert.match(style, /\.node-detail\s*>\s*summary\s*\{[\s\S]*?min-height:\s*24px/iu);
+  assert.match(style, /\.node-detail\s*>\s*summary\s*\{[\s\S]*?border:\s*1px solid var\(--line-strong\)/iu);
+  assert.match(style, /\.node-detail\s*>\s*summary\s*\{[\s\S]*?color:\s*var\(--text\)/iu);
+  assert.match(style, /@media \(max-width: 560px\)[\s\S]*?\.node-detail\s*>\s*summary\s*\{[\s\S]*?min-height:\s*32px/iu);
+
+  assert.match(html, /<h2 id="attention-heading">需要处理<\/h2>/u);
+  assert.match(html, /受阻任务 1/u);
+  assert.match(html, /待答问题 1/u);
+  const blockedLink = /href="#(task-\d+)" data-blocked-task-link data-task-target="\1"/u.exec(html);
+  assert.ok(blockedLink);
+  assert.match(
+    html,
+    new RegExp(`class="task-row" id="${blockedLink[1]}" tabindex="-1"[^>]*>[\\s\\S]*?A-BLOCK`, "u"),
+  );
+  const attention = html.slice(
+    html.indexOf('<section class="card attention-card"'),
+    html.indexOf("</section>", html.indexOf('<section class="card attention-card"')) + "</section>".length,
+  );
+  assert.equal(attention.includes("Which blocked option should be chosen?"), false);
+
+  const withoutDetails = render(snapshot, false);
+  assert.match(withoutDetails, /受阻任务 1/u);
+  assert.equal(withoutDetails.includes("待答问题 1"), false);
+  assert.equal(withoutDetails.includes("Which blocked option should be chosen?"), false);
+
+  const allBlocked = structuredClone(snapshot);
+  for (const node of flatten(allBlocked.nodes)) node.state = "blocked";
+  const allBlockedHtml = render(allBlocked);
+  const allBlockedAttention = allBlockedHtml.slice(
+    allBlockedHtml.indexOf('<section class="card attention-card"'),
+    allBlockedHtml.indexOf("</section>", allBlockedHtml.indexOf('<section class="card attention-card"')) + "</section>".length,
+  );
+  assert.match(allBlockedAttention, /受阻任务 6/u);
+  assert.match(allBlockedAttention, /另有 1 个，用状态筛选查看/u);
+  const blockedTreeOrder = flatten(snapshot.nodes).map(({ title }) => title);
+  const listedTitles = blockedTreeOrder.slice(0, 5);
+  let offset = -1;
+  for (const title of listedTitles) {
+    const next = allBlockedAttention.indexOf(title, offset + 1);
+    assert.ok(next > offset, `blocked task order is wrong for ${title}`);
+    offset = next;
+  }
+  assert.equal(allBlockedAttention.includes(blockedTreeOrder[5]), false);
+
+  const quiet = structuredClone(snapshot);
+  for (const node of flatten(quiet.nodes)) node.state = "planned";
+  quiet.openQuestions = [];
+  assert.equal(render(quiet).includes('class="card attention-card"'), false);
 });
 
 test("page script opens only matching ancestors and restores tree/detail state", (t) => {
@@ -684,7 +777,7 @@ test("page script opens only matching ancestors and restores tree/detail state",
 
   page.search.value = "needle";
   page.search.dispatch("input");
-  assert.equal(page.count.textContent, "显示 1 / 3 项");
+  assert.equal(page.count.textContent, "匹配 1 / 3 项，另显示 2 个上级");
   assert.equal(page.root.tree.open, true);
   assert.equal(page.branch.tree.open, true);
   assert.equal(page.root.detail.open, false);
@@ -693,9 +786,13 @@ test("page script opens only matching ancestors and restores tree/detail state",
   assert.equal(page.leaf.matchLabel.hidden, false);
   assert.equal(page.root.item.classList.contains("path-only"), true);
   assert.equal(page.branch.item.classList.contains("path-only"), true);
+  assert.equal(page.root.pathLabel.hidden, false);
+  assert.equal(page.branch.pathLabel.hidden, false);
+  assert.equal(page.leaf.pathLabel.hidden, true);
 
   page.search.value = "matching";
   page.search.dispatch("input");
+  assert.equal(page.count.textContent, "匹配 1 / 3 项，另显示 1 个上级");
   assert.equal(page.root.tree.open, true);
   assert.equal(page.branch.tree.open, false);
   assert.equal(page.branch.matchLabel.hidden, true);
@@ -732,6 +829,41 @@ test("page script opens only matching ancestors and restores tree/detail state",
   assert.equal(page.root.detail.open, false);
   assert.equal(page.branch.detail.open, true);
   assert.equal(page.leaf.detail.open, false);
+
+  const statusPage = createPageScriptHarness(script);
+  const done = statusPage.statusBoxes.find((box) => box.value === "done");
+  const cancelled = statusPage.statusBoxes.find((box) => box.value === "cancelled");
+  done.checked = false;
+  cancelled.checked = true;
+  statusPage.unfinished.checked = true;
+  statusPage.unfinished.dispatch("change");
+  assert.equal(done.checked, false);
+  assert.equal(done.disabled, true);
+  assert.equal(cancelled.checked, false);
+  assert.equal(cancelled.disabled, true);
+  statusPage.unfinished.checked = false;
+  statusPage.unfinished.dispatch("change");
+  assert.equal(done.checked, false);
+  assert.equal(done.disabled, false);
+  assert.equal(cancelled.checked, true);
+  assert.equal(cancelled.disabled, false);
+  statusPage.unfinished.checked = true;
+  statusPage.unfinished.dispatch("change");
+  statusPage.clear.dispatch("click");
+  assert.equal(statusPage.unfinished.checked, false);
+  assert.ok(statusPage.statusBoxes.every((box) => box.checked && !box.disabled));
+
+  const linkedPage = createPageScriptHarness(script);
+  linkedPage.search.value = "root detail";
+  linkedPage.search.dispatch("input");
+  assert.equal(linkedPage.leaf.item.hidden, true);
+  linkedPage.blockedLink.dispatch("click");
+  assert.equal(linkedPage.search.value, "");
+  assert.equal(linkedPage.count.textContent, "显示 3 / 3 项");
+  assert.equal(linkedPage.root.tree.open, true);
+  assert.equal(linkedPage.branch.tree.open, true);
+  assert.equal(linkedPage.leaf.row.focused, true);
+  assert.equal(linkedPage.leaf.row.scrollOptions?.block, "nearest");
 });
 
 test("no-details rendering omits every detail and question sentinel from source", (t) => {
