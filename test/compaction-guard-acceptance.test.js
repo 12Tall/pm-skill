@@ -428,17 +428,19 @@ test("both named extension paths export a factory and register the required comm
   }
 });
 
-test("the host guard imports only Node built-ins and the contracted pure policy module", () => {
+test("the host guard imports only the contracted core modules", () => {
   const source = readFileSync(GUARD_PATH, "utf8");
   const specifiers = [
     ...source.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)["']([^"']+)["']/gu),
   ].map((match) => match[1]);
+  const allowed = new Set([
+    "../../src/compaction-policy.js",
+    "../../src/session-checkpoint.js",
+  ]);
   assert.ok(specifiers.includes("../../src/compaction-policy.js"));
+  assert.ok(specifiers.includes("../../src/session-checkpoint.js"));
   for (const specifier of specifiers) {
-    assert.ok(
-      specifier.startsWith("node:") || specifier === "../../src/compaction-policy.js",
-      `unexpected guard dependency: ${specifier}`,
-    );
+    assert.ok(allowed.has(specifier), `unexpected guard dependency: ${specifier}`);
   }
 });
 

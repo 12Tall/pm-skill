@@ -24,7 +24,7 @@ flowchart LR
 | 权限 | `read-only`：只读工具+只读挂载；`write`：可改`cwd` | 由命令自己的参数和权限决定；模式名不保证权限 |
 | 沙箱 | `bwrap`（默认，仅Linux）或`none` | 无本工具沙箱；`agent`明确要求`bwrap`会拒绝 |
 | 任务说明 | `--prompt-file`必填 | agent必填；`{prompt}`走argv，否则走stdin；显式命令仍可不填 |
-| 成功条件 | 退出0 ∧ 会话正常结束 ∧ 实际模型匹配 ∧ 有回复 | 退出0 |
+| 成功条件 | 退出0 ∧ 会话正常结束 ∧ 实际模型匹配 ∧ 有回复 | 登记的agent：退出0且有非空白回复；显式`-- COMMAND`：退出0 |
 
 ## `run`：一个任务
 
@@ -189,7 +189,8 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | `timeout` / `stopped` | 到时 / 被用户或`--max-time`停止 |
 | `spawn_failed` / `exit_nonzero` | 命令无法启动 / 非零退出 |
 | `prompt_unreadable` | 本轮读不到`promptFile` |
-| `model_error` `wrong_model` `not_settled` `aborted` `empty_output` `malformed_output` | 仅pi：模型或会话未正常完成 |
+| `model_error` `wrong_model` `not_settled` `aborted` `malformed_output` | 仅pi：模型或会话未正常完成 |
+| `empty_output` | pi或登记的agent退出0但回复只有空白；显式`-- COMMAND`不做此判断 |
 
 ## 写任务说明
 

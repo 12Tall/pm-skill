@@ -155,13 +155,15 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 支持Agent Skills的工具 | 安装整个目录，保留相对布局 |
 | 其它 | 让宿主读取`SKILL.md`并使用相同CLI；可靠性须自行验证 |
 
-可移植的是说明、数据格式和CLI，不是自动压缩。pi以外宿主的自动压缩未实现。
+可移植的是说明、数据格式和CLI；自动压缩仍要逐宿主启用。当前只提供pi扩展与Antigravity CLI命令钩子，其它宿主未实现。
 
-## 本仓库开发用70%压缩
+## 70%压缩适配
 
-| 项 | 状态 |
-| --- | --- |
-| 阈值 | 70% |
-| 同一session上限 | 自动 + 手动 ≤ 5次 |
-| 实现 | 仅pi扩展，见[压缩次数上限](compaction-limit.md) |
-| 其它宿主 | 未实现，不因v3配置而自动获得 |
+| 项 | pi | Antigravity CLI |
+| --- | --- | --- |
+| 阈值 | 本仓库开发设置为70% | 启动时使用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` |
+| 同一session上限 | 自动 + 手动 ≤ 5次 | 只数真实`CHECKPOINT`，≤ 5次 |
+| 实现 | 扩展 | 项目`PreInvocation`命令钩子 |
+| 启用 | 见[压缩次数上限](compaction-limit.md) | 同左；v3配置不会自动安装钩子 |
+
+其它宿主未实现，不因v3配置而自动获得。

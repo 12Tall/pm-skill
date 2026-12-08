@@ -828,6 +828,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
   const task = validateTask(taskValue);
   const options = validateRunOptions(optionsValue);
   const isCommand = commandTask(task);
+  const isAgentCommand = isCommand && agentPromptIndex !== undefined;
   if (
     isCommand &&
     agentPromptIndex !== undefined &&
@@ -1001,6 +1002,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
     else if (timedOut) reason = "timeout";
     else if (spawnFailed) reason = "spawn_failed";
     else if (exitCode !== 0 || closeSignal !== null) reason = "exit_nonzero";
+    else if (isAgentCommand && stdout.trim().length === 0) reason = "empty_output";
     return {
       ok: reason === null,
       reason,

@@ -22,6 +22,7 @@ import {
   buildSandboxArgv,
   buildWorkerArgv,
   createEventReader,
+  markAgentPromptIndex,
   runWorker,
   validateTask,
 } from "../src/headless.js";
@@ -808,6 +809,41 @@ test("runWorker executes arbitrary commands with prompt placeholders or stdin", 
     args: ["stdin"],
     stdin: "sent on stdin",
   });
+});
+
+test("registered agents reject blank exit-zero output while direct commands remain successful", async (t) => {
+  const directory = temporaryDirectory(t);
+  const command = {
+    command: [process.execPath, "-e", "process.stdout.write(' \\n '); process.stderr.write('diagnostic')"],
+    cwd: directory,
+    prompt: "agent prompt",
+    timeoutSeconds: 10,
+  };
+
+  const direct = await runWorker(command);
+  assert.equal(direct.ok, true);
+  assert.equal(direct.reason, null);
+  assert.equal(direct.stderr, "diagnostic");
+  assert.equal(direct.exitCode, 0);
+
+  const agent = validateTask(command);
+  markAgentPromptIndex(agent, -1);
+  const empty = await runWorker(agent);
+  assert.equal(empty.ok, false);
+  assert.equal(empty.reason, "empty_output");
+  assert.equal(empty.stderr, "diagnostic");
+  assert.equal(empty.exitCode, 0);
+
+  const nonzeroAgent = validateTask({
+    command: [process.execPath, "-e", "process.exitCode = 7"],
+    cwd: directory,
+    prompt: "agent prompt",
+    timeoutSeconds: 10,
+  });
+  markAgentPromptIndex(nonzeroAgent, -1);
+  const nonzero = await runWorker(nonzeroAgent);
+  assert.equal(nonzero.reason, "exit_nonzero");
+  assert.equal(nonzero.exitCode, 7);
 });
 
 test("runWorker tolerates child EPIPE and supports abort before and during a command", async (t) => {
