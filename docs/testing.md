@@ -91,7 +91,7 @@ TMPDIR="$RUN_ROOT/tmp" TMP="$RUN_ROOT/tmp" TEMP="$RUN_ROOT/tmp" npm test
 
 | 变量（规范化绝对路径） | 要求 |
 | --- | --- |
-| `PM_SKILL_BUNDLE` | 已存在的技能包，含`src/project-cli.js` |
+| `PM_SKILL_BUNDLE` | 已存在的技能包，含`src/project-cli.js`；运行配置旅程须用当前提交的干净导出，见下 |
 | `PM_JOURNEY_ROOT` | 父目录已存在，自身不存在；每次运行换新的 |
 
 ```sh
@@ -113,7 +113,7 @@ npm run test:journey
 | 旅程根已存在 |
 | 旅程根与技能包或测试cwd重叠、互相包含 |
 
-两个补充套件不在任何npm入口内，各用一个全新的根：
+补充套件不在任何npm入口内，各用一个全新的根：
 
 | 套件 | 验证 | 不验证 |
 | --- | --- | --- |
@@ -125,12 +125,21 @@ PM_SKILL_BUNDLE="$BUNDLE" \
 PM_JOURNEY_ROOT="$JOURNEY_PARENT/node-22-boundaries-001" \
   node --test --test-reporter=tap test/skill-journey-boundaries.test.js
 
-PM_SKILL_BUNDLE="$BUNDLE" \
+# 运行配置旅程：技能包就是当前的干净导出
+PM_SKILL_BUNDLE="$CLEAN_EXPORT" \
 PM_JOURNEY_ROOT="$JOURNEY_PARENT/node-22-runtime-onboarding-001" \
   node --test --test-reporter=tap test/runtime-onboarding-journey.test.js
+
+# 独立验收：旅程根的路径必须含空格和中文
+PM_SKILL_BUNDLE="$CLEAN_EXPORT" \
+PM_JOURNEY_ROOT="$JOURNEY_PARENT/合成 旅程-001" \
+  node --test --test-reporter=tap test/runtime-onboarding-journey-acceptance.test.js
 ```
 
-T018包是固定的历史输入，不重建。
+| 技能包 | 用于 | 原因 |
+| --- | --- | --- |
+| T018包（固定的历史输入，不重建） | `skill-journey*` | 项目CLI旅程 |
+| 当前提交的干净导出 | `runtime-onboarding-journey*` | T018包只接受旧阈值0.5，测试按现行0.7 |
 
 ## 结果边界
 
