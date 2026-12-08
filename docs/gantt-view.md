@@ -12,6 +12,8 @@ flowchart LR
 node /绝对路径/pm-skill/src/html-cli.js gantt --project /绝对路径/我的项目
 ```
 
+需要考虑依赖、负责人和并行位置时，使用[排期命令](schedule.md)；本页现有串行输出不变。
+
 | 想要 | 选项 |
 | --- | --- |
 | 换位置 | `--out /路径/gantt.html`（默认`<项目>/.pm/gantt.html`） |

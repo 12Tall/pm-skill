@@ -21,6 +21,7 @@ flowchart LR
 | [仓库视图测试](repo-view.md#分享前) | Git读取、页面、导出 | 三个文件 |
 | [备份恢复测试](backup.md#范围) | 备份、检查、恢复 | 两个文件 |
 | [甘特网页测试](gantt-view.md#结果) | 日期规则与页面 | 三个文件 |
+| [排期测试](schedule.md#测试) | 依赖、负责人、并行、顺序与CLI | `test/schedule.test.js`、`test/schedule-acceptance.test.js` |
 | [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
 | [四种网页统一测试](tasks/041-html-suite.md) | 离线、转义、筛选、写入、可复现 | `test/html-suite-acceptance.test.js` |
 | [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js` |

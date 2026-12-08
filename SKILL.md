@@ -25,6 +25,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
 | [仓库文件网页](docs/repo-view.md)（只读） | `src/html-cli.js repo` |
 | [甘特网页](docs/gantt-view.md)（只读；日期自动估算，不是承诺） | `src/html-cli.js gantt` |
+| [依赖、负责人和并行排期](docs/schedule.md)（只读估算，不是承诺） | `src/schedule-cli.js plan` |
 | [数据库ER网页](docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
@@ -49,7 +50,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 工时/资源排期、按计划自动判断或登记任务类型、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；`kind-suggest`只给关键词建议，仍须用户确认并用`kind.set`登记 |
+| 工时与休息日排期、按计划自动判断或登记任务类型、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按依赖、负责人和并行位置只读排期；`kind-suggest`只给关键词建议，仍须用户确认并用`kind.set`登记 |
 
 | 路径 | 含义 |
 | --- | --- |
