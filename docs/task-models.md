@@ -46,14 +46,15 @@ node src/cli.js defaults --host claude-code --preset current > runtime-current-v
 
 ## 第3版结构
 
-| 根字段 | 规则 |
+| 第3版结构 | 规则 |
 | --- | --- |
-| `schemaVersion` | 固定`3` |
-| `hosts` | 1–16个宿主名；多个宿主都列在这里；新增宿主须重新提案并确认 |
-| `compaction` | 阈值固定`0.7`；只是能力声明 |
-| `agents` | 0–16个用户登记的命令智能体 |
-| `taskModels` | 恰好8类 |
-| `evolution` | `null`或本仓库自进化的`scheduler/implementer/tester` |
+| 配置根对象 | 第3版候选的完整根对象 |
+| ├─&nbsp;`schemaVersion` | 固定`3` |
+| ├─&nbsp;`hosts` | 1–16个宿主名；多个宿主都列在这里；新增宿主须重新提案并确认 |
+| ├─&nbsp;`compaction` | 阈值固定`0.7`；只是能力声明 |
+| ├─&nbsp;`agents` | 0–16个用户登记的命令智能体 |
+| ├─&nbsp;`taskModels` | 恰好8类 |
+| └─&nbsp;`evolution` | `null`或本仓库自进化的`scheduler/implementer/tester` |
 
 第3版没有`host`、`dispatchMode`或根级`scheduler/implementer/tester`。
 

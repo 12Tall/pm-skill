@@ -19,6 +19,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 可用 | 入口 |
 | --- | --- |
 | 建档、来源、澄清、计划树、门禁、审计、简报 | `src/project-cli.js` |
+| [计划树形表格](docs/tree-table.md)（只读Markdown或终端文字） | `src/tree-table-cli.js plan` / `json` |
 | 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
@@ -52,7 +53,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | `<技能目录>` | 已审查提交的干净目录，见[上手指南](docs/getting-started.md) |
 | `--project <根目录>` | 被管理的项目，必须显式指定 |
-| `<根目录>/.pm/project.sqlite` | 该项目的库，运行配置在同库独立表；先确认Git已忽略`.pm/`，CLI不代改 |
+| └─&nbsp;`<根目录>/.pm/project.sqlite` | 该项目的库，运行配置在同库独立表；先确认Git已忽略`.pm/`，CLI不代改 |
 
 | 始终遵守 | |
 | --- | --- |
@@ -63,7 +64,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 密钥 | 不读取、不打印 |
 | 历史测试数字 | 只属于当时版本，见[README](README.md#运行要求与验证范围)；不外推到其它系统/宿主 |
 | 本地过程记录 | 不当作产品成果 |
-| 表达 | 优先用图、表、公式，少用大段文字 |
+| 表达 | 优先用图、表、公式，少用大段文字；有上下级的数据优先用树形表格，没有上下级的用普通表格 |
 
 ## 按需读取
 
@@ -76,6 +77,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 建档、需求/澄清、计划变更、恢复、依赖影响 | [项目数据协议](docs/project-database.md) |
 | 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md)、[任务模型](docs/task-models.md) |
 | 工作量与进度 | [工作量协议](docs/workload.md) |
+| 用Markdown或终端文字查看、展示计划 | [树形表格](docs/tree-table.md)；贴到外面前检查私人信息与`@名字` |
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
 | 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
@@ -109,13 +111,15 @@ info ─┬─ 成功 ───────────────► dbPath �
 | 8 | `cli.js model --db <dbPath> --host <实际宿主> --revision <运行版本> --kind <类型>` | 读取明确类型；工具不自动判断 |
 | 9 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
 
-| 候选字段 | 规则 |
+| 第3版候选 | 规则 |
 | --- | --- |
-| `hosts` | 列出全部宿主；新增宿主须重新提案并确认 |
-| `taskModels` | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
-| `agents` | 可登记任意argv命令；无本工具沙箱；命令须原样展示，不能含密钥 |
-| `evolution` | `team`提供本仓库自进化模型；`current`为`null` |
-| 压缩能力 | 阈值固定0.7（仅第1版已存的0.5仍有效）；未核验填`unknown` |
+| 配置根对象 | 以下字段共同组成第3版候选 |
+| ├─&nbsp;`schemaVersion` | 固定`3` |
+| ├─&nbsp;`hosts` | 列出全部宿主；新增宿主须重新提案并确认 |
+| ├─&nbsp;`taskModels` | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
+| ├─&nbsp;`agents` | 可登记任意argv命令；无本工具沙箱；命令须原样展示，不能含密钥 |
+| ├─&nbsp;`evolution` | `team`提供本仓库自进化模型；`current`为`null` |
+| └─&nbsp;`compaction` | 阈值固定0.7（仅第1版已存的0.5仍有效）；未核验填`unknown` |
 | `config/runtime.example.json` | 第1版开发快照，不是默认批准，也不含任务类型配置 |
 
 | 模型边界 | 规则 |

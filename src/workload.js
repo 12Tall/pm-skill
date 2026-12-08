@@ -460,15 +460,27 @@ function analyzeTree(records) {
     }
   }
   const colors = new Map();
-  function visit(id) {
-    const color = colors.get(id) ?? 0;
-    if (color === 1) throw codedError("TREE_CYCLE", "plan tree contains a cycle");
-    if (color === 2) return;
-    colors.set(id, 1);
-    for (const child of children.get(id)) visit(child);
-    colors.set(id, 2);
+  for (const row of records) {
+    if (colors.get(row.id) === 2) continue;
+    const pending = [{ id: row.id, childIndex: 0 }];
+    while (pending.length > 0) {
+      const current = pending[pending.length - 1];
+      if ((colors.get(current.id) ?? 0) === 0) colors.set(current.id, 1);
+      const childIds = children.get(current.id);
+      if (current.childIndex < childIds.length) {
+        const childId = childIds[current.childIndex];
+        current.childIndex += 1;
+        const childColor = colors.get(childId) ?? 0;
+        if (childColor === 1) {
+          throw codedError("TREE_CYCLE", "plan tree contains a cycle");
+        }
+        if (childColor === 0) pending.push({ id: childId, childIndex: 0 });
+        continue;
+      }
+      colors.set(current.id, 2);
+      pending.pop();
+    }
   }
-  for (const row of records) visit(row.id);
   return { byId, children };
 }
 
@@ -512,20 +524,24 @@ export function readProgress(db, rootId, extensionPresent) {
   }
 
   const selected = [];
-  function collectLeaves(id) {
+  const pending = [];
+  if (rootId === null) {
+    for (let index = records.length - 1; index >= 0; index -= 1) {
+      if (records[index].parent_id === null) pending.push(records[index].id);
+    }
+  } else {
+    pending.push(rootId);
+  }
+  while (pending.length > 0) {
+    const id = pending.pop();
     const childIds = children.get(id);
     if (childIds.length === 0) {
       selected.push(id);
-      return;
+      continue;
     }
-    for (const childId of childIds) collectLeaves(childId);
-  }
-  if (rootId === null) {
-    for (const row of records) {
-      if (row.parent_id === null) collectLeaves(row.id);
+    for (let index = childIds.length - 1; index >= 0; index -= 1) {
+      pending.push(childIds[index]);
     }
-  } else {
-    collectLeaves(rootId);
   }
   selected.sort();
 

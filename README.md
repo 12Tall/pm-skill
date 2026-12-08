@@ -25,6 +25,7 @@ flowchart LR
 | 按8种任务类型选择模型、强度或登记命令 | [任务模型](docs/task-models.md) | 首次先选`team/current`并逐类确认；agent命令无本工具沙箱 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
+| 计划树生成Markdown或终端树形表格 | [树形表格](docs/tree-table.md) | 只读文字；Markdown不能折叠 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
 | 负责人：每人的任务与点数、谁都没领的任务 | [负责人](docs/project-database.md#负责人) | 文字标签；不是账号、权限或派工 |
 | 计划范围与基线对比：新增、移除、修改、点数变化 | [范围对比](docs/scope-baseline.md) | 基线是你选的备份；不预测日期 |
