@@ -165,6 +165,7 @@ function previewResult(request) {
     role: request.role,
     taskId: request.taskId,
     model: request.model,
+    ...(Object.hasOwn(request, "effort") ? { effort: request.effort } : {}),
     maxBudgetUsd: request.maxBudgetUsd,
     files: request.files.map(({ path, bytes, sha256 }) => ({
       path,

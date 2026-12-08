@@ -1,7 +1,12 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { validateConfig } from "./runtime-config.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import {
+  TASK_KINDS,
+  defaultTaskModels,
+  selectTaskModel,
+} from "./task-models.js";
 
 const COMMAND_OPTIONS = {
   propose: { required: ["db", "config"], allowed: ["db", "config"] },
@@ -16,6 +21,11 @@ const COMMAND_OPTIONS = {
     allowed: ["db", "host", "revision"],
   },
   history: { required: ["db"], allowed: ["db"] },
+  defaults: { required: ["host"], allowed: ["host"] },
+  model: {
+    required: ["db", "host", "revision", "kind"],
+    allowed: ["db", "host", "revision", "kind"],
+  },
 };
 
 function cliError(code, message) {
@@ -26,7 +36,7 @@ function cliError(code, message) {
 
 function helpPayload() {
   return {
-    usage: "node src/cli.js <propose|show|confirm|revoke|check|history> --db PATH [options]",
+    usage: "node src/cli.js <propose|show|confirm|revoke|check|history|defaults|model> [options]",
     commands: {
       propose: "--db PATH --config FILE",
       show: "--db PATH",
@@ -34,6 +44,8 @@ function helpPayload() {
       revoke: "--db PATH --reason TEXT",
       check: "--db PATH --host HOST --revision N",
       history: "--db PATH",
+      defaults: "--host HOST",
+      model: "--db PATH --host HOST --revision N --kind KIND",
     },
   };
 }
@@ -52,6 +64,19 @@ function exactHost(value) {
     value.length > 80
   ) {
     throw cliError("INVALID_ARGUMENT", "host is invalid");
+  }
+  return value;
+}
+
+function normalizedHost(value) {
+  const host = normalizedString(value, "host");
+  if (host.length > 80) throw cliError("INVALID_ARGUMENT", "host is invalid");
+  return host;
+}
+
+function parseKind(value) {
+  if (typeof value !== "string" || !TASK_KINDS.includes(value)) {
+    throw cliError("INVALID_ARGUMENT", "kind is invalid");
   }
   return value;
 }
@@ -123,8 +148,23 @@ function readConfig(path) {
 }
 
 function prepareOperation(command, options) {
-  const dbPath = normalizedString(options.db, "db");
+  if (command === "defaults") {
+    const host = normalizedHost(options.host);
+    return {
+      direct: validateConfig({
+        schemaVersion: 2,
+        host,
+        dispatchMode: "host",
+        scheduler: { provider: "openai-codex", model: "gpt-6-astra" },
+        implementer: { provider: "openai-codex", model: "gpt-5.6-sol" },
+        tester: { provider: "openai-codex", model: "gpt-5.6-sol" },
+        compaction: { threshold: 0.7, capability: "unknown" },
+        taskModels: defaultTaskModels(host),
+      }),
+    };
+  }
 
+  const dbPath = normalizedString(options.db, "db");
   switch (command) {
     case "propose": {
       const configPath = normalizedString(options.config, "config");
@@ -156,6 +196,18 @@ function prepareOperation(command, options) {
     }
     case "history":
       return { dbPath, execute: (store) => store.history() };
+    case "model": {
+      const host = exactHost(options.host);
+      const revision = parseRevision(options.revision);
+      const kind = parseKind(options.kind);
+      return {
+        dbPath,
+        mustExist: true,
+        readOnly: true,
+        execute: (store) =>
+          selectTaskModel(store.assertConfirmed({ host, revision }), kind),
+      };
+    }
     default:
       throw cliError("INVALID_ARGUMENT", "unknown command");
   }
@@ -166,9 +218,15 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
 
   const operation = prepareOperation(parsed.command, parsed.options);
+  if (Object.hasOwn(operation, "direct")) return operation.direct;
+  if (operation.mustExist && !existsSync(operation.dbPath)) {
+    throw cliError("NOT_INITIALIZED", "project database is not initialized");
+  }
   prepareSqliteCli();
   const { RuntimeStore } = await import("./store.js");
-  const store = new RuntimeStore(operation.dbPath);
+  const store = new RuntimeStore(operation.dbPath, {
+    readOnly: operation.readOnly === true,
+  });
   try {
     return operation.execute(store);
   } finally {
@@ -188,7 +246,10 @@ function printFailure(error) {
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   try {
-    process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);
+    const argv = process.argv.slice(2);
+    const result = await run(argv);
+    const indentation = argv[0] === "defaults" ? 2 : undefined;
+    process.stdout.write(`${JSON.stringify(result, null, indentation)}\n`);
   } catch (error) {
     printFailure(error);
     process.exitCode = 1;

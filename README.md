@@ -21,7 +21,8 @@ flowchart LR
 
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
-| 运行配置：提案、确认、撤销、检查 | [运行配置](docs/runtime-onboarding.md) | 不验证模型可用性，不自动派工 |
+| 运行配置：提案、确认、撤销、检查 | [运行配置](docs/runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
+| 按8种任务类型选择模型与强度 | [任务模型](docs/task-models.md) | 默认值须逐类确认；`via: host/advisor`不由无头入口自动调用 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
@@ -40,7 +41,7 @@ flowchart LR
 | SQLite表结构导出为离线ER网页：外键、筛选 | [数据库ER网页](docs/er-view.md) | 只读结构，不含行数据；文件由你指定 |
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
-| 无头子智能体：任意命令、时限、并发、多任务、循环、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；自选命令使用当前用户权限 |
+| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`解析、运行中插入任务与冲突检查、有余量时自动并行 | [使用说明](docs/headless.md) | pi预设默认沙箱（Linux）；`kind`仅接受`via: pi` |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi每session最多5次压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | 仅pi扩展；本仓库已启用，其它项目自行启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
@@ -55,7 +56,7 @@ flowchart LR
 | --- | --- |
 | 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
 | 工时、资源排期 | 未实现；带`--file`的依赖查询不保存依赖、不推断计划父子边，也不提供排期或执行决策 |
-| 按计划自动派工 | 未实现 |
+| 按计划自动判断类型并派工 | 未实现；现有`kind`必须由派工者明确填写 |
 | 暂停运行中的任务 | 未实现；[队列](docs/headless.md#queue运行中插入任务)只能保持未启动的任务 |
 | pi以外宿主的压缩策略 | 未实现；pi见下表 |
 | 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |
@@ -96,7 +97,7 @@ sequenceDiagram
   participant A as 智能体
   participant D as 项目数据库
   A->>D: 读取现有项目（不覆盖）
-  A->>U: 展示宿主、调度、模型候选
+  A->>U: 逐类展示8种任务的via、模型与强度候选
   U->>A: 确认
   loop 每轮
     U->>A: 需求原话

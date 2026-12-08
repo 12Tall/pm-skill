@@ -17,12 +17,17 @@ import {
   runWorker as defaultRunWorker,
   validateTask,
 } from "./headless.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
+import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const JOB_KEYS = [
   "name",
   "cli",
   "model",
+  "effort",
+  "kind",
+  "project",
   "mode",
   "cwd",
   "prompt",
@@ -160,22 +165,78 @@ export function validateJobs(value, optionsValue) {
       promptFile = resolveJobPath(baseDir, job.promptFile);
     }
 
+    const hasKind = Object.hasOwn(job, "kind");
+    const hasProject = Object.hasOwn(job, "project");
+    if (hasKind !== hasProject) {
+      throw invalid("job.kind and job.project must be used together");
+    }
+    if (hasKind) {
+      if (!TASK_KINDS.includes(job.kind)) throw invalid("job.kind is invalid");
+      if (typeof job.project !== "string" || !isAbsolute(job.project)) {
+        throw invalid("job.project must be an absolute path");
+      }
+      if (
+        Object.hasOwn(job, "command") ||
+        Object.hasOwn(job, "model") ||
+        Object.hasOwn(job, "effort")
+      ) {
+        throw invalid("job.kind cannot be used with model, effort, or command");
+      }
+    }
+
     const taskValue = {};
     for (const key of JOB_KEYS) {
-      if (key === "name" || key === "promptFile" || !Object.hasOwn(job, key)) continue;
+      if (
+        key === "name" ||
+        key === "promptFile" ||
+        key === "kind" ||
+        key === "project" ||
+        !Object.hasOwn(job, key)
+      ) {
+        continue;
+      }
       taskValue[key] = job[key];
     }
+    if (hasKind) taskValue.model = "pending/model";
     taskValue.cwd = resolveJobPath(baseDir, taskValue.cwd);
     if (hasPromptFile) taskValue.prompt = "prompt loaded from file";
     const task = validateTask(taskValue);
+    if (hasKind) delete task.model;
+    const dispatch = hasKind ? { kind: job.kind, project: job.project } : {};
     if (hasPromptFile) {
       const { prompt: _prompt, ...withoutPrompt } = task;
-      return { name: job.name, ...withoutPrompt, promptFile };
+      return { name: job.name, ...withoutPrompt, ...dispatch, promptFile };
     }
-    return { name: job.name, ...task };
+    return { name: job.name, ...task, ...dispatch };
   });
 
   return { jobs };
+}
+
+export function resolveJobsTaskModels(jobs) {
+  if (jobs.some((job) => Object.hasOwn(job, "kind"))) prepareSqliteCli();
+  return jobs.map((job) => {
+    if (!Object.hasOwn(job, "kind")) {
+      return {
+        ...job,
+        ...(Object.hasOwn(job, "command") ? { command: [...job.command] } : {}),
+      };
+    }
+    const selected = resolveTaskModel({ project: job.project, kind: job.kind });
+    if (selected.via !== "pi") {
+      throw codedError(
+        "KIND_NOT_HEADLESS",
+        "task kind is not configured for headless pi",
+      );
+    }
+    const resolved = {
+      ...job,
+      model: `${selected.provider}/${selected.model}`,
+      effort: selected.effort,
+    };
+    delete resolved.project;
+    return resolved;
+  });
 }
 
 function nonNegativeInteger(value, fallback, name) {
@@ -379,6 +440,8 @@ function thrownReason(error) {
 function materializeTask(job) {
   const task = { ...job };
   delete task.name;
+  delete task.kind;
+  delete task.project;
   if (Object.hasOwn(task, "command")) task.command = [...task.command];
   if (Object.hasOwn(job, "promptFile")) {
     delete task.promptFile;
@@ -394,7 +457,7 @@ function materializeTask(job) {
 }
 
 function publicResult(round, job, result, out) {
-  return {
+  const visible = {
     round,
     name: job.name,
     ok: result.ok === true,
@@ -416,14 +479,20 @@ function publicResult(round, job, result, out) {
             cost: Number.isFinite(result.usage.cost) ? result.usage.cost : 0,
           }
         : zeroUsage(),
-    out,
   };
+  if (Object.hasOwn(job, "kind")) {
+    visible.kind = job.kind;
+    visible.effort = job.effort;
+  }
+  visible.out = out;
+  return visible;
 }
 
 export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
   const document = Array.isArray(jobsValue) ? { jobs: jobsValue } : jobsValue;
-  const normalized = validateJobs(document, { baseDir: "/" });
+  const checked = validateJobs(document, { baseDir: "/" });
   const options = validateRunOptions(optionsValue);
+  const normalized = { jobs: resolveJobsTaskModels(checked.jobs) };
   const deps = validateDeps(depsValue);
   const gitDirs = new Map(
     normalized.jobs.map((job) => [

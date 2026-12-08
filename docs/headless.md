@@ -17,7 +17,7 @@ flowchart LR
 
 | | pi预设 | 自选命令 |
 | --- | --- | --- |
-| 写法 | `--model P/ID --mode read-only\|write` | `-- COMMAND ARGS...` |
+| 写法 | `--model P/ID [--effort E]`，或`--kind K --project ROOT` | `-- COMMAND ARGS...` |
 | 能用的CLI | pi | 任意 |
 | 权限 | `read-only`：只读工具+只读挂载；`write`：可改`--cwd` | 由命令自己的参数决定 |
 | 沙箱 | `--sandbox bwrap`（默认，仅Linux）或`none` | 无，使用当前用户权限 |
@@ -29,9 +29,13 @@ flowchart LR
 ```sh
 H=/绝对路径/pm-skill/src/headless-cli.js
 
-# pi，只读
+# pi，只读；显式模型与强度
 node $H run --cwd /repo --out /tmp/a.md --prompt-file task.txt \
-  --model openai-codex/gpt-5.6-sol --mode read-only
+  --model openai-codex/gpt-5.6-sol --effort high --mode read-only
+
+# 按已确认的任务类型解析（只接受via: pi）
+node $H run --cwd /repo --out /tmp/kind.md --prompt-file task.txt \
+  --kind write --project /project --mode write
 
 # Claude Code，计划模式
 node $H run --cwd /repo --out /tmp/b.md --prompt-file task.txt -- \
@@ -46,6 +50,8 @@ node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 | `--timeout` | 秒，`0`=不限时 | 1800 |
 | `--out` | 新文件，在`--cwd`之外 | 必填 |
 | `--sandbox` | `bwrap` / `none`，仅pi | `bwrap` |
+| `--effort` | `low` / `medium` / `high` / `xhigh` / `max`；仅显式`--model` | 省略 |
+| `--kind` + `--project` | 代替`--model`；任务类型由派工者明确填写 | 省略 |
 
 ## `jobs`：多任务与循环
 
@@ -61,7 +67,9 @@ flowchart LR
 ```json
 {"jobs": [
   {"name": "review", "cwd": "/repo", "promptFile": "review.txt",
-   "cli": "pi", "model": "openai-codex/gpt-5.6-sol", "mode": "read-only"},
+   "cli": "pi", "model": "openai-codex/gpt-5.6-sol", "effort": "high", "mode": "read-only"},
+  {"name": "write", "cwd": "/repo", "promptFile": "write.txt",
+   "cli": "pi", "kind": "write", "project": "/project", "mode": "write"},
   {"name": "second-opinion", "cwd": "/repo", "promptFile": "review.txt",
    "command": ["claude", "-p", "--permission-mode", "plan", "{prompt}"]},
   {"name": "tests", "cwd": "/repo", "command": ["npm", "test"], "timeoutSeconds": 0}
@@ -89,7 +97,7 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
     └── review.stderr.txt      有错误输出时才有
 ```
 
-`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。
+`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`的整份任务文件会在第一个进程启动前解析一次；全部成功才启动，以后各轮不重解析。
 
 ## `queue`：运行中插入任务
 
@@ -112,7 +120,7 @@ node $H queue status --dir /tmp/q1
 node $H queue decide --dir /tmp/q1 --job urgent --action after
 ```
 
-任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。
+任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写）。`kind`任务在加入时解析，队列只保存得到的`model`与`effort`；以后修改运行配置不影响已加入任务。
 
 | 没写`writes` | 按什么算 |
 | --- | --- |
@@ -171,6 +179,8 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 0 | 成功 | 没有失败的任务 |
 | 2 | 任务失败，见`reason` | 有任务失败，或被信号停止 |
 | 1 | 参数或环境错误 | 同左，未启动任何任务 |
+
+按`kind`派工时，`run`与`jobs`结果另含`kind`和`effort`；其它用法的结果形状不变。`via`不是`pi`时报`KIND_NOT_HEADLESS`，不启动进程，也不自动调用顾问。
 
 | `reason` | 含义 |
 | --- | --- |

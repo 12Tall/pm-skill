@@ -25,7 +25,11 @@ import {
   resolve,
 } from "node:path";
 import { commonGitDir, validateTask } from "./headless.js";
-import { validateJobs } from "./headless-jobs.js";
+import {
+  resolveJobsTaskModels,
+  validateJobs,
+} from "./headless-jobs.js";
+import { EFFORT_LEVELS } from "./task-models.js";
 import {
   decideSlots,
   readMachine as readCapacityMachine,
@@ -64,6 +68,9 @@ const QUEUE_JOB_KEYS = [
   "name",
   "cli",
   "model",
+  "effort",
+  "kind",
+  "project",
   "mode",
   "cwd",
   "prompt",
@@ -122,6 +129,7 @@ const STATE_JOB_KEYS = [
 const TASK_KEYS = [
   "cli",
   "model",
+  "effort",
   "mode",
   "cwd",
   "promptFile",
@@ -129,6 +137,7 @@ const TASK_KEYS = [
   "sandbox",
   "command",
 ];
+const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
 const WORKER_MODULE = new URL("./headless.js", import.meta.url).href;
 const WORKER_SOURCE = `
 import { runWorker } from ${JSON.stringify(WORKER_MODULE)};
@@ -265,6 +274,18 @@ export function validateQueueJobs(value, optionsValue) {
     return result;
   });
   return { jobs };
+}
+
+function resolveQueueTaskModels(jobs) {
+  return resolveJobsTaskModels(jobs).map((job) => {
+    const resolved = { ...job };
+    delete resolved.kind;
+    delete resolved.project;
+    if (Object.hasOwn(resolved, "command")) {
+      resolved.command = [...resolved.command];
+    }
+    return resolved;
+  });
 }
 
 function nowMilliseconds(now) {
@@ -421,9 +442,13 @@ function validateStoredTask(value) {
   if (Object.hasOwn(task, "promptFile") && typeof task.promptFile !== "string") {
     throw invalidState();
   }
+  if (Object.hasOwn(task, "effort") && !EFFORT_LEVEL_SET.has(task.effort)) {
+    throw invalidState();
+  }
   if (Object.hasOwn(task, "command")) {
     if (!Array.isArray(task.command) || task.command.length === 0) throw invalidState();
     if (task.command.some((entry) => typeof entry !== "string")) throw invalidState();
+    if (Object.hasOwn(task, "effort")) throw invalidState();
   }
   return task;
 }
@@ -885,6 +910,8 @@ function makeStoredJob(job, state, dir, batch) {
   const task = { ...job };
   delete task.name;
   delete task.writes;
+  delete task.kind;
+  delete task.project;
   if (Object.hasOwn(task, "command")) task.command = [...task.command];
   if (Object.hasOwn(task, "prompt")) {
     if (task.prompt !== null) {
@@ -1361,7 +1388,8 @@ async function submitOrApply(dirValue, operation, payload, now = Date.now) {
 
 export async function addQueueJobs(dir, jobsValue, optionsValue) {
   const checked = validateQueueJobs(jobsValue, optionsValue);
-  return submitOrApply(dir, "add", { jobs: checked.jobs });
+  const jobs = resolveQueueTaskModels(checked.jobs);
+  return submitOrApply(dir, "add", { jobs });
 }
 
 export async function decideQueueJob(dir, job, action) {
@@ -1827,8 +1855,15 @@ function validateQueueDeps(value) {
 }
 
 export async function runQueue(optionsValue, depsValue = {}) {
-  const options = validateRunQueueOptions(optionsValue);
+  const checkedOptions = validateRunQueueOptions(optionsValue);
   const deps = validateQueueDeps(depsValue);
+  const options = {
+    ...checkedOptions,
+    jobs:
+      checkedOptions.jobs === null
+        ? null
+        : resolveQueueTaskModels(checkedOptions.jobs),
+  };
   const located = queueDirectory(options.dir, { allowMissing: true });
   if (options.jobs) ensureQueueOutsideJobs(located.dir, options.jobs);
 

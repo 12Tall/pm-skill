@@ -29,6 +29,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
+| [8种任务类型的模型与强度](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [pi压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展，用户决定是否启用） |
@@ -45,7 +46,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 不可用 | 状态 |
 | --- | --- |
 | 问题/风险台账（T005） | 候选，独立验收受阻，不可调用 |
-| 工时/资源排期、按计划自动派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现 |
+| 工时/资源排期、按计划自动判断任务类型并派工、暂停运行中的任务、pi以外宿主的自动压缩 | 未实现；`kind`须由派工者明确填写 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -73,7 +74,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 安装、加载、首次操作 | [上手指南](docs/getting-started.md) |
 | 更新或回滚技能目录 | [安装、更新与回滚](docs/install.md)；提交由用户选定 |
 | 建档、需求/澄清、计划变更、恢复、依赖影响 | [项目数据协议](docs/project-database.md) |
-| 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md) |
+| 模型/宿主配置 | [运行配置说明](docs/runtime-onboarding.md)、[任务模型](docs/task-models.md) |
 | 工作量与进度 | [工作量协议](docs/workload.md) |
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
@@ -91,9 +92,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 ## 首次加载：确认项目与运行配置
 
 ```
-info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed 且无变化 ─► check ─► 可调用模型
-      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/有变化 ─► propose ─► 用户同意 ─► confirm ─► check
-      └─ 其它错误 ─► 停止核对，不init                              └─ 要求修改 ─► 重新propose
+info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2且无变化 ─► check
+      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► defaults ─► 逐类展示8项
+      └─ 其它错误 ─► 停止核对，不init                                      └─ 用户修改/确认 ─► propose ─► confirm ─► check
 ```
 
 | 步骤 | 命令（前缀`node <技能目录>/src/`） | 规则 |
@@ -101,16 +102,27 @@ info ─┬─ 成功 ───────────────► dbPath �
 | 1 | `project-cli.js info --project <根目录>` | 先核实是用户要管理的项目 |
 | 2 | `project-cli.js init --project <根目录> --name <名称> --objective <目标>` | 仅未建档且获同意；用真实名称和目标；不覆盖 |
 | 3 | `cli.js show --db <dbPath>` | dbPath取自`info` |
-| 4 | `cli.js propose --db <dbPath> --config <候选JSON>` | 展示候选与未支持能力；缺信息逐项问 |
-| 5 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前候选**；已有明确答复不重复问 |
-| 6 | `cli.js check --db <dbPath> --host <实际宿主> --revision <运行版本>` | 每次调用模型前；拒绝则停止 |
-| 7 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
+| 4 | `cli.js defaults --host <实际宿主>` | 需要第2版时生成候选；不打开数据库 |
+| 5 | `cli.js propose --db <dbPath> --config <候选JSON>` | 把8类`via/provider/model/effort`逐项展示；用户可修改 |
+| 6 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前8项候选**；默认值不是批准 |
+| 7 | `cli.js check --db <dbPath> --host <实际宿主> --revision <运行版本>` | 每次调用模型前；拒绝则停止 |
+| 8 | `cli.js model --db <dbPath> --host <实际宿主> --revision <运行版本> --kind <类型>` | 读取明确类型；工具不自动判断 |
+| 9 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
 
 | 候选字段 | 规则 |
 | --- | --- |
-| 宿主、调度方式、主/实现/测试模型 | 按实际环境填，全部可替换；不虚构可用性 |
-| 压缩能力 | 阈值固定0.7（已存的0.5仍有效）；未核验填`unknown`，不因宿主是pi就填`supported` |
-| `config/runtime.example.json` | 开发环境快照，不是默认批准 |
+| 宿主、调度方式、主/实现/测试模型 | 按实际环境填，全部可替换；只供自进化，不覆盖任务类型配置 |
+| 8类任务模型 | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
+| 压缩能力 | 阈值固定0.7（仅第1版已存的0.5仍有效）；未核验填`unknown` |
+| `config/runtime.example.json` | 第1版开发快照，不是默认批准，也不含任务类型配置 |
+
+| 模型边界 | 规则 |
+| --- | --- |
+| `via: host` | 技能不能切换主会话模型或强度；不同或未知时告诉用户，由用户切换，不声称已切换 |
+| `via: advisor` | 只看用户批准文件、没有工具；每次调用仍须用户同意 |
+| `write` / `test` | 不同会话；测试者不看实现者对话 |
+| `confirm` | 全新会话；只给需求、最终改动和证据；Claude Code中由用户新开 |
+| `effort` | 只是传给CLI的请求；不核验模型是否实际支持该级别 |
 
 | 不等式 | |
 | --- | --- |
@@ -217,19 +229,19 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 
 | 用户决定 | 选项 |
 | --- | --- |
-| 命令 | `--model … --mode …`（pi）或 `-- COMMAND ARGS` |
+| 命令 | pi可用`--model … [--effort …]`或`--kind … --project …`；也可`-- COMMAND ARGS` |
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
 
 | 智能体职责 | 时机 |
 | --- | --- |
-| 用户没说明命令、模型或循环范围时先问；不替用户加限制 | 派工前 |
+| 用户没说明命令、明确任务类型/模型或循环范围时先问；不自动判断`kind`，不替用户加限制 | 派工前 |
 | 任务说明自足：文件、目标、完成标准、回复格式、允许改的文件 | 派工前 |
 | 同时动手的任务各用一个worktree | 派工前 |
 | `git status` → 读diff → 跑测试；按`reason`如实报告 | 收活后 |
 
-完整命令、结果与安全边界见[使用说明](docs/headless.md)。
+按`kind`派工只接受`via: pi`；`host`/`advisor`返回`KIND_NOT_HEADLESS`，不自动调用顾问。完整命令、结果与安全边界见[使用说明](docs/headless.md)。
 
 ## 改进交付
 

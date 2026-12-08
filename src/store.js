@@ -79,18 +79,23 @@ function parseProfile(row) {
 export class RuntimeStore {
   #db;
   #closed = false;
+  #readOnly = false;
 
-  constructor(dbPath) {
+  constructor(dbPath, options = {}) {
     const normalizedPath = nonEmptyString(dbPath, "dbPath");
-    if (normalizedPath !== ":memory:") {
+    this.#readOnly = options?.readOnly === true;
+    if (normalizedPath !== ":memory:" && !this.#readOnly) {
       mkdirSync(dirname(resolve(normalizedPath)), { recursive: true });
     }
 
-    this.#db = new DatabaseSync(normalizedPath);
+    this.#db = this.#readOnly
+      ? new DatabaseSync(normalizedPath, { readOnly: true })
+      : new DatabaseSync(normalizedPath);
     try {
       this.#db.exec("PRAGMA foreign_keys = ON");
       this.#db.exec("PRAGMA busy_timeout = 5000");
-      this.#initializeSchema();
+      if (this.#readOnly) this.#validateReadOnlySchema();
+      else this.#initializeSchema();
     } catch (error) {
       this.#db.close();
       this.#closed = true;
@@ -106,6 +111,9 @@ export class RuntimeStore {
 
   #transaction(operation) {
     this.#ensureOpen();
+    if (this.#readOnly) {
+      throw codedError("INVALID_STATE", "runtime store is read-only");
+    }
     this.#db.exec("BEGIN IMMEDIATE");
     try {
       const result = operation();
@@ -118,6 +126,36 @@ export class RuntimeStore {
         // Preserve the original operation error.
       }
       throw error;
+    }
+  }
+
+  #validateReadOnlySchema() {
+    const table = this.#db
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'pm_runtime_schema'",
+      )
+      .get();
+    if (!table) {
+      const profile = this.#db
+        .prepare(
+          "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'pm_runtime_profile'",
+        )
+        .get();
+      if (profile) {
+        throw codedError("INVALID_STATE", "stored runtime schema is invalid");
+      }
+      return;
+    }
+    const schema = this.#db
+      .prepare("SELECT version FROM pm_runtime_schema WHERE id = 1")
+      .get();
+    if (!schema || schema.version !== SCHEMA_VERSION) {
+      throw codedError(
+        schema ? "UNSUPPORTED_SCHEMA_VERSION" : "INVALID_STATE",
+        schema
+          ? "runtime schema version is not supported"
+          : "stored runtime schema is invalid",
+      );
     }
   }
 
@@ -172,6 +210,12 @@ export class RuntimeStore {
   }
 
   #profileRow() {
+    const table = this.#db
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'pm_runtime_profile'",
+      )
+      .get();
+    if (!table) return null;
     return this.#db
       .prepare(`
         SELECT revision, state, config_json, confirmed_by, confirmation_evidence
@@ -311,6 +355,12 @@ export class RuntimeStore {
 
   history() {
     this.#ensureOpen();
+    const table = this.#db
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'pm_runtime_history'",
+      )
+      .get();
+    if (!table) return [];
     return this.#db
       .prepare(`
         SELECT id, action, revision, actor, evidence

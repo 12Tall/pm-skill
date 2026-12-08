@@ -53,38 +53,50 @@ project-cli.js info ─► dbPath ─► cli.js --db <dbPath>      同一文件�
 | 步骤 | 命令（在技能目录运行） |
 | --- | --- |
 | 帮助 | `node src/cli.js --help` |
-| 提案 | `node src/cli.js propose --db /path/to/project/.pm/project.sqlite --config config/runtime.example.json` |
+| 生成第2版候选 | `node src/cli.js defaults --host <实际宿主>`（不打开数据库） |
+| 提案 | `node src/cli.js propose --db /path/to/project/.pm/project.sqlite --config runtime-v2.json` |
 | 查看 | `node src/cli.js show --db /path/to/project/.pm/project.sqlite` |
 | 历史 | `node src/cli.js history --db /path/to/project/.pm/project.sqlite` |
 | 用户确认后 | `node src/cli.js confirm --db /path/to/project/.pm/project.sqlite --revision 1 --by '<用户标识>' --evidence '<真实确认原文或引用>'` |
 | 调用模型前 | `node src/cli.js check --db /path/to/project/.pm/project.sqlite --host pi --revision 1` |
+| 选择任务类型 | `node src/cli.js model --db /path/to/project/.pm/project.sqlite --host pi --revision 1 --kind write` |
 | 撤销 | `node src/cli.js revoke --db /path/to/project/.pm/project.sqlite --reason '<真实撤销原因>'` |
 
 | 易错点 | 规则 |
 | --- | --- |
 | `--revision` | 取自`cli.js show`，不是项目`info` |
-| `--db` | 用本项目的dbPath；指向别处可能新建文件，且没有项目CLI的路径防护 |
+| `--db` | 用本项目的dbPath；除`model`外，指向别处可能新建文件；`model`在文件不存在时拒绝且不创建 |
 | `.pm/demo-runtime.sqlite` | T-001历史演示库，不迁移、不继承确认 |
 
 | 结果 | stdout | stderr | 退出码 |
 | --- | --- | --- | --- |
-| 成功 | 单行JSON | 空 | 0 |
+| 成功（除`defaults`） | 单行JSON | 空 | 0 |
+| `defaults`成功 | 格式化多行JSON | 空 | 0 |
 | 失败（含未知命令/选项） | 空 | 单行error JSON | 非0 |
 
 `--help`不加载SQLite、不建库。Node 22的SQLite实验性提示只在CLI初始化时过滤，其它warning保留。
 
 ### 可替换配置
 
-复制并编辑`config/runtime.example.json`：
+```mermaid
+flowchart LR
+  D[defaults] --> S[逐类展示8项] --> E[用户修改] --> P[propose] --> C[明确答复后confirm]
+```
+
+首次使用第2版时，先把8类候选逐项给用户看；默认值不是批准。完整规则见[按任务类型配置模型](task-models.md)。
 
 | 字段 | 取值 | 说明 |
 | --- | --- | --- |
+| `schemaVersion` | `1` / `2` | 第1版不自动升级；第2版必有`taskModels` |
 | `host` | 宿主标识 | 按实际填写 |
-| `scheduler` `implementer` `tester` | `{provider, model}` | 按实际填写 |
+| `scheduler` `implementer` `tester` | `{provider, model}` | 仍供自进化循环使用，不覆盖`taskModels` |
+| `taskModels` | 8个固定任务类型 | 每项`{via,provider,model,effort}`；由用户逐项确认 |
 | `dispatchMode` | `host` / `manual` | 只记录偏好 |
 | | `external-cli` | 供[本仓库的自进化循环](evolution.md)使用，要求host为`pi` |
-| `compaction.threshold` | `0.7` | 新提案只接受此值；已存的`0.5`仍可读取、确认与检查，直到重新提案；只是声明，不控制pi的触发点 |
+| `compaction.threshold` | `0.7` | 新提案只接受此值；仅第1版已存的`0.5`仍可读取、确认与检查，直到重新提案 |
 | `compaction.capability` | `unknown` / `supported` / `unsupported` | 声明；写`supported`不会启用压缩 |
+
+`via: host`不能让技能切换主会话模型或强度；当前值不同或未知时由用户切换。`confirm`使用全新会话；`write`与`test`使用不同会话。顾问仍须每次单独同意。
 
 不放API key、token或endpoint凭据。未声明字段会被拒绝。配置文件是数据，不当命令执行。
 

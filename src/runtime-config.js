@@ -1,4 +1,22 @@
-const ROOT_KEYS = [
+const TASK_KINDS = Object.freeze([
+  "understand",
+  "design",
+  "plan",
+  "write",
+  "test",
+  "review",
+  "conclude",
+  "confirm",
+]);
+const EFFORT_LEVELS = Object.freeze([
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+]);
+
+const ROOT_KEYS_V1 = [
   "schemaVersion",
   "host",
   "dispatchMode",
@@ -7,7 +25,9 @@ const ROOT_KEYS = [
   "tester",
   "compaction",
 ];
+const ROOT_KEYS_V2 = [...ROOT_KEYS_V1, "taskModels"];
 const MODEL_KEYS = ["provider", "model"];
+const TASK_MODEL_KEYS = ["via", "provider", "model", "effort"];
 const COMPACTION_KEYS = ["threshold", "capability"];
 const DISPATCH_MODES = new Set(["host", "manual", "external-cli"]);
 const COMPACTION_CAPABILITIES = new Set([
@@ -15,6 +35,19 @@ const COMPACTION_CAPABILITIES = new Set([
   "supported",
   "unsupported",
 ]);
+const TASK_MODEL_VIAS = new Set(["pi", "host", "advisor"]);
+const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
+const ADVISOR_TASK_KINDS = new Set([
+  "understand",
+  "design",
+  "plan",
+  "review",
+  "conclude",
+  "confirm",
+]);
+const PI_MODEL_PATTERN =
+  /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ADVISOR_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,99}$/;
 
 function invalid(message) {
   const error = new Error(message);
@@ -66,11 +99,55 @@ function validateModel(value, name) {
   };
 }
 
+function validateTaskModels(value) {
+  assertObject(value, "taskModels");
+  assertExactKeys(value, TASK_KINDS, "taskModels");
+  const result = {};
+
+  for (const kind of TASK_KINDS) {
+    const name = `taskModels.${kind}`;
+    const entry = value[kind];
+    assertObject(entry, name);
+    assertExactKeys(entry, TASK_MODEL_KEYS, name);
+    if (!TASK_MODEL_VIAS.has(entry.via)) {
+      throw invalid(`${name}.via is invalid`);
+    }
+    const provider = normalizedString(entry.provider, `${name}.provider`, 200);
+    const model = normalizedString(entry.model, `${name}.model`, 200);
+    if (!EFFORT_LEVEL_SET.has(entry.effort)) {
+      throw invalid(`${name}.effort is invalid`);
+    }
+    if (entry.via === "pi" && !PI_MODEL_PATTERN.test(`${provider}/${model}`)) {
+      throw invalid(`${name} model is invalid`);
+    }
+    if (
+      entry.via === "advisor" &&
+      (provider !== "anthropic" ||
+        !ADVISOR_MODEL_PATTERN.test(model) ||
+        !ADVISOR_TASK_KINDS.has(kind))
+    ) {
+      throw invalid(`${name} advisor model is invalid`);
+    }
+    result[kind] = {
+      via: entry.via,
+      provider,
+      model,
+      effort: entry.effort,
+    };
+  }
+  return result;
+}
+
 function validateConfigUnchecked(config, allowLegacyThreshold) {
   assertObject(config, "config");
-  assertExactKeys(config, ROOT_KEYS, "config");
+  const schemaVersion = config.schemaVersion;
+  assertExactKeys(
+    config,
+    schemaVersion === 2 ? ROOT_KEYS_V2 : ROOT_KEYS_V1,
+    "config",
+  );
 
-  if (config.schemaVersion !== 1) {
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
     throw invalid("schemaVersion must be 1");
   }
 
@@ -88,7 +165,7 @@ function validateConfigUnchecked(config, allowLegacyThreshold) {
   const threshold = config.compaction.threshold;
   if (
     threshold !== 0.7 &&
-    (!allowLegacyThreshold || threshold !== 0.5)
+    (!allowLegacyThreshold || schemaVersion !== 1 || threshold !== 0.5)
   ) {
     throw invalid("compaction.threshold must be 0.7");
   }
@@ -96,8 +173,8 @@ function validateConfigUnchecked(config, allowLegacyThreshold) {
     throw invalid("compaction.capability is invalid");
   }
 
-  return {
-    schemaVersion: 1,
+  const result = {
+    schemaVersion,
     host,
     dispatchMode: config.dispatchMode,
     scheduler,
@@ -108,6 +185,10 @@ function validateConfigUnchecked(config, allowLegacyThreshold) {
       capability: config.compaction.capability,
     },
   };
+  if (schemaVersion === 2) {
+    result.taskModels = validateTaskModels(config.taskModels);
+  }
+  return result;
 }
 
 function validate(config, allowLegacyThreshold) {

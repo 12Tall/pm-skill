@@ -14,8 +14,9 @@ import {
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, win32 } from "node:path";
 import { runWorker as defaultRunWorker } from "./headless.js";
+import { EFFORT_LEVELS } from "./task-models.js";
 
-const REQUEST_KEYS = [
+const REQUIRED_REQUEST_KEYS = [
   "contract",
   "version",
   "role",
@@ -26,6 +27,7 @@ const REQUEST_KEYS = [
   "criteria",
   "files",
 ];
+const REQUEST_KEYS = [...REQUIRED_REQUEST_KEYS, "effort"];
 const MATERIAL_KEYS = ["path", "bytes", "sha256", "text"];
 const ADVICE_KEYS = [
   "contract",
@@ -45,6 +47,7 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_TOTAL_BYTES = 1024 * 1024;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
+const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
 
 function codedError(code, message) {
   const error = new Error(message);
@@ -128,7 +131,13 @@ function boundedText(value, maximum, name, { nonEmpty = false, errorFactory = in
 }
 
 function checkedRequestFields(value, errorFactory = invalid) {
-  const request = plainDataObject(value, REQUEST_KEYS, "request", { errorFactory });
+  const request = plainDataObject(value, REQUEST_KEYS, "request", {
+    exact: false,
+    errorFactory,
+  });
+  if (REQUIRED_REQUEST_KEYS.some((key) => !Object.hasOwn(request, key))) {
+    throw errorFactory("request has invalid keys");
+  }
   if (request.contract !== "pm.advisor-request" || request.version !== 1) {
     throw errorFactory("request contract is invalid");
   }
@@ -140,6 +149,11 @@ function checkedRequestFields(value, errorFactory = invalid) {
   }
   if (typeof request.model !== "string" || !MODEL_PATTERN.test(request.model)) {
     throw errorFactory("request model is invalid");
+  }
+  const hasEffort = Object.hasOwn(request, "effort");
+  const effort = hasEffort ? request.effort : null;
+  if (hasEffort && !EFFORT_LEVEL_SET.has(effort)) {
+    throw errorFactory("request effort is invalid");
   }
   if (
     typeof request.maxBudgetUsd !== "number" ||
@@ -171,6 +185,7 @@ function checkedRequestFields(value, errorFactory = invalid) {
     role: request.role,
     taskId: request.taskId,
     model: request.model,
+    ...(hasEffort ? { effort } : {}),
     maxBudgetUsd: request.maxBudgetUsd,
     goal,
     criteria,
@@ -380,6 +395,7 @@ function normalizeBuiltRequest(value, errorFactory = invalid) {
     role: fields.role,
     taskId: fields.taskId,
     model: fields.model,
+    ...(Object.hasOwn(fields, "effort") ? { effort: fields.effort } : {}),
     maxBudgetUsd: fields.maxBudgetUsd,
     goal: fields.goal,
     criteria: [...fields.criteria],
@@ -587,6 +603,7 @@ export function buildRequest(value) {
     role: fields.role,
     taskId: fields.taskId,
     model: fields.model,
+    ...(Object.hasOwn(fields, "effort") ? { effort: fields.effort } : {}),
     maxBudgetUsd: fields.maxBudgetUsd,
     goal: fields.goal,
     criteria: [...fields.criteria],
@@ -601,13 +618,18 @@ export function requestDigest(request) {
 
 export function buildClaudeArgv(request) {
   const checked = normalizeBuiltRequest(request);
-  return [
+  const argv = [
     "claude",
     "-p",
     "--output-format",
     "json",
     "--model",
     checked.model,
+  ];
+  if (Object.hasOwn(checked, "effort")) {
+    argv.push("--effort", checked.effort);
+  }
+  argv.push(
     "--max-budget-usd",
     String(checked.maxBudgetUsd),
     "--tools",
@@ -617,7 +639,8 @@ export function buildClaudeArgv(request) {
     "--permission-mode",
     "dontAsk",
     "--no-session-persistence",
-  ];
+  );
+  return argv;
 }
 
 export function parseClaudeOutput(text, request) {

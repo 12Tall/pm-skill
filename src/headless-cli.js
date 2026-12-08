@@ -20,9 +20,14 @@ import {
   validateQueueJobs,
 } from "./headless-queue.js";
 import { commonGitDir, runWorker, validateTask } from "./headless.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
+import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
 const PI_RUN_OPTIONS = new Set([
   "model",
+  "effort",
+  "kind",
+  "project",
   "mode",
   "cwd",
   "prompt-file",
@@ -65,7 +70,8 @@ function helpPayload() {
     usage: "node src/headless-cli.js <run|jobs|queue> [options]",
     commands: {
       run: [
-        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
+        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
+        "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
         "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] -- COMMAND [ARGS...]",
       ],
       jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail]",
@@ -120,7 +126,25 @@ function parseRun(argv) {
   const delimiter = argv.indexOf("--", 1);
   if (delimiter === -1) {
     const options = parseOptionPairs(argv.slice(1), PI_RUN_OPTIONS);
-    requireOptions(options, ["model", "mode", "cwd", "prompt-file", "out"]);
+    requireOptions(options, ["mode", "cwd", "prompt-file", "out"]);
+    const hasKind = Object.hasOwn(options, "kind");
+    const hasProject = Object.hasOwn(options, "project");
+    if (hasKind !== hasProject) {
+      throw cliError("INVALID_ARGUMENT", "kind and project must be used together");
+    }
+    if (hasKind) {
+      if (!TASK_KINDS.includes(options.kind)) {
+        throw cliError("INVALID_ARGUMENT", "kind is invalid");
+      }
+      if (Object.hasOwn(options, "model") || Object.hasOwn(options, "effort")) {
+        throw cliError(
+          "INVALID_ARGUMENT",
+          "kind cannot be used with model or effort",
+        );
+      }
+    } else {
+      requireOptions(options, ["model"]);
+    }
     return { command: "run", kind: "pi", options, workerCommand: null };
   }
 
@@ -267,8 +291,16 @@ function prepareOut(path, cwd) {
   return output;
 }
 
-function publicResult(result, out) {
+function publicResult(result, out, dispatch = null) {
   const { text: _text, ...fields } = result;
+  if (dispatch !== null) {
+    return {
+      ...fields,
+      kind: dispatch.kind,
+      effort: dispatch.effort,
+      out,
+    };
+  }
   return { ...fields, out };
 }
 
@@ -293,17 +325,39 @@ function readJobsDocument(path) {
 async function runOne(parsed, deps) {
   const options = parsed.options;
   let task;
+  let dispatch = null;
   let gitDir = null;
+  let prevalidatedOut = null;
   if (parsed.kind === "pi") {
-    task = validateTask({
+    const taskValue = {
       cli: options.cli ?? "pi",
-      model: options.model,
+      model: options.model ?? "pending/model",
       mode: options.mode,
       cwd: options.cwd,
       prompt: readPrompt(options["prompt-file"]),
       timeoutSeconds: timeoutValue(options.timeout),
       sandbox: options.sandbox ?? "bwrap",
-    });
+      ...(Object.hasOwn(options, "effort") ? { effort: options.effort } : {}),
+    };
+    if (Object.hasOwn(options, "kind")) {
+      const preliminary = validateTask(taskValue);
+      prevalidatedOut = prepareOut(options.out, preliminary.cwd);
+      prepareSqliteCli();
+      const selected = resolveTaskModel({
+        project: options.project,
+        kind: options.kind,
+      });
+      if (selected.via !== "pi") {
+        throw cliError(
+          "KIND_NOT_HEADLESS",
+          "task kind is not configured for headless pi",
+        );
+      }
+      taskValue.model = `${selected.provider}/${selected.model}`;
+      taskValue.effort = selected.effort;
+      dispatch = { kind: selected.kind, effort: selected.effort };
+    }
+    task = validateTask(taskValue);
     if (task.sandbox === "bwrap") gitDir = commonGitDir(task.cwd);
   } else {
     task = validateTask({
@@ -316,11 +370,11 @@ async function runOne(parsed, deps) {
     });
   }
 
-  const out = prepareOut(options.out, task.cwd);
+  const out = prevalidatedOut ?? prepareOut(options.out, task.cwd);
   const worker = deps.runWorker ?? runWorker;
   const result = await worker(task, { gitDir });
   if (!result.ok) {
-    return { result: publicResult(result, out), exitCode: 2 };
+    return { result: publicResult(result, out, dispatch), exitCode: 2 };
   }
   try {
     writeFileSync(out, result.text, { encoding: "utf8", flag: "wx", mode: 0o600 });
@@ -328,7 +382,7 @@ async function runOne(parsed, deps) {
   } catch {
     throw cliError("INVALID_ARGUMENT", "out could not be written");
   }
-  return { result: publicResult(result, out), exitCode: 0 };
+  return { result: publicResult(result, out, dispatch), exitCode: 0 };
 }
 
 async function runMany(parsed, deps) {
@@ -374,10 +428,11 @@ async function runQueueCommand(parsed, deps) {
   }
   if (subcommand === "add") {
     const source = readJobsDocument(options.file);
+    const jobs = validateQueueJobs(source.value, { baseDir: source.baseDir });
     const result = await (deps.addQueueJobs ?? addQueueJobs)(
       options.dir,
-      source.value,
-      { baseDir: source.baseDir },
+      jobs,
+      { baseDir: "/" },
     );
     return { result, exitCode: 0 };
   }

@@ -21,7 +21,7 @@ flowchart LR
 
 ```json
 {"contract": "pm.advisor-request", "version": 1, "role": "reviewer", "taskId": "TASK-1",
- "model": "opus", "maxBudgetUsd": 1, "goal": "复核这个模块",
+ "model": "opus", "effort": "high", "maxBudgetUsd": 1, "goal": "复核这个模块",
  "criteria": ["错误输入都有明确的错误码"], "files": ["src/a.js"]}
 ```
 
@@ -37,8 +37,12 @@ node src/advisor-cli.js run --request request.json --approve 预览给出的dige
 | 资料 | 相对`request.json`所在目录；至多50个，单个≤256 KiB，合计≤1 MiB |
 | 拒绝的资料 | `.git` `.pm` `.env` `.ssh` `.claude` `.pi`、凭据、密钥、数据库、`.jsonl`、`.log`、符号链接；只按名字判断，正文里的秘密要自己检查 |
 | Claude的权限 | 请求关闭全部工具、钩子、MCP和会话保存；在空临时目录运行 |
-| 费用 | `maxBudgetUsd`传给CLI；失败不重试、不换模型 |
+| 强度 | 可选`effort`：`low` `medium` `high` `xhigh` `max`；紧跟`--model`传给CLI，并进入摘要哈希与预览argv |
+| 费用 | `maxBudgetUsd`传给CLI；失败不重试、不换模型或强度 |
 | 结果 | `trusted:false`的建议；不写计划库，不代替独立测试和验收 |
+| 未验证 | Claude CLI真实`--effort`调用、各模型在不同强度下的表现 |
+
+省略`effort`时，规范化请求、摘要哈希、预览argv和实际argv与原接口逐项相同。配置中的`via: advisor`不代替本次调用同意。
 
 | 错误 | 含义 |
 | --- | --- |

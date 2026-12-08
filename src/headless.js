@@ -15,12 +15,14 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
+import { EFFORT_LEVELS } from "./task-models.js";
 
 const MODEL_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const PI_TASK_KEYS = [
   "cli",
   "model",
+  "effort",
   "mode",
   "cwd",
   "prompt",
@@ -33,6 +35,7 @@ const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir", "signal"];
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
 const MAX_TIMEOUT_SECONDS = 2_147_483;
+const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
 
 function codedError(code, message) {
   const error = new Error(message);
@@ -201,7 +204,11 @@ function commandTask(value) {
 export function validateTask(value) {
   const task = plainDataObject(value, TASK_KEYS, "task");
   if (commandTask(task)) {
-    if (["cli", "model", "mode", "sandbox"].some((key) => Object.hasOwn(task, key))) {
+    if (
+      ["cli", "model", "effort", "mode", "sandbox"].some((key) =>
+        Object.hasOwn(task, key),
+      )
+    ) {
       throw invalid("command tasks cannot use pi preset fields");
     }
     const command = dataArgv(task.command, "task.command");
@@ -247,6 +254,12 @@ export function validateTask(value) {
     throw invalid("task.model is invalid");
   }
 
+  const hasEffort = Object.hasOwn(task, "effort");
+  const effort = hasEffort ? task.effort : null;
+  if (hasEffort && !EFFORT_LEVEL_SET.has(effort)) {
+    throw invalid("task.effort is invalid");
+  }
+
   const mode = requiredOwn(task, "mode", "task");
   if (mode !== "read-only" && mode !== "write") {
     throw invalid("task.mode is invalid");
@@ -270,6 +283,7 @@ export function validateTask(value) {
   return {
     cli,
     model,
+    ...(hasEffort ? { effort } : {}),
     mode,
     cwd: taskCwd(task),
     prompt,
@@ -283,11 +297,11 @@ export function buildWorkerArgv(value) {
   if (commandTask(task)) {
     throw invalid("buildWorkerArgv only supports pi preset tasks");
   }
-  return [
-    "--mode",
-    "json",
-    "--model",
-    task.model,
+  const argv = ["--mode", "json", "--model", task.model];
+  if (Object.hasOwn(task, "effort")) {
+    argv.push("--thinking", task.effort);
+  }
+  argv.push(
     "--tools",
     task.mode === "read-only" ? READ_TOOLS : WRITE_TOOLS,
     "--no-session",
@@ -298,7 +312,8 @@ export function buildWorkerArgv(value) {
     "--no-approve",
     "--",
     task.prompt,
-  ];
+  );
+  return argv;
 }
 
 export function buildSandboxArgv(options) {
