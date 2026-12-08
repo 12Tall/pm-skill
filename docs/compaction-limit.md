@@ -89,7 +89,7 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | 手动压缩 | `/compact`计数 | 交互模式手动压缩未核验；非交互`/compact`实测不产生真实压缩，因此不计模型文字 | `/compact`产生真实边界时计数 |
 | 普通对话 | 不清零 | 不清零 | 不清零 |
 | 新session | 从0开始 | 新`conversationId`从0开始 | 从0开始；`/clear`同样从0开始 |
-| 子智能体 | 新session从0开始 | 新`conversationId`从0开始 | stdin有非空`agent_id`时钩子不计数；真实子智能体流程未核验 |
+| 子智能体 | 新session从0开始 | 新`conversationId`从0开始 | stdin有非空`agent_id`时钩子不计数、不拦截；实测子智能体自动压缩1次，主session次数不变 |
 | 失败或未完成 | 不计 | `status`不是`DONE`时不计 | 没有`compact_boundary`时不计 |
 | 次数读不出来 | 不压缩 | 停止下一次调用并说明原因；能取得合法session ID时尝试保存未知次数现场 | `PreCompact`取消压缩；`Stop`只提醒；合法session ID时`PreCompact`尝试保存未知次数现场 |
 
@@ -121,6 +121,7 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | Claude Code满5次后继续使用同一session | 压缩会被取消但对话继续；上下文用完会报错；新开session |
 | “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略，或路径是符号链接 |
 | Claude Code会话记录 | 格式不是官方承诺；宿主升级后须重新核验 |
+| Claude Code钩子崩溃 | `onFailure:"block"`：实测脚本不存在时`/compact`被取消并显示错误；修好或移走钩子前都不能压缩 |
 | Claude Code分叉 | 记录可能继承最近一次压缩标记且无法区分，因此最多多算1次 |
 | Claude Code百分比 | 按“自动压缩窗口”计算，不等于总上下文窗口的直接百分比 |
 | Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；宿主本身如何处理其它钩子失败不在本工具控制内 |
