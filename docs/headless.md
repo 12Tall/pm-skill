@@ -122,12 +122,16 @@ flowchart TD
   D -->|after| A[等冲突任务结束后运行]
   D -->|first| B[先运行它，仅当冲突任务都没启动]
   D -->|drop| X[撤回]
+  R["running：Linux pi + bwrap"] -->|hold：冻结进程树| P["running + pausedAt"]
+  P -->|resume| R
 ```
 
 ```sh
 node $H queue start  --dir /tmp/q1 --file jobs.json --concurrency 2     # 一直运行，Ctrl-C停止
 node $H queue add    --dir /tmp/q1 --file more.json                     # 另一个终端
 node $H queue status --dir /tmp/q1
+node $H queue hold   --dir /tmp/q1 --job review
+node $H queue resume --dir /tmp/q1 --job review
 node $H queue decide --dir /tmp/q1 --job urgent --action after
 ```
 
@@ -142,18 +146,40 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 
 | 命令 | 作用 |
 | --- | --- |
-| `hold` / `resume` | 保持/恢复还没启动的任务 |
+| `hold` / `resume` | 保持/恢复未启动任务；或冻结/恢复符合下表的运行中任务 |
 | `retry` | 重新排队`failed`或`interrupted`的任务 |
-| `start --exit-when-idle` | 没有可运行的任务就退出：0成功，2有失败，3还有等你处理的 |
+| `start --exit-when-idle` | 没有可运行的任务就退出：0成功，2有失败，3还有等你处理的；暂停任务不算空闲 |
 
-| 情况 | 结果 |
+| 运行中的目标 | `hold`结果 |
 | --- | --- |
-| 对运行中的任务用`hold`或`first` | `CANNOT_PAUSE`：没有安全暂停能力，不会用终止冒充暂停 |
-| 第一次Ctrl-C | 不再启动新任务，等运行中的结束 |
-| 第二次Ctrl-C | 终止运行中的任务，记为`failed` |
-| 队列程序被强杀或结果没能保存 | 下次启动时相关任务记为`interrupted`，不自动重跑；原进程可能还在，先检查 |
+| Linux、`cli: pi`、`sandbox: bwrap`且沙箱进程已启动 | `SIGSTOP`冻结沙箱进程及全部后代；`state`仍为`running`，另有ISO UTC的`pausedAt` |
+| `sandbox: none`、agent、其它命令、非Linux、尚未启动或正在结束 | `CANNOT_PAUSE`并写明原因；任务不受影响 |
+| 已暂停 | `INVALID_STATE` |
+| `decide --action first`遇到运行中或已暂停的冲突任务 | `CANNOT_PAUSE`；不会在对方可能写到一半时抢占 |
 
-输出在`DIR/out/`，状态在`DIR/state.json`。契约：[T-037](tasks/037-task-queue.md)。
+| 冻结规则 | 行为 |
+| --- | --- |
+| 完整性 | 按`/proc`父子关系反复查找并冻结，包含另开进程组的后代；核对PID启动时间；僵尸除外 |
+| 时限 | 3秒内未确认全部停止且无新后代，或检查/发信号出错，就恢复本次已冻结的进程并返回`CANNOT_PAUSE` |
+| 资源与冲突 | 暂停任务仍占并发位置和写入位置；内存不释放 |
+| 超时 | 暂停时间不计入`timeoutSeconds`，恢复后继续使用剩余时间；`durationMs`仍含暂停时间 |
+| 完成 | 暂停时任务若消失或结束，照常记录结果并去掉`pausedAt` |
+
+| 队列停止 | 行为 |
+| --- | --- |
+| 第一次Ctrl-C | 不再启动新任务；若有暂停任务，stderr提示任务名以及“resume or press Ctrl-C again”，并继续接受`resume` |
+| 第二次Ctrl-C | 先恢复再终止暂停任务，记为`failed`/`stopped`，不留下冻结进程 |
+| 队列程序被强杀 | 独立监看进程恢复沙箱；下次启动把任务记为`interrupted`并去掉`pausedAt` |
+
+> [!WARNING]
+> 暂停期间模型连接可能断开；恢复后pi会重试，也可能以`model_error`失败。正在运行的命令可能在恢复后中断：模型可能重跑它，也可能不重跑就继续，任务仍显示成功。不要在具有不可重复副作用的命令中暂停；恢复过的任务，验收时要核对命令是否真正做完。暂停不释放内存，电脑重启后现场丢失。`run`与`jobs`不提供运行中暂停。
+
+| 实测（Linux x64，pi真实任务，各1次） | 任务结果 | 被冻结的命令（应写40行） |
+| --- | --- | --- |
+| 直接冻结进程：命令中60秒，模型回复前后200秒 | 成功 | 中断后重跑，共45行 |
+| `queue hold`/`resume`：命令中170秒，任务时限150秒 | 成功，暂停不计入时限 | 中断后**没有重跑**，只有5行 |
+
+输出在`DIR/out/`，状态在`DIR/state.json`。契约：[T-037](tasks/037-task-queue.md)、[T-070](tasks/070-queue-pause.md)。
 
 ### 有余量时自动并行
 

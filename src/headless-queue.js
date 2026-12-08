@@ -53,6 +53,7 @@ const REQUEST_CONTRACT = "pm.task-queue-request";
 const RESPONSE_CONTRACT = "pm.task-queue-response";
 const MANUAL_HOLD = "@user";
 const REQUEST_TIMEOUT_MS = 10_000;
+const CONTROL_TIMEOUT_MS = 5_000;
 const POLL_MS = 40;
 const MACHINE_CACHE_MS = 1_000;
 const DEFAULT_MAX_CONCURRENCY = 8;
@@ -143,6 +144,7 @@ const STATE_JOB_KEYS = [
   "batch",
   "attempts",
   "startedAt",
+  "pausedAt",
   "finishedAt",
   "result",
   "out",
@@ -164,27 +166,84 @@ const WORKER_MODULE = new URL("./headless.js", import.meta.url).href;
 const WORKER_SOURCE = `
 import { markAgentPromptIndex, runWorker } from ${JSON.stringify(WORKER_MODULE)};
 let input = "";
+let control = null;
+let disconnected = !process.connected;
+let controlChain = Promise.resolve();
+const controller = new AbortController();
+const send = (message) => {
+  if (!process.connected || typeof process.send !== "function") return;
+  try { process.send(message, () => {}); } catch {}
+};
+const errorPayload = (error) => ({
+  code: typeof error?.code === "string" ? error.code : "CANNOT_PAUSE",
+  message: typeof error?.message === "string" ? error.message : "task process cannot be controlled",
+});
+const stop = () => {
+  if (control === null) {
+    controller.abort();
+    return;
+  }
+  void control.stop().catch(() => controller.abort());
+};
+const handleControl = async (message) => {
+  if (
+    message === null ||
+    typeof message !== "object" ||
+    message.type !== "control" ||
+    typeof message.id !== "string" ||
+    !["pause", "resume", "stop"].includes(message.action)
+  ) return;
+  try {
+    if (control === null) {
+      if (message.action === "stop") {
+        controller.abort();
+      } else {
+        const error = new Error("task process has not started or is ending");
+        error.code = "CANNOT_PAUSE";
+        throw error;
+      }
+    } else {
+      await control[message.action]();
+    }
+    send({ type: "control-result", id: message.id, ok: true });
+  } catch (error) {
+    send({ type: "control-result", id: message.id, ok: false, error: errorPayload(error) });
+  }
+};
+const onMessage = (message) => {
+  controlChain = controlChain.then(
+    () => handleControl(message),
+    () => handleControl(message),
+  );
+};
+const onDisconnect = () => {
+  disconnected = true;
+  if (control !== null) void control.resume().catch(() => {});
+};
+process.on("message", onMessage);
+process.on("disconnect", onDisconnect);
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+process.stdout.on("error", () => {});
+process.stderr.on("error", () => {});
 process.stdin.setEncoding("utf8");
 for await (const chunk of process.stdin) input += chunk;
 try {
   const payload = JSON.parse(input);
-  const controller = new AbortController();
-  const stop = () => controller.abort();
-  process.on("SIGINT", stop);
-  process.on("SIGTERM", stop);
-  try {
-    const task = Object.hasOwn(payload, "agentPromptIndex")
-      ? markAgentPromptIndex(payload.task, payload.agentPromptIndex)
-      : payload.task;
-    const result = await runWorker(task, {
-      gitDir: payload.gitDir ?? null,
-      signal: controller.signal,
-    });
-    process.stdout.write(JSON.stringify({ result }));
-  } finally {
-    process.removeListener("SIGINT", stop);
-    process.removeListener("SIGTERM", stop);
-  }
+  const task = Object.hasOwn(payload, "agentPromptIndex")
+    ? markAgentPromptIndex(payload.task, payload.agentPromptIndex)
+    : payload.task;
+  const result = await runWorker(task, {
+    gitDir: payload.gitDir ?? null,
+    signal: controller.signal,
+    onControl(value) {
+      control = value;
+      if (value === null) return;
+      send({ type: "control-ready" });
+      if (disconnected) void value.resume().catch(() => {});
+    },
+  });
+  process.stdout.write(JSON.stringify({ result }));
 } catch (error) {
   process.stdout.write(JSON.stringify({
     error: {
@@ -192,6 +251,12 @@ try {
       message: typeof error?.message === "string" ? error.message : "worker failed",
     },
   }));
+} finally {
+  process.removeListener("message", onMessage);
+  process.removeListener("disconnect", onDisconnect);
+  process.removeListener("SIGINT", stop);
+  process.removeListener("SIGTERM", stop);
+  if (process.connected) process.disconnect();
 }
 `;
 
@@ -563,6 +628,12 @@ function stateString(value) {
   return typeof value === "string" || value === null;
 }
 
+function isoUtc(value) {
+  if (typeof value !== "string") return false;
+  const milliseconds = Date.parse(value);
+  return Number.isFinite(milliseconds) && new Date(milliseconds).toISOString() === value;
+}
+
 function validateStoredTask(value) {
   const task = plainDataObject(value, TASK_KEYS, "stored task");
   if (Object.hasOwn(task, "prompt") || Object.hasOwn(task, "env")) {
@@ -729,6 +800,12 @@ function validateStoredJob(value, names, sequences) {
   }
   sequences.add(job.sequence);
   if (!stateString(job.startedAt) || !stateString(job.finishedAt)) throw invalidState();
+  if (
+    Object.hasOwn(job, "pausedAt") &&
+    (job.state !== "running" || !isoUtc(job.pausedAt))
+  ) {
+    throw invalidState();
+  }
   if (job.result !== null && (typeof job.result !== "object" || Array.isArray(job.result))) {
     throw invalidState();
   }
@@ -1263,10 +1340,38 @@ function decideJob(state, name, action, now) {
   for (const conflict of conflicts) releaseAutomaticHold(conflict, job.name);
 }
 
+function assertRunningPauseSupported(job) {
+  if (process.platform !== "linux") {
+    throw codedError(
+      "CANNOT_PAUSE",
+      "running jobs can only be paused on Linux",
+    );
+  }
+  if (Object.hasOwn(job, "dispatch")) {
+    throw codedError("CANNOT_PAUSE", "agent jobs cannot be paused");
+  }
+  if (Object.hasOwn(job.task, "command")) {
+    throw codedError("CANNOT_PAUSE", "command jobs cannot be paused");
+  }
+  if (job.task.cli !== "pi") {
+    throw codedError("CANNOT_PAUSE", "only pi jobs can be paused");
+  }
+  if (job.task.sandbox !== "bwrap") {
+    throw codedError("CANNOT_PAUSE", "sandbox none jobs cannot be paused");
+  }
+}
+
 function holdJob(state, name) {
   const job = requireJob(state, name);
   if (job.state === "running") {
-    throw codedError("CANNOT_PAUSE", `job is running: ${name}`);
+    if (Object.hasOwn(job, "pausedAt")) {
+      throw invalidState(`job is already paused: ${name}`);
+    }
+    assertRunningPauseSupported(job);
+    throw codedError(
+      "CANNOT_PAUSE",
+      `job process has not started or is ending: ${name}`,
+    );
   }
   if (job.state !== "queued") {
     throw invalidState("only queued jobs can be held");
@@ -1278,6 +1383,15 @@ function holdJob(state, name) {
 
 function resumeJob(state, name) {
   const job = requireJob(state, name);
+  if (job.state === "running") {
+    if (!Object.hasOwn(job, "pausedAt")) {
+      throw invalidState(`job is not paused: ${name}`);
+    }
+    throw codedError(
+      "CANNOT_PAUSE",
+      `job process has not started or is ending: ${name}`,
+    );
+  }
   if (job.state !== "held" || !job.holds.includes(MANUAL_HOLD)) {
     throw invalidState("job is not held by the user");
   }
@@ -1299,6 +1413,7 @@ function retryJob(state, name) {
   job.reason = null;
   job.conflicts = [];
   job.startedAt = null;
+  delete job.pausedAt;
   job.finishedAt = null;
   job.result = null;
   job.out = null;
@@ -1323,6 +1438,7 @@ function recoverRunning(state, now) {
   for (const job of state.jobs) {
     if (job.state !== "running") continue;
     job.state = "interrupted";
+    delete job.pausedAt;
     job.reason = "runner_lost";
     job.finishedAt = nowIso(now);
     job.result = {
@@ -1384,6 +1500,7 @@ function publicJob(job) {
     })),
     after: [...job.after],
     startedAt: job.startedAt,
+    ...(Object.hasOwn(job, "pausedAt") ? { pausedAt: job.pausedAt } : {}),
     finishedAt: job.finishedAt,
     ok: job.result?.ok ?? null,
     ...(Object.hasOwn(job, "dispatch")
@@ -1501,13 +1618,11 @@ function readResponse(dir, id) {
 
 async function waitForResponse(dir, id) {
   const deadline = Date.now() + REQUEST_TIMEOUT_MS;
-  let claimedAt = null;
   while (true) {
     const response = readResponse(dir, id);
     if (response !== null) return response;
     const pending = existsSync(requestPath(dir, id));
     const processing = existsSync(processingPath(dir, id));
-    if (!pending && processing && claimedAt === null) claimedAt = Date.now();
     if (Date.now() >= deadline) {
       if (pending) {
         try {
@@ -1516,9 +1631,11 @@ async function waitForResponse(dir, id) {
         } catch (error) {
           if (error?.code === "BUSY") throw error;
           if (error?.code !== "ENOENT") throw error;
+          await defaultSleep(20);
+          continue;
         }
       }
-      if (claimedAt !== null && Date.now() - claimedAt < 1000) {
+      if (processing && runnerRecordActive(readRunnerRecord(dir))) {
         await defaultSleep(20);
         continue;
       }
@@ -1543,8 +1660,13 @@ async function submitOrApply(dirValue, operation, payload, now = Date.now) {
     }
     removeStaleRunner(dir, runner);
     const draft = cloneState(state);
-    recoverRunning(draft, now);
-    applyOperation(draft, operation, payload, dir, now);
+    const recovered = recoverRunning(draft, now);
+    try {
+      applyOperation(draft, operation, payload, dir, now);
+    } catch (error) {
+      if (recovered) saveState(dir, draft, now);
+      throw error;
+    }
     saveState(dir, draft, now);
     return publicStatus(dir, draft, false);
   });
@@ -1605,7 +1727,7 @@ function errorPayload(error) {
   };
 }
 
-async function processRequests(dir, state, now, emit) {
+async function processRequests(dir, state, now, emit, applyLive = null) {
   const files = readdirSync(requestDirectory(dir))
     .filter((name) => name.endsWith(".json"))
     .sort();
@@ -1627,8 +1749,24 @@ async function processRequests(dir, state, now, emit) {
         id,
       );
       const draft = cloneState(state);
-      applyOperation(draft, request.operation, request.payload, dir, now);
-      saveState(dir, draft, now);
+      const transaction =
+        applyLive === null
+          ? (applyOperation(draft, request.operation, request.payload, dir, now), null)
+          : await applyLive(
+              draft,
+              request.operation,
+              request.payload,
+              dir,
+              now,
+            );
+      try {
+        saveState(dir, draft, now);
+      } catch (error) {
+        try {
+          await transaction?.rollback?.();
+        } catch {}
+        throw error;
+      }
       replaceState(state, draft);
       response = {
         contract: RESPONSE_CONTRACT,
@@ -1735,19 +1873,87 @@ async function runWorkerSubprocess(task, options) {
     let stderr = "";
     let stopped = false;
     let settled = false;
+    let controlPublished = false;
     let killTimer = null;
+    const pendingControls = new Map();
+
+    function controlFailure(message = "task process has not started or is ending") {
+      return codedError("CANNOT_PAUSE", message);
+    }
+
+    function settleControl(id, callback, value) {
+      const pending = pendingControls.get(id);
+      if (!pending) return;
+      pendingControls.delete(id);
+      clearTimeout(pending.timer);
+      callback(pending, value);
+    }
+
+    function rejectControls(error) {
+      for (const [id] of pendingControls) {
+        settleControl(id, (pending) => pending.reject(error));
+      }
+    }
+
+    function requestControl(action) {
+      if (settled || !child?.connected || typeof child.send !== "function") {
+        return Promise.reject(controlFailure());
+      }
+      const id = randomUUID();
+      return new Promise((resolveControl, reject) => {
+        const timer = setTimeout(() => {
+          settleControl(id, (pending) => pending.reject(controlFailure()));
+          const rollbackAction = action === "pause"
+            ? "resume"
+            : action === "resume"
+              ? "pause"
+              : null;
+          if (rollbackAction !== null && child?.connected) {
+            try {
+              child.send({
+                type: "control",
+                id: randomUUID(),
+                action: rollbackAction,
+              });
+            } catch {}
+          }
+        }, CONTROL_TIMEOUT_MS);
+        timer.unref?.();
+        pendingControls.set(id, { resolve: resolveControl, reject, timer });
+        try {
+          child.send({ type: "control", id, action }, (error) => {
+            if (error) {
+              settleControl(id, (pending) => pending.reject(controlFailure()));
+            }
+          });
+        } catch {
+          settleControl(id, (pending) => pending.reject(controlFailure()));
+        }
+      });
+    }
+
+    const remoteControl = Object.freeze({
+      pause: () => requestControl("pause"),
+      resume: () => requestControl("resume"),
+      stop: () => requestControl("stop"),
+    });
 
     function finish(result) {
       if (settled) return;
       settled = true;
       if (killTimer !== null) clearTimeout(killTimer);
       options.signal.removeEventListener("abort", abort);
+      rejectControls(controlFailure());
+      try {
+        options.onControl?.(null);
+      } catch {}
       resolvePromise(result);
     }
 
     function abort() {
+      if (settled) return;
       stopped = true;
-      stopChild(child, "SIGTERM");
+      void requestControl("stop").catch(() => stopChild(child, "SIGTERM"));
       if (killTimer === null) {
         killTimer = setTimeout(() => stopChild(child, "SIGKILL"), 7000);
         killTimer.unref?.();
@@ -1763,7 +1969,7 @@ async function runWorkerSubprocess(task, options) {
           env: process.env,
           shell: false,
           detached: true,
-          stdio: ["pipe", "pipe", "pipe"],
+          stdio: ["pipe", "pipe", "pipe", "ipc"],
         },
       );
     } catch {
@@ -1771,6 +1977,46 @@ async function runWorkerSubprocess(task, options) {
       return;
     }
     options.signal.addEventListener("abort", abort, { once: true });
+    child.on("message", (message) => {
+      if (
+        message !== null &&
+        typeof message === "object" &&
+        message.type === "control-ready"
+      ) {
+        if (!controlPublished) {
+          controlPublished = true;
+          try {
+            options.onControl?.(remoteControl);
+          } catch {
+            abort();
+          }
+        }
+        return;
+      }
+      if (
+        message === null ||
+        typeof message !== "object" ||
+        message.type !== "control-result" ||
+        typeof message.id !== "string" ||
+        typeof message.ok !== "boolean"
+      ) {
+        return;
+      }
+      if (message.ok) {
+        settleControl(message.id, (pending) => pending.resolve());
+        return;
+      }
+      const error = codedError(
+        typeof message.error?.code === "string"
+          ? message.error.code
+          : "CANNOT_PAUSE",
+        typeof message.error?.message === "string"
+          ? message.error.message
+          : "task process cannot be controlled",
+      );
+      settleControl(message.id, (pending) => pending.reject(error));
+    });
+    child.once("disconnect", () => rejectControls(controlFailure()));
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
@@ -1821,7 +2067,7 @@ async function runWorkerSubprocess(task, options) {
   });
 }
 
-async function executeJob(job, controller, deps) {
+async function executeJob(job, controller, deps, onControl) {
   const materialized = materializeTask(job);
   if (materialized.task === null) return failedResult(materialized.reason);
   let gitDir = null;
@@ -1836,12 +2082,17 @@ async function executeJob(job, controller, deps) {
     return await worker(materialized.task, {
       signal: controller.signal,
       gitDir,
+      onControl,
       ...(deps.runWorker === null
         ? { agentPromptIndex: materialized.promptIndex }
         : {}),
     });
   } catch (error) {
     return failedResult(thrownReason(error));
+  } finally {
+    try {
+      onControl(null);
+    } catch {}
   }
 }
 
@@ -1970,6 +2221,7 @@ function validateRunQueueOptions(value) {
       "maxConcurrency",
       "exitWhenIdle",
       "onState",
+      "onPauseWarning",
       "signal",
     ],
     "queue run options",
@@ -2001,6 +2253,10 @@ function validateRunQueueOptions(value) {
   if (onState !== null && typeof onState !== "function") {
     throw invalid("queue run options.onState is invalid");
   }
+  const onPauseWarning = options.onPauseWarning ?? null;
+  if (onPauseWarning !== null && typeof onPauseWarning !== "function") {
+    throw invalid("queue run options.onPauseWarning is invalid");
+  }
   const signal = options.signal ?? null;
   if (
     signal !== null &&
@@ -2025,6 +2281,7 @@ function validateRunQueueOptions(value) {
     maxConcurrency,
     exitWhenIdle,
     onState,
+    onPauseWarning,
     signal,
   };
 }
@@ -2143,6 +2400,56 @@ export async function runQueue(optionsValue, depsValue = {}) {
     }
   }
 
+  function requireActiveControl(name) {
+    const control = active.get(name)?.control ?? null;
+    if (
+      control === null ||
+      typeof control.pause !== "function" ||
+      typeof control.resume !== "function"
+    ) {
+      throw codedError(
+        "CANNOT_PAUSE",
+        `job process has not started or is ending: ${name}`,
+      );
+    }
+    return control;
+  }
+
+  async function applyLiveOperation(draft, operation, payload, operationDir, now) {
+    if (operation !== "hold" && operation !== "resume") {
+      applyOperation(draft, operation, payload, operationDir, now);
+      return null;
+    }
+    if (typeof payload.job !== "string" || !NAME_PATTERN.test(payload.job)) {
+      applyOperation(draft, operation, payload, operationDir, now);
+      return null;
+    }
+    const job = requireJob(draft, payload.job);
+    if (job.state !== "running") {
+      applyOperation(draft, operation, payload, operationDir, now);
+      return null;
+    }
+
+    if (operation === "hold") {
+      if (Object.hasOwn(job, "pausedAt")) {
+        throw invalidState(`job is already paused: ${job.name}`);
+      }
+      assertRunningPauseSupported(job);
+      const control = requireActiveControl(job.name);
+      await control.pause();
+      job.pausedAt = nowIso(now);
+      return { rollback: () => control.resume() };
+    }
+    if (!Object.hasOwn(job, "pausedAt")) {
+      throw invalidState(`job is not paused: ${job.name}`);
+    }
+    assertRunningPauseSupported(job);
+    const control = requireActiveControl(job.name);
+    await control.resume();
+    delete job.pausedAt;
+    return { rollback: () => control.pause() };
+  }
+
   function stopRunningJobs() {
     for (const record of active.values()) record.controller.abort();
   }
@@ -2150,6 +2457,17 @@ export async function runQueue(optionsValue, depsValue = {}) {
   function handleSignal() {
     signalCount += 1;
     stopping = true;
+    if (signalCount === 1) {
+      const paused = state.jobs
+        .filter((job) => job.state === "running" && Object.hasOwn(job, "pausedAt"))
+        .sort((left, right) => left.sequence - right.sequence)
+        .map((job) => job.name);
+      if (paused.length > 0) {
+        try {
+          options.onPauseWarning?.(paused);
+        } catch {}
+      }
+    }
     if (signalCount >= 2) stopRunningJobs();
     wake();
   }
@@ -2195,6 +2513,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
         });
       }
       job.result = metadata;
+      delete job.pausedAt;
       job.state = metadata.ok ? "done" : "failed";
       job.reason = metadata.ok ? null : metadata.reason ?? "failed";
       job.finishedAt = finishedAt ?? nowIso(deps.now);
@@ -2205,7 +2524,12 @@ export async function runQueue(optionsValue, depsValue = {}) {
 
   function launch(job) {
     const controller = new AbortController();
-    const promise = executeJob(job, controller, deps)
+    const record = { controller, promise: null, control: null };
+    active.set(job.name, record);
+    record.promise = executeJob(job, controller, deps, (control) => {
+      record.control = control;
+      wake();
+    })
       .then((result) => {
         completions.push({ name: job.name, result });
       })
@@ -2213,7 +2537,6 @@ export async function runQueue(optionsValue, depsValue = {}) {
         completions.push({ name: job.name, result: failedResult(thrownReason(error)) });
       })
       .finally(() => wake());
-    active.set(job.name, { controller, promise });
   }
 
   async function processCompletions() {
@@ -2325,10 +2648,62 @@ export async function runQueue(optionsValue, depsValue = {}) {
     }
   }
 
+  async function resumePausedAfterFailure() {
+    let changed = false;
+    for (const job of state.jobs) {
+      if (job.state !== "running" || !Object.hasOwn(job, "pausedAt")) continue;
+      const record = active.get(job.name);
+      try {
+        if (!record?.control || typeof record.control.resume !== "function") {
+          throw new Error("pause control is unavailable");
+        }
+        await record.control.resume();
+        delete job.pausedAt;
+        changed = true;
+      } catch {
+        // A runner failure must not terminate running work. A second user
+        // signal remains the only path that aborts the worker.
+      }
+    }
+    if (changed) {
+      try {
+        saveState(dir, state, deps.now);
+      } catch {}
+    }
+  }
+
+  async function drainActiveAfterFailure() {
+    while (active.size > 0) {
+      try {
+        await processRequests(
+          dir,
+          state,
+          deps.now,
+          () => emit(),
+          applyLiveOperation,
+        );
+      } catch (error) {
+        rememberFailure(error);
+      }
+      await drainCompletions();
+      if (active.size > 0) {
+        try {
+          await deps.sleep(POLL_MS);
+        } catch {}
+      }
+    }
+  }
+
   try {
     await emit();
     while (true) {
-      await processRequests(dir, state, deps.now, () => emit());
+      await processRequests(
+        dir,
+        state,
+        deps.now,
+        () => emit(),
+        applyLiveOperation,
+      );
       await processCompletions();
       await schedule();
 
@@ -2352,7 +2727,9 @@ export async function runQueue(optionsValue, depsValue = {}) {
     rememberFailure(error);
   } finally {
     try {
-      if (active.size > 0) {
+      if (failed) await resumePausedAfterFailure();
+      if (failed) await drainActiveAfterFailure();
+      else if (active.size > 0) {
         await Promise.allSettled([...active.values()].map((entry) => entry.promise));
       }
       await drainCompletions();
@@ -2361,7 +2738,13 @@ export async function runQueue(optionsValue, depsValue = {}) {
       try {
         release = await acquireMutex(dir);
         try {
-          await processRequests(dir, state, deps.now, () => emit());
+          await processRequests(
+            dir,
+            state,
+            deps.now,
+            () => emit(),
+            applyLiveOperation,
+          );
         } catch (error) {
           rememberFailure(error);
         }

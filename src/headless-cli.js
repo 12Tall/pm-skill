@@ -89,7 +89,7 @@ function helpPayload() {
         "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
         "queue add --dir DIR --file JOBS.json",
         "queue decide --dir DIR --job NAME --action after|first|drop",
-        "queue hold|resume|retry --dir DIR --job NAME",
+        "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux pi+bwrap only)",
         "queue status --dir DIR",
       ],
     },
@@ -579,6 +579,16 @@ async function runQueueCommand(parsed, deps) {
         : null,
     signal: deps.signal ?? null,
   };
+  if (deps.runQueue === undefined) {
+    runOptions.onPauseWarning = (names) => {
+      const line = `Paused jobs: ${names.join(", ")}; resume or press Ctrl-C again.\n`;
+      if (typeof deps.writeWarning === "function") {
+        deps.writeWarning(line);
+      } else {
+        process.stderr.write(line);
+      }
+    };
+  }
   if (automatic) runOptions.maxConcurrency = maxConcurrency;
   const outcome = await runner(
     runOptions,

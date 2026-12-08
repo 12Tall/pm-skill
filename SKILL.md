@@ -50,7 +50,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 工时与休息日排期、按计划自动判断或登记任务类型、暂停运行中的任务、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按依赖、负责人和并行位置只读排期；`kind-suggest`只给关键词建议，仍须用户确认并用`kind.set`登记 |
+| 工时与休息日排期、按计划自动判断或登记任务类型、`run`/`jobs`及非Linux或非`pi + bwrap`任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按依赖、负责人和并行位置只读排期；队列只可冻结Linux上已启动的`pi + bwrap`任务；`kind-suggest`只给关键词建议，仍须用户确认并用`kind.set`登记 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -215,7 +215,7 @@ propose（附理由）─► 展示候选与范围 ─► 用户真实同意 ─
 | 把新请求当作取消当前任务 | 用取消冒充暂停 |
 | 暂停无关任务 | 仅因“无冲突”就增派代理（须有授权、写入范围和宿主能力） |
 
-CLI只保存计划；不检测冲突，不提供抢占或暂停/恢复。
+项目计划CLI只保存计划、不检测冲突；无头队列的冲突与限定暂停/恢复另见[使用说明](docs/headless.md#queue运行中插入任务)。
 
 ## ReAct / PDCA 与子任务
 
@@ -249,6 +249,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
+| 队列暂停 | 仅Linux上已启动的`pi + bwrap`运行中任务；`state`仍为`running`并显示`pausedAt`，其它运行中任务返回`CANNOT_PAUSE` |
 
 | 智能体职责 | 时机 |
 | --- | --- |

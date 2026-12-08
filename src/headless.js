@@ -16,6 +16,12 @@ import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { EFFORT_LEVELS } from "./task-models.js";
+import {
+  freezeProcessTree,
+  readProcessIdentity,
+  resumeProcessTree,
+  signalProcessTree,
+} from "./process-freeze.js";
 
 const MODEL_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -39,7 +45,14 @@ const DISPATCH_TASK_KEYS = [
   "sandbox",
 ];
 const TASK_KEYS = [...new Set([...PI_TASK_KEYS, ...COMMAND_TASK_KEYS])];
-const OPTION_KEYS = ["launch", "logFile", "killGraceMs", "gitDir", "signal"];
+const OPTION_KEYS = [
+  "launch",
+  "logFile",
+  "killGraceMs",
+  "gitDir",
+  "signal",
+  "onControl",
+];
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
 const MAX_TIMEOUT_SECONDS = 2_147_483;
@@ -729,7 +742,20 @@ function validateRunOptions(value) {
   if (signal !== null && !isAbortSignal(signal)) {
     throw invalid("worker signal is invalid");
   }
-  return { launch: options.launch ?? null, logFile, killGraceMs, gitDir, signal };
+  const onControl = Object.hasOwn(options, "onControl")
+    ? options.onControl
+    : null;
+  if (onControl !== null && typeof onControl !== "function") {
+    throw invalid("worker onControl is invalid");
+  }
+  return {
+    launch: options.launch ?? null,
+    logFile,
+    killGraceMs,
+    gitDir,
+    signal,
+    onControl,
+  };
 }
 
 function openLog(path) {
@@ -869,8 +895,18 @@ export async function runWorker(taskValue, optionsValue = {}) {
   let exitCode = null;
   let closeSignal = null;
   let timeoutTimer = null;
+  let timeoutStartedAt = null;
+  let timeoutRemainingMs = task.timeoutSeconds * 1000;
   let killTimer = null;
   let finished = false;
+  let childExited = false;
+  let childIdentity = null;
+  let childIdentityInspectionFailed = false;
+  let frozenHandle = null;
+  let terminationTree = null;
+  let terminationRequested = false;
+  let terminationPromise = null;
+  let controlChain = Promise.resolve();
 
   function appendStderr(value) {
     stderr += value;
@@ -882,27 +918,154 @@ export async function runWorker(taskValue, optionsValue = {}) {
     killProcessGroup(child, signal);
   }
 
-  function terminate() {
+  function serializeControl(operation) {
+    const pending = controlChain.then(operation, operation);
+    controlChain = pending.catch(() => {});
+    return pending;
+  }
+
+  function disarmTimeout() {
+    if (timeoutTimer !== null) {
+      clearTimeout(timeoutTimer);
+      timeoutTimer = null;
+    }
+    if (timeoutStartedAt !== null) {
+      timeoutRemainingMs = Math.max(
+        0,
+        timeoutRemainingMs - (performance.now() - timeoutStartedAt),
+      );
+      timeoutStartedAt = null;
+    }
+  }
+
+  function armTimeout() {
+    if (
+      task.timeoutSeconds === 0 ||
+      finished ||
+      terminationRequested ||
+      frozenHandle !== null ||
+      timeoutTimer !== null
+    ) {
+      return;
+    }
+    timeoutStartedAt = performance.now();
+    timeoutTimer = setTimeout(() => {
+      timeoutTimer = null;
+      timeoutStartedAt = null;
+      timeoutRemainingMs = 0;
+      if (finished) return;
+      timedOut = true;
+      void requestTermination();
+    }, Math.max(0, timeoutRemainingMs));
+    timeoutTimer.unref?.();
+  }
+
+  function signalTermination() {
     if (!child || finished) return;
+    if (terminationTree !== null) {
+      try {
+        signalProcessTree(terminationTree, "SIGTERM");
+      } catch {}
+    }
     signalRunningGroup("SIGTERM");
     if (options.killGraceMs === 0) {
+      if (terminationTree !== null) {
+        try {
+          signalProcessTree(terminationTree, "SIGKILL");
+        } catch {}
+      }
       signalRunningGroup("SIGKILL");
       return;
     }
     if (killTimer === null) {
-      killTimer = setTimeout(
-        () => signalRunningGroup("SIGKILL"),
-        options.killGraceMs,
-      );
+      killTimer = setTimeout(() => {
+        if (terminationTree !== null) {
+          try {
+            signalProcessTree(terminationTree, "SIGKILL");
+          } catch {}
+        }
+        signalRunningGroup("SIGKILL");
+      }, options.killGraceMs);
       killTimer.unref?.();
     }
   }
 
-  const hostSignal = () => terminate();
+  function requestTermination() {
+    if (terminationPromise !== null) return terminationPromise;
+    terminationRequested = true;
+    disarmTimeout();
+    terminationPromise = serializeControl(async () => {
+      if (frozenHandle !== null) {
+        terminationTree = frozenHandle;
+        try {
+          resumeProcessTree(frozenHandle);
+        } catch {
+          // SIGKILL below remains the final bound if a process cannot be resumed.
+        } finally {
+          frozenHandle = null;
+        }
+      }
+      signalTermination();
+    });
+    return terminationPromise;
+  }
+
+  async function pauseTask() {
+    if (process.platform !== "linux") {
+      throw codedError("CANNOT_PAUSE", "process freezing is only supported on Linux");
+    }
+    if (isCommand) {
+      throw codedError("CANNOT_PAUSE", "command tasks cannot be paused");
+    }
+    if (task.sandbox !== "bwrap") {
+      throw codedError("CANNOT_PAUSE", "sandbox none tasks cannot be paused");
+    }
+    if (!child || childExited || finished || terminationRequested) {
+      throw codedError("CANNOT_PAUSE", "task process has not started or is ending");
+    }
+    if (frozenHandle !== null) {
+      throw codedError("INVALID_STATE", "task process is already paused");
+    }
+    if (childIdentityInspectionFailed) {
+      throw codedError("CANNOT_PAUSE", "task process could not be inspected");
+    }
+    if (childIdentity === null) {
+      throw codedError("CANNOT_PAUSE", "task process has not started or is ending");
+    }
+    const handle = await freezeProcessTree(childIdentity);
+    if (childExited || finished || terminationRequested) {
+      try {
+        resumeProcessTree(handle);
+      } catch {}
+      throw codedError("CANNOT_PAUSE", "task process is ending");
+    }
+    frozenHandle = handle;
+    disarmTimeout();
+  }
+
+  async function resumeTask() {
+    if (frozenHandle === null) return;
+    resumeProcessTree(frozenHandle);
+    frozenHandle = null;
+    armTimeout();
+  }
+
+  const workerControl = Object.freeze({
+    pause: () => serializeControl(pauseTask),
+    resume: () => serializeControl(resumeTask),
+    stop: () => {
+      stopped = true;
+      return requestTermination();
+    },
+  });
+
+  const hostSignal = () => {
+    void requestTermination();
+  };
   const abortHandler = () => {
     if (finished) return;
     stopped = true;
-    terminate();
+    void requestTermination();
   };
   process.on("SIGINT", hostSignal);
   process.on("SIGTERM", hostSignal);
@@ -949,13 +1112,22 @@ export async function runWorker(taskValue, optionsValue = {}) {
             return;
           }
 
-          if (task.timeoutSeconds > 0) {
-            timeoutTimer = setTimeout(() => {
-              if (finished) return;
-              timedOut = true;
-              terminate();
-            }, task.timeoutSeconds * 1000);
-            timeoutTimer.unref?.();
+          if (process.platform === "linux" && !isCommand && task.sandbox === "bwrap") {
+            try {
+              childIdentity = readProcessIdentity(child.pid);
+            } catch {
+              childIdentityInspectionFailed = true;
+            }
+          }
+          child.once("exit", () => {
+            childExited = true;
+          });
+          armTimeout();
+          try {
+            options.onControl?.(workerControl);
+          } catch {
+            spawnFailed = true;
+            void requestTermination();
           }
 
           child.stdout.on("data", (chunk) => {
@@ -986,6 +1158,29 @@ export async function runWorker(taskValue, optionsValue = {}) {
       }
     }
   } finally {
+    if (terminationTree !== null) {
+      try {
+        signalProcessTree(terminationTree, "SIGKILL");
+      } catch {}
+    }
+    try {
+      await serializeControl(async () => {
+        if (frozenHandle === null) return;
+        try {
+          resumeProcessTree(frozenHandle);
+        } finally {
+          frozenHandle = null;
+        }
+      });
+    } catch {}
+    if (terminationTree !== null) {
+      try {
+        signalProcessTree(terminationTree, "SIGKILL");
+      } catch {}
+    }
+    try {
+      options.onControl?.(null);
+    } catch {}
     if (timeoutTimer !== null) clearTimeout(timeoutTimer);
     if (killTimer !== null) clearTimeout(killTimer);
     process.removeListener("SIGINT", hostSignal);
