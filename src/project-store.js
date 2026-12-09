@@ -43,6 +43,13 @@ import {
 } from "./kind-store.js";
 import { readNodeDispatch } from "./node-dispatch.js";
 import { suggestKind } from "./kind-suggest.js";
+import {
+  bindKindProposal,
+  KIND_PROPOSAL_REASON,
+  proposalItems,
+  proposalRequest,
+  validateKindProposal,
+} from "./kind-proposal.js";
 import { TASK_KINDS } from "./task-models.js";
 import {
   applyIntakeChange,
@@ -107,6 +114,61 @@ function entityId(value, name) {
     throw invalid(`${name} is invalid`);
   }
   return value;
+}
+
+function validateKindConfirmOptions(options) {
+  const checked = plainOptions(
+    options,
+    ["proposal", "inputId", "expectedRevision", "actor", "nodeIds"],
+    "kind confirm options",
+  );
+  if (
+    !Object.hasOwn(checked, "proposal") ||
+    !Object.hasOwn(checked, "inputId") ||
+    !Object.hasOwn(checked, "expectedRevision") ||
+    !Object.hasOwn(checked, "actor")
+  ) {
+    throw invalid(
+      invalidKeysMessage(
+        "kind confirm options",
+        Object.keys(checked),
+        ["proposal", "inputId", "expectedRevision", "actor"],
+        ["nodeIds"],
+      ),
+    );
+  }
+  const proposal = validateKindProposal(checked.proposal);
+  const validated = validateBatch({
+    expectedRevision: checked.expectedRevision,
+    actor: checked.actor,
+    reason: KIND_PROPOSAL_REASON,
+    changes: [
+      { op: "kind.set", nodeId: "KIND-CONFIRM", kind: "write", inputId: checked.inputId },
+    ],
+  });
+  let nodeIds = null;
+  if (Object.hasOwn(checked, "nodeIds")) {
+    const list = checked.nodeIds;
+    if (
+      !Array.isArray(list) ||
+      Object.getPrototypeOf(list) !== Array.prototype ||
+      list.length === 0 ||
+      list.length > 100
+    ) {
+      throw invalid("nodeIds must list 1-100 node IDs");
+    }
+    nodeIds = Array.from(list, (value, index) => entityId(value, `nodeIds[${index}]`));
+    if (new Set(nodeIds).size !== nodeIds.length) {
+      throw invalid("nodeIds contains a duplicate node ID");
+    }
+  }
+  return {
+    proposal,
+    inputId: validated.changes[0].inputId,
+    expectedRevision: validated.expectedRevision,
+    actor: validated.actor,
+    nodeIds,
+  };
 }
 
 function validateKindApplyOptions(options) {
@@ -707,6 +769,57 @@ function readKindSuggestions(db, rootId, extensionPresent) {
     rootId,
     items,
   };
+}
+
+function readKindProposalScope(db, rootId) {
+  const extensionPresent = ensureKindExtension(db);
+  const suggestions = readKindSuggestions(db, rootId, extensionPresent);
+  const items = proposalItems(
+    nodeRecords(db),
+    suggestions.items.map(({ nodeId }) => nodeId),
+  );
+  return {
+    projectId: suggestions.projectId,
+    revision: suggestions.revision,
+    items,
+    suggestions: new Map(
+      suggestions.items.map(({ nodeId, suggestion }) => [nodeId, suggestion]),
+    ),
+  };
+}
+
+// Writes kind.set changes as one new revision with one history entry.
+// The caller holds the write transaction and has checked the input.
+function writeKindSets(
+  db,
+  { currentRevision, applied, inputId, actor, reason, extensionPresent },
+) {
+  const revision = currentRevision + 1;
+  if (!Number.isSafeInteger(revision)) {
+    throw codedError("INVALID_STATE", "project revision limit reached");
+  }
+  const changes = applied.map(({ nodeId, kind }) => ({
+    op: "kind.set",
+    nodeId,
+    kind,
+    inputId,
+  }));
+  let present = extensionPresent;
+  for (const change of changes) {
+    present = applyKindChange(db, change, revision, present);
+  }
+  validateFinalState(db);
+  finalizeKindChanges(db, revision, present);
+  const now = new Date().toISOString();
+  db.prepare(
+    "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
+  ).run(revision, now);
+  db.prepare(`
+    INSERT INTO pm_project_history (
+      revision, actor, reason, changes_json, created_at
+    ) VALUES (?, ?, ?, ?, ?)
+  `).run(revision, actor, reason, JSON.stringify(changes), now);
+  return revision;
 }
 
 function requireKindApplyInput(db, inputId) {
@@ -1464,43 +1577,14 @@ export class ProjectStore {
         };
       }
 
-      const revision = current.revision + 1;
-      if (!Number.isSafeInteger(revision)) {
-        throw codedError("INVALID_STATE", "project revision limit reached");
-      }
-      const changes = applied.map(({ nodeId, kind }) => ({
-        op: "kind.set",
-        nodeId,
-        kind,
+      const revision = writeKindSets(this.#db, {
+        currentRevision: current.revision,
+        applied,
         inputId: checked.inputId,
-      }));
-      for (const change of changes) {
-        extensionPresent = applyKindChange(
-          this.#db,
-          change,
-          revision,
-          extensionPresent,
-        );
-      }
-      validateFinalState(this.#db);
-      finalizeKindChanges(this.#db, revision, extensionPresent);
-      const now = new Date().toISOString();
-      this.#db
-        .prepare(
-          "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
-        )
-        .run(revision, now);
-      this.#db.prepare(`
-        INSERT INTO pm_project_history (
-          revision, actor, reason, changes_json, created_at
-        ) VALUES (?, ?, ?, ?, ?)
-      `).run(
-        revision,
-        checked.actor,
-        KIND_APPLY_REASON,
-        JSON.stringify(changes),
-        now,
-      );
+        actor: checked.actor,
+        reason: KIND_APPLY_REASON,
+        extensionPresent,
+      });
       return {
         projectId: suggestions.projectId,
         revision,
@@ -1508,6 +1592,80 @@ export class ProjectStore {
         applied,
         skipped,
       };
+    });
+  }
+
+  kindProposalRequest(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId"], "kind proposal options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const scope = readKindProposalScope(this.#db, rootId);
+      return proposalRequest({
+        projectId: scope.projectId,
+        revision: scope.revision,
+        rootId,
+        items: scope.items,
+      });
+    });
+  }
+
+  previewKindProposal(proposal) {
+    this.#ensureOpen();
+    const checked = validateKindProposal(proposal);
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      return bindKindProposal(
+        checked,
+        readKindProposalScope(this.#db, checked.rootId),
+      );
+    });
+  }
+
+  applyKindProposal(options = {}) {
+    this.#ensureOpen();
+    const checked = validateKindConfirmOptions(options);
+    return transaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureKindExtension(this.#db);
+      const preview = bindKindProposal(
+        checked.proposal,
+        readKindProposalScope(this.#db, checked.proposal.rootId),
+      );
+      if (preview.revision !== checked.expectedRevision) {
+        throw codedError("STALE_REVISION", "project revision does not match");
+      }
+      requireKindApplyInput(this.#db, checked.inputId);
+      let selected = preview.changes;
+      if (checked.nodeIds !== null) {
+        const byId = new Map(preview.changes.map((change) => [change.nodeId, change]));
+        checked.nodeIds.forEach((nodeId, index) => {
+          if (!byId.has(nodeId)) {
+            throw invalid(`nodeIds[${index}] is not a proposed change`);
+          }
+        });
+        const only = new Set(checked.nodeIds);
+        selected = preview.changes.filter((change) => only.has(change.nodeId));
+      }
+      const applied = selected.map(({ nodeId, kind }) => ({ nodeId, kind }));
+      const result = {
+        projectId: preview.projectId,
+        revision: preview.revision,
+        rootId: preview.rootId,
+        applied,
+      };
+      if (applied.length === 0) return result;
+      result.revision = writeKindSets(this.#db, {
+        currentRevision: preview.revision,
+        applied,
+        inputId: checked.inputId,
+        actor: checked.actor,
+        reason: KIND_PROPOSAL_REASON,
+        extensionPresent,
+      });
+      return result;
     });
   }
 

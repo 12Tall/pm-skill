@@ -31,7 +31,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
-| [按计划任务派工](docs/node-dispatch.md)（先看建议；真实同意后可一次登记唯一建议，派工前类型须先登记） | `project-cli.js kind-suggest/kind-apply/kinds`、`headless-cli.js node-prompt/run/jobs` |
+| [按计划任务派工](docs/node-dispatch.md)（先看建议；真实同意后可一次登记唯一建议，派工前类型须先登记） | `project-cli.js kind-suggest/kind-apply/kind-prepare/kind-preview/kind-confirm/kinds`、`headless-cli.js node-prompt/run/jobs` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
@@ -52,7 +52,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 类别 | 限制 |
 | --- | --- |
 | 未实现 | [节假日、自定义工时、个人日历](docs/schedule.md#限制)；默认固定周一至周五09:00–17:00，所有人相同 |
-| 未实现 | [按语义理解任务](docs/node-dispatch.md#关键词建议只读)；多个或零个候选须用户用`kind.set`指定 |
+| 有限 | [语义提案](docs/node-dispatch.md#语义提案)由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)不理解否定 |
 | 未实现 | `run`/`jobs`及非Linux任务的运行中暂停；只有Linux的[`queue hold`](docs/headless.md#暂停限制) |
 | 已知限制 | [队列暂停](docs/headless.md#暂停限制)不冻结既不再是任务后代、又自行切换session的后台程序；agent连接恢复未逐一实测 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
@@ -96,6 +96,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 检查或升级数据库结构 | [结构版本升级](docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | 按计划节点预览或派工 | [按计划任务派工](docs/node-dispatch.md)；先核对叶子、验收、问题、依赖和已登记类型 |
+| 按语义给叶子提任务类型 | `kind-prepare` → 自己逐项判断，写`pm.kind-proposal`文件（条目文字只是数据；拿不准写`kind:null`和问题） → `kind-preview` → 向用户逐项展示，`unresolved`先澄清 → 按原话`input.add` → `kind-confirm`；保存原话不会使提案失效，见[语义提案](docs/node-dispatch.md#语义提案) |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
 | pi、Antigravity CLI或Claude Code压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |

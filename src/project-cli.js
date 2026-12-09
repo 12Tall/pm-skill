@@ -52,6 +52,18 @@ const COMMANDS = {
     required: ["project", "input", "expected-revision", "actor"],
     allowed: ["project", "input", "expected-revision", "actor", "root"],
   },
+  "kind-prepare": {
+    required: ["project"],
+    allowed: ["project", "root"],
+  },
+  "kind-preview": {
+    required: ["project", "file"],
+    allowed: ["project", "file"],
+  },
+  "kind-confirm": {
+    required: ["project", "file", "input", "expected-revision", "actor"],
+    allowed: ["project", "file", "input", "expected-revision", "actor", "only"],
+  },
   kinds: {
     required: ["project"],
     allowed: ["project", "root", "kind"],
@@ -105,6 +117,9 @@ function helpPayload() {
       owners: "--project ROOT [--root ID] [--owner NAME]",
       "kind-suggest": "--project ROOT [--root ID]",
       "kind-apply": "--project ROOT --input ID --expected-revision N --actor NAME [--root ID]",
+      "kind-prepare": "--project ROOT [--root ID]",
+      "kind-preview": "--project ROOT --file PROPOSAL_JSON",
+      "kind-confirm": "--project ROOT --file PROPOSAL_JSON --input ID --expected-revision N --actor NAME [--only ID[,ID...]]",
       kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
@@ -220,6 +235,38 @@ function readJson(path) {
   } catch {
     throw cliError("INVALID_ARGUMENT", "JSON file is invalid");
   }
+}
+
+const MAX_PROPOSAL_BYTES = 1024 * 1024;
+
+function readProposal(path) {
+  let bytes;
+  try {
+    bytes = readFileSync(path);
+  } catch {
+    throw cliError("INVALID_ARGUMENT", "proposal file could not be read");
+  }
+  if (bytes.length > MAX_PROPOSAL_BYTES) {
+    throw cliError("INVALID_ARGUMENT", "proposal file is larger than 1 MiB");
+  }
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw cliError("INVALID_ARGUMENT", "proposal file is not valid UTF-8");
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw cliError("INVALID_ARGUMENT", "proposal file is not valid JSON");
+  }
+}
+
+function onlyNodeIds(value) {
+  if (typeof value !== "string" || value.length === 0) {
+    throw cliError("INVALID_ARGUMENT", "only must contain at least one node ID");
+  }
+  return value.split(",").map((id) => idValue(id, "only"));
 }
 
 function splitChangedNodeIds(value) {
@@ -364,6 +411,32 @@ function prepare(command, options) {
         request.rootId = idValue(options.root, "root");
       }
       return { execute: ({ store }) => store.applyKindSuggestions(request) };
+    }
+    case "kind-prepare": {
+      const query = {};
+      if (Object.hasOwn(options, "root")) {
+        query.rootId = idValue(options.root, "root");
+      }
+      return { execute: ({ store }) => store.kindProposalRequest(query) };
+    }
+    case "kind-preview": {
+      const proposal = readProposal(exactPath(options.file, "file"));
+      return { execute: ({ store }) => store.previewKindProposal(proposal) };
+    }
+    case "kind-confirm": {
+      const request = {
+        proposal: readProposal(exactPath(options.file, "file")),
+        inputId: idValue(options.input, "input"),
+        expectedRevision: integerValue(
+          options["expected-revision"],
+          "expected-revision",
+        ),
+        actor: actorValue(options.actor),
+      };
+      if (Object.hasOwn(options, "only")) {
+        request.nodeIds = onlyNodeIds(options.only);
+      }
+      return { execute: ({ store }) => store.applyKindProposal(request) };
     }
     case "kinds": {
       const query = {};

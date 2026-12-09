@@ -7,6 +7,8 @@ flowchart LR
   U -->|同意唯一建议| I[保存真实用户输入]
   I --> A["kind-apply：一次登记唯一建议"]
   U -->|多个、零个或改正| K["kind.set：逐项指定"]
+  N --> SP["kind-prepare/preview/confirm：宿主智能体语义提案"]
+  SP --> P
   A --> P["node-prompt：预览任务说明"]
   K --> P
   P --> R["run / jobs：派工"]
@@ -75,6 +77,49 @@ node src/project-cli.js kind-apply --project /project \
 | 边界 | 不派工、不改节点状态；`--input`必须是已有用户输入，`--actor`只是审计标签 |
 
 关键词会误判，例如`不要测试`仍建议`test`。若用户发现已登记类型不对，用新的真实用户输入执行`kind.set`改正；不要把`kind-apply`当成语义判断或用户授权。
+
+## 语义提案
+
+宿主智能体（如Claude Code）读懂条目后提出类型，代码只校验、预览和按用户确认写入。三个命令都不联网、不调用模型、不派工；`kind-apply`不采用提案。合同见[T-085](tasks/085-kind-proposal.md)。
+
+```mermaid
+flowchart LR
+  P["kind-prepare（只读）"] --> R[请求包]
+  R --> H[宿主智能体判断并写提案JSON]
+  H --> V["kind-preview（只读）"]
+  V --> U{用户逐项确认}
+  U -->|有unresolved| Q[先澄清]
+  U -->|同意| I["input.add 保存原话"]
+  I --> C["kind-confirm：一个事务写kind.set"]
+```
+
+```sh
+node src/project-cli.js kind-prepare --project /project [--root ROOT] > request.json
+# 宿主智能体读request.json，写proposal.json
+node src/project-cli.js kind-preview --project /project --file proposal.json
+node src/project-cli.js kind-confirm --project /project --file proposal.json \
+  --input U-REAL-INPUT --expected-revision 13 --actor planner [--only A,B]
+```
+
+| 命令 | 规则 |
+| --- | --- |
+| `kind-prepare` | 范围同`kind-suggest`，至多100个叶子（超过用`--root`分批）；每项含标题、分类、描述、验收（各截前2000码点并在`truncated`中注明）、最近3个祖先；附8种类型含义、固定说明和`digest` |
+| `kind-preview` | 输出`changes`（含`keyword`：同一叶子的关键词建议，供对照）、`unresolved`（`kind:null`及问题）、`notProposed`；不写、不建表 |
+| `kind-confirm` | 只写`changes`（或`--only`列出的其中几项）；同一事务、同一新版本、一条历史，原因`apply confirmed kind proposal`；任一失败全部回滚；`unresolved`永不写入；写入集合为空时不写 |
+
+| 提案`pm.kind-proposal` v1 | 规则 |
+| --- | --- |
+| 顶层 | `contract` `version` `projectId` `revision` `rootId` `digest` `items`，前五项与`digest`原样抄自请求 |
+| `items` | 0–100项，`nodeId`不重复且在范围内；`kind`为8种之一或`null`；`reason` 1–500码点；`questions` 0–5项、每项1–300码点，`kind:null`时至少1项 |
+| 文件 | UTF-8 JSON，最大1 MiB；错误消息给字段路径，不回显提案文字 |
+
+| 是否过期 | 结果 |
+| --- | --- |
+| 保存用户原话或其它与范围无关的修改 | 提案仍有效；`--expected-revision`填保存后的版本 |
+| 范围内叶子的标题、分类、描述、验收或状态变化，已登记类型，离开或新进入范围 | `STALE_REVISION`，重新`kind-prepare` |
+| 提案`revision`大于当前版本 | `STALE_REVISION` |
+
+提案可能出错：`keyword`与提案不同不代表哪一方对，确认前逐项看。`--input`须是用户对这些类型的真实答复；命令不能代替用户确认。
 
 ## 登记与查询
 
