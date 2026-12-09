@@ -23,7 +23,7 @@ node $B restore --project /绝对路径/我的项目 --file /路径/备份.sqlit
 | 数据库丢了 | `restore` |
 | 回到旧版本 | 先关闭使用该项目的其它程序，再`restore --replace` |
 | 升级数据库结构 | 见[结构版本升级](schema-upgrade.md)；须用户明确同意并先关闭其它使用者 |
-| 撤销一次`--replace` | 见[撤销](#撤销一次---replace) |
+| 撤销一次`--replace` | 见[撤销](#撤销一次--replace) |
 
 ## 恢复会发生什么
 

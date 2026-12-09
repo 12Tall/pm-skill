@@ -47,7 +47,7 @@ import {
 
 ### `reduceCompaction(events)`
 
-重放 50% 上下文压缩策略：阈值为 `ceil(window / 2)`，首个有效样本达到阈值即请求；一个 pending 请求完成前不会生成第二个；失败进入 blocked 且不自动重试；旧 epoch 样本和回调不会污染当前 epoch。`hostActionExecuted` 始终为 `false`。
+重放协议v1冻结的历史50%纯数据规则：阈值为`ceil(window / 2)`，首个有效样本达到阈值即请求；一个pending请求完成前不再生成请求；失败进入blocked且不自动重试；旧epoch样本和回调不污染当前epoch。`hostActionExecuted`始终为`false`。当前产品的70%与每session上限见[压缩次数上限](compaction-limit.md)。
 
 ## 合成示例
 
@@ -150,14 +150,13 @@ const state = reduceCompaction([
 
 ## 未实现或未验收的宿主能力
 
-本增量不是 host adapter，也不表示产品宿主已经实现或验收。以下仍在范围外：
+本节只描述`src/host-protocol.js`，不是整项产品现状；总索引见[README“还不能做什么”](../README.md#还不能做什么)。
 
-- pi/RPC/JSONL/UTF-8 流解析和真实生命周期接线；
-- 任务注册持久化、去重派工、进程或会话恢复；
-- 文件路径别名、共享数据库映射、锁、沙箱和外部副作用隔离；
-- 活动工具的安全暂停/恢复、真实 abort/cancel/clear-queue 控制；
-- 真实 50% 触发时点、热加载、窗口来源、摘要模型和保留边界；
-- 其它宿主的端到端兼容性；
-- 产品验收、项目状态更新、SQLite 同步、Git 发布。
+| 本协议模块不做 | 产品现状 |
+| --- | --- |
+| 连接宿主、解析流、派工、持久化、恢复、锁、沙箱或其它外部副作用 | 派工与宿主实测范围见[无头子智能体](headless.md)和[未测范围](runtime-onboarding.md#未测范围) |
+| `assessHold`发信号或证明真实暂停 | Linux队列暂停及其边界见[暂停限制](headless.md#暂停限制) |
+| `reduceCompaction`执行宿主动作；它只保留协议v1的历史50%规则 | 当前70%、每session上限与三宿主适配见[压缩次数上限](compaction-limit.md) |
+| 产品验收、项目状态更新、SQLite同步或Git发布 | 仍由外层流程负责 |
 
-测试只使用合成纯数据，不能替代上述宿主验证。
+测试只使用合成纯数据，不能替代真实宿主验证。

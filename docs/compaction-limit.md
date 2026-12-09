@@ -149,25 +149,25 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 
 ## 限制
 
-| 现象 | 说明 |
-| --- | --- |
-| pi满5次后继续使用同一session | 不再压缩，可能超出上下文并报错；新开session |
-| pi替换已有`settings.json` | 写好同目录临时文件并完成最终复核后，用一次改名替换；不先移走原文件。改名失败时原文件不变，临时文件会清理 |
-| pi设置并发保存 | 最终复核前发现文件变化会拒绝写入；若别的程序恰好在最终复核与改名之间保存，其修改可能被覆盖。运行`--write`时不要同时编辑该文件 |
-| Antigravity满5次后继续使用同一session | 每次调用模型前都会停止；新开session |
-| Claude Code满5次后继续使用同一session | 压缩会被取消但对话继续；上下文用完会报错；新开session |
-| “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略，或路径是符号链接 |
-| Claude Code会话记录 | 格式不是官方承诺；宿主升级后须重新核验 |
-| Claude Code钩子崩溃 | `onFailure:"block"`：实测脚本不存在时`/compact`被取消并显示错误；修好或移走钩子前都不能压缩 |
-| Claude Code分叉 | 记录可能继承最近一次压缩标记且无法区分，因此最多多算1次 |
-| Claude Code百分比 | 按“自动压缩窗口”计算，不等于总上下文窗口的直接百分比 |
-| Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；宿主本身如何处理其它钩子失败不在本工具控制内 |
-| Windows | Antigravity与Claude Code的POSIX shell引号未核验，`hooks`返回`UNSUPPORTED_PLATFORM` |
-| macOS | 三个宿主均未核验 |
-| 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验；Claude Code 2.1.340在Linux交互界面手工核验过：手动压缩5次、提醒并保存现场、新session提示恢复、第6次`/compact`被拦截并显示原因 |
-| Antigravity的70% | `60K`与`6%`实测会触发真实压缩；`70%`本身未实测 |
-| Antigravity新session继续 | `restore`读回现场已实测；新session里由模型使用现场继续工作未实测 |
-| 其它宿主 | 未实现；见[扩展到其它宿主](#扩展到其它宿主) |
+| 类别 | 项 | 边界 |
+| --- | --- | --- |
+| 已知限制 | pi满5次后继续使用同一session | 不再压缩，可能超出上下文并报错；新开session |
+| 已知限制 | pi替换已有`settings.json` | 写好同目录临时文件并最终复核后一次改名替换；失败时原文件不变，临时文件清理 |
+| 已知限制 | pi设置并发保存 | 最终复核前发现变化会拒绝；复核与改名之间的并发保存仍可能被覆盖，运行`--write`时不要同时编辑 |
+| 已知限制 | Antigravity满5次后继续同一session | 每次模型调用前停止；新开session |
+| 已知限制 | Claude Code满5次后继续同一session | 压缩取消但对话继续；上下文用完会报错；新开session |
+| 已知限制 | “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略或路径是符号链接 |
+| 已知限制 | Claude Code会话记录 | 格式不是官方承诺；宿主升级后须重新核验 |
+| 已知限制 | Claude Code钩子崩溃 | `onFailure:"block"`；实测脚本不存在时`/compact`被取消，修好或移走钩子前不能压缩 |
+| 已知限制 | Claude Code分叉 | 记录可能继承最近一次压缩标记且无法区分，因此最多多算1次 |
+| 已知限制 | Claude Code百分比 | 按“自动压缩窗口”计算，不等于总上下文窗口的直接百分比 |
+| 已知限制 | Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；其它钩子失败如何处理不在本工具控制内 |
+| 未测 | Windows | 整体未验证；Antigravity与Claude Code的POSIX shell引号未核验，当前`hooks`返回`UNSUPPORTED_PLATFORM` |
+| 未测 | macOS | 三个宿主均未核验 |
+| 未测 | 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验；Claude Code 2.1.340在Linux交互界面手工核验过：手动压缩5次、提醒并保存现场、新session提示恢复、第6次`/compact`被拦截并显示原因 |
+| 未测 | Antigravity CLI 1.5.26的70% | `60K`与`6%`实测会触发真实压缩；`70%`实际触发未测 |
+| 未测 | Antigravity CLI 1.5.26新session继续 | `restore`读回现场已实测；新session由模型使用现场继续工作未测 |
+| 未实现 | 三个宿主以外的压缩上限 | 见[扩展到其它宿主](#扩展到其它宿主) |
 
 ## 扩展到其它宿主
 

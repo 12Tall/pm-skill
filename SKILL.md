@@ -49,9 +49,15 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [交接声明预检](docs/handoff-declaration.md) | `src/handoff-declaration.js`（仅API；只检查声明，不读真实文件、不批准产品） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 
-| 不可用 | 状态 |
+| 类别 | 限制 |
 | --- | --- |
-| 节假日、自定义工时或个人日历、按计划理解任务语义、`run`/`jobs`及非Linux任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按固定本地工作周、依赖、负责人和并行位置只读排期；Linux上已启动的queue任务可冻结；`kind-suggest`不理解语义，真实同意后`kind-apply`只登记唯一建议，多个或零个候选仍须用户用`kind.set`指定 |
+| 未实现 | [节假日、自定义工时、个人日历](docs/schedule.md#限制)；默认固定周一至周五09:00–17:00，所有人相同 |
+| 未实现 | [按语义理解任务](docs/node-dispatch.md#关键词建议只读)；多个或零个候选须用户用`kind.set`指定 |
+| 未实现 | `run`/`jobs`及非Linux任务的运行中暂停；只有Linux的[`queue hold`](docs/headless.md#暂停限制) |
+| 已知限制 | [队列暂停](docs/headless.md#暂停限制)不冻结既不再是任务后代、又自行切换session的后台程序；agent连接恢复未逐一实测 |
+| 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
+| 未测 | Antigravity CLI 1.5.26的发现、派工、队列暂停、70%实际触发和新session使用现场继续；见[宿主](docs/runtime-onboarding.md#未测范围)与[压缩限制](docs/compaction-limit.md#限制) |
+| 未测 | Windows、macOS、Codex及三宿主以外宿主；见[README索引](README.md#还不能做什么) |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -250,7 +256,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
-| 队列暂停 | Linux上已启动的pi（`bwrap`/`none`）、agent及其它命令任务；`state`仍为`running`并显示`pausedAt` |
+| 队列暂停 | Linux `queue`可冻结pi（`bwrap`/`none`）、agent及其它命令的任务进程范围；`state`仍为`running`并显示`pausedAt`；见[暂停限制](docs/headless.md#暂停限制) |
 
 | 智能体职责 | 时机 |
 | --- | --- |

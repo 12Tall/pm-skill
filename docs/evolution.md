@@ -28,7 +28,7 @@ flowchart TD
 | v1 / v2 | `host: pi`且`dispatchMode: external-cli`，行为不变 |
 | v3 | `evolution`不为`null`；不检查`hosts` |
 
-v3的`evolution`仍只驱动本仓库自进化，循环仍只通过pi启动工作者。它不表示任意agent命令参与自进化，也不提供pi以外宿主的自动压缩。
+v3的`evolution`仍只驱动本仓库自进化，循环仍只通过pi启动工作者；它不表示任意agent命令参与，也不安装或启用压缩适配。当前三宿主压缩方式见[压缩次数上限](compaction-limit.md)。
 
 ## 命令
 

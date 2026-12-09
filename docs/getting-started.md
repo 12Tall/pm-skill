@@ -127,7 +127,7 @@ stateDiagram-v2
 | 自定义命令 | 无本工具沙箱；会进入计划库/备份；不要写密钥；`{prompt}`会出现在进程参数中，stdin可避免 |
 | 旧技能 | 不能读取第3版配置，会报错 |
 
-字段见[运行配置协议](runtime-onboarding.md)和[任务模型](task-models.md)。pi以外宿主的自动压缩不在第3版范围内。
+字段见[运行配置协议](runtime-onboarding.md)和[任务模型](task-models.md)。第3版配置不自动安装或启用压缩适配；当前三宿主方式见[压缩次数上限](compaction-limit.md)。
 
 ## 5. 原话 → 澄清 → 计划 → 核对
 

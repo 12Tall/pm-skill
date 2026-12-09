@@ -161,4 +161,4 @@ agent命令没有对应`mode`时报`AGENT_MODE_UNSUPPORTED`；明确要求`bwrap
 | v2 | 不变；不接受`via: agent`或`null`模型 |
 | v3 | 多宿主、agent命令、`current` |
 
-不自动升级。旧版本技能读不了第3版配置，会报错。第3版也不包含pi以外宿主的自动压缩。
+不自动升级。旧版本技能读不了第3版配置，会报错。第3版配置不自动安装或启用压缩适配；当前三宿主方式见[压缩次数上限](compaction-limit.md)。

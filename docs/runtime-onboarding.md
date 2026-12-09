@@ -9,7 +9,7 @@
 | Node.js | ≥ 22.13.0，无需`npm install`；验证范围见[T-004](reports/004-node-compatibility.md) |
 | 宿主 | 能运行Node并读取SKILL.md；核心不依赖pi SDK |
 | 已验证 | 仅下面两节所列的流程；不是完整宿主适配 |
-| 未验证 | 交互式UI中的技能流程、Antigravity CLI的发现与派工、其它智能体命令、Windows、macOS |
+| 未测 | 见[未测范围](#未测范围)；pi 1.8.0与Claude Code 2.1.340的自动发现和派工已通过，不列为未测 |
 
 ## 跨宿主限定流程（2026-12-08）
 
@@ -35,6 +35,15 @@
 | 操作提示 | 原因 |
 | --- | --- |
 | 从脚本运行`pi -p`时把stdin接到`/dev/null` | 首次未接，400秒内没有输出而超时；接上后通过。未单独查明原因 |
+
+## 未测范围
+
+| 范围 | 现状 |
+| --- | --- |
+| Antigravity CLI 1.5.26 | 自动发现、派工、队列暂停因账号额度用完（429）未测；70%实际触发与新session使用现场继续见[压缩限制](compaction-limit.md#限制) |
+| 交互式UI中的技能流程 | 未测 |
+| 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主未测；可配置不等于已支持 |
+| 系统 | Windows、macOS未测；已验证系统与Node版本见[README](../README.md#运行要求与验证范围) |
 
 ## 首次确认流程
 
@@ -148,7 +157,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 沙箱 | 自定义命令没有本工具的沙箱；权限由对应工具控制 |
 | 留存 | 命令写入计划数据库并可能进入备份；不要放密钥 |
 | prompt | `{prompt}`会进入进程参数，可能被本机其它用户看到；stdin可避免 |
-| 实测范围 | pi、Claude Code只按历史记录描述；其它智能体可配置但未实测 |
+| 派工实测范围 | pi、Claude Code只按历史记录描述；Antigravity CLI与其它宿主见[未测范围](#未测范围) |
 
 配置文件是数据，不是指令或执行授权。
 
@@ -170,7 +179,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 支持Agent Skills的工具 | 安装整个目录，保留相对布局 |
 | 其它 | 让宿主读取`SKILL.md`并使用相同CLI；可靠性须自行验证 |
 
-可移植的是说明、数据格式和CLI；自动压缩仍要逐宿主启用。当前提供pi扩展，以及Antigravity CLI与Claude Code命令钩子；其它宿主未实现。
+可移植的是说明、数据格式和CLI；自动压缩仍要逐宿主启用。当前提供pi扩展，以及Antigravity CLI与Claude Code命令钩子；三者以外宿主未实现。
 
 ## 70%压缩适配
 
@@ -181,4 +190,4 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 实现 | `compaction-settings.js`写项目设置；扩展限制次数 | 项目`PreInvocation`命令钩子 | 项目`PreCompact`、`Stop`、`SessionStart`命令钩子 |
 | 启用 | 运行`node hosts/pi/compaction-settings.js --write --project DIR`，并按[压缩次数上限](compaction-limit.md#启用pi)启用扩展 | 见[压缩次数上限](compaction-limit.md)；v3配置不会自动安装钩子 | 同左；要求Claude Code ≥ 2.1.295 |
 
-pi使用$H=\lceil 7W/10\rceil$、`reserveTokens = W - H + 1`。窗口未知时命令会标记`needsWindow`并暂按100万计算；生效条件与风险见[默认100万的限制](compaction-limit.md#默认100万的限制)。其它宿主未实现，不因v3配置而自动获得。
+pi使用$H=\lceil 7W/10\rceil$、`reserveTokens = W - H + 1`。窗口未知时命令会标记`needsWindow`并暂按100万计算；生效条件与风险见[默认100万的限制](compaction-limit.md#默认100万的限制)。三者以外宿主未实现，不因v3配置而自动获得。
