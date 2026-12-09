@@ -294,7 +294,7 @@ export function readProgressSnapshot(store) {
   throw codedError("BUSY", "project changed while the progress snapshot was read");
 }
 
-export function renderProgressFile(input) {
+function summaryParts(input) {
   const flat = flattenNodes(input.nodes);
   const counts = Object.fromEntries(STATE_ORDER.map((state) => [state, 0]));
   for (const node of flat) {
@@ -311,6 +311,11 @@ export function renderProgressFile(input) {
       : renderTreeTable(planTable(input.nodes, unfinishedIds), {
           format: "markdown",
         }).slice(0, -1);
+  return { summary: renderSummary(input, counts), unfinished };
+}
+
+export function renderProgressFile(input) {
+  const { summary, unfinished } = summaryParts(input);
   const all = renderTreeTable(planTable(input.nodes), {
     format: "markdown",
   }).slice(0, -1);
@@ -321,7 +326,7 @@ export function renderProgressFile(input) {
     "",
     DESCRIPTION,
     "",
-    renderSummary(input, counts),
+    summary,
     "",
     "## 未完成",
     "",
@@ -332,6 +337,13 @@ export function renderProgressFile(input) {
     all,
     "",
   ].join("\n");
+}
+
+// The live summary shown when the skill loads: the same summary and
+// unfinished-task tables as PROGRESS.md, without the file notes or full tree.
+export function renderProgressSummary(input) {
+  const { summary, unfinished } = summaryParts(input);
+  return ["# 进度", "", summary, "", "## 未完成", "", unfinished, ""].join("\n");
 }
 
 function pathParts(path) {

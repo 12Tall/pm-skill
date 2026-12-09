@@ -4,6 +4,7 @@ import {
   checkProgressFile,
   readProgressSnapshot,
   renderProgressFile,
+  renderProgressSummary,
   writeProgressFile,
 } from "./progress-file.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -16,6 +17,10 @@ const COMMANDS = {
   check: {
     required: new Set(["project"]),
     values: new Set(["project", "out"]),
+  },
+  show: {
+    required: new Set(["project"]),
+    values: new Set(["project"]),
   },
 };
 
@@ -32,10 +37,11 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/progress-cli.js write --project ROOT [--out FILE]\nnode src/progress-cli.js check --project ROOT [--out FILE]",
+      "node src/progress-cli.js write --project ROOT [--out FILE]\nnode src/progress-cli.js check --project ROOT [--out FILE]\nnode src/progress-cli.js show --project ROOT",
     commands: {
       write: "write --project ROOT [--out FILE]",
       check: "check --project ROOT [--out FILE]",
+      show: "show --project ROOT",
     },
   };
 }
@@ -104,7 +110,7 @@ function sqliteBusy(error) {
   );
 }
 
-async function expectedProgress(project) {
+async function expectedProgress(project, render = renderProgressFile) {
   prepareSqliteCli();
   const { ProjectStore } = await import("./project-store.js");
   let store;
@@ -113,7 +119,7 @@ async function expectedProgress(project) {
     const snapshot = readProgressSnapshot(store);
     return {
       revision: snapshot.revision,
-      contents: renderProgressFile(snapshot),
+      contents: render(snapshot),
     };
   } catch (error) {
     if (sqliteBusy(error)) {
@@ -130,6 +136,10 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
 
   const project = exactPath(parsed.options.project, "project");
+  if (parsed.command === "show") {
+    const live = await expectedProgress(project, renderProgressSummary);
+    return { text: live.contents };
+  }
   const out = outputPath(project, parsed.options.out);
   const expected = await expectedProgress(project);
   if (parsed.command === "write") {
@@ -162,7 +172,11 @@ if (isMain) {
   const args = process.argv.slice(2);
   try {
     const result = await run(args);
-    process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (args[0] === "show" && typeof result.text === "string") {
+      process.stdout.write(result.text);
+    } else {
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+    }
     if (args[0] === "check" && result.current === false) process.exitCode = 2;
   } catch (error) {
     printFailure(error);

@@ -600,7 +600,7 @@ test("help is database-free and argument errors use one JSON line", (t) => {
     assert.equal(result.stderr, "");
     const payload = parseLine(result.stdout);
     assert.deepEqual(Object.keys(payload), ["usage", "commands"]);
-    assert.deepEqual(Object.keys(payload.commands), ["write", "check"]);
+    assert.deepEqual(Object.keys(payload.commands), ["write", "check", "show"]);
   }
   assert.equal(existsSync(absent), false);
 

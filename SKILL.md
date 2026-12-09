@@ -20,7 +20,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | 建档、来源、澄清、计划树、门禁、审计、简报 | `src/project-cli.js` |
 | [计划树形表格](docs/tree-table.md)（只读Markdown或终端文字） | `src/tree-table-cli.js plan` / `json` |
-| [可提交的进度快照](docs/progress-file.md)（计划库仍是唯一真源，不是备份） | `src/progress-cli.js write` / `check` |
+| [可提交的进度快照](docs/progress-file.md)（计划库仍是唯一真源，不是备份）；加载时的实时进度摘要 | `src/progress-cli.js write` / `check` / `show` |
 | 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
@@ -107,9 +107,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 ## 首次加载：确认项目与运行配置
 
 ```
-info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2/v3且无变化 ─► check
+info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2/v3且无变化 ─► check ─► 进度摘要
       ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► 先问team/current ─► defaults
-      └─ 其它错误 ─► 停止核对，不init                                  └─ 逐类展示8项/命令 ─► 明确同意 ─► propose/confirm/check
+      └─ 其它错误 ─► 停止核对，不init                                  └─ 逐类展示8项/命令 ─► 明确同意 ─► propose/confirm/check ─► 进度摘要
 ```
 
 | 步骤 | 命令（前缀`node <技能目录>/src/`） | 规则 |
@@ -121,8 +121,9 @@ info ─┬─ 成功 ───────────────► dbPath �
 | 5 | `cli.js propose --db <dbPath> --config <候选JSON>` | 逐类展示8项；使用`agents`时每条命令原样展示；用户可修改 |
 | 6 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前8项和命令**；默认值不是批准 |
 | 7 | `cli.js check --db <dbPath> --host <实际宿主> --revision <运行版本>` | 每次调用模型前；拒绝则停止 |
-| 8 | `cli.js model --db <dbPath> --host <实际宿主> --revision <运行版本> --kind <类型>` | 读取明确类型；工具不自动判断 |
-| 9 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
+| 8 | `progress-cli.js show --project <根目录>` | 每次加载都运行；把输出的Markdown原样展示给用户；只读，不写文件；失败时说明原因并继续 |
+| 9 | `cli.js model --db <dbPath> --host <实际宿主> --revision <运行版本> --kind <类型>` | 读取明确类型；工具不自动判断 |
+| 10 | `cli.js revoke --db <dbPath> --reason <原因>` | 恢复须重新提案并确认 |
 
 | 第3版候选 | 规则 |
 | --- | --- |
