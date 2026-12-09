@@ -8,10 +8,17 @@ import { ensureOwnerExtension } from "./owner-store.js";
 import { projectDatabasePath } from "./project-store.js";
 import { ensureWorkloadExtension } from "./workload.js";
 import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
+import {
+  calendarDigest,
+  calendarTimeZone,
+  findUtcInterval,
+  formatCalendarInstant,
+  parseWorkCalendar,
+} from "./custom-calendar.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_WORKWEEK_GENERATED_MS = Date.UTC(1973, 0, 1);
-const CALENDARS = new Set(["workweek", "continuous"]);
+const CALENDARS = new Set(["workweek", "continuous", "custom"]);
 const POINTS = new Set([1, 2, 3, 5, 8]);
 const STATES = new Set([
   "planned",
@@ -638,6 +645,180 @@ function rangeCount(prefix, start, end) {
   return prefix[end] - prefix[start];
 }
 
+function scheduleCustomTasks({
+  tree,
+  generatedMilliseconds,
+  rootId,
+  workers,
+  pointsPerDay,
+  calendar,
+  priority,
+  priorityIndex,
+  taskById,
+  groups,
+}) {
+  const claimedOwners = new Set();
+  const running = [];
+
+  const makeGroupImpossible = (task) => {
+    const queue = [];
+    const rank = task.node.pendingRank;
+    for (const group of groups.values()) {
+      if (!group.impossible && group.start <= rank && rank < group.end) {
+        group.impossible = true;
+        queue.push(group);
+      }
+    }
+    for (let index = 0; index < queue.length; index += 1) {
+      for (const dependent of queue[index].dependents) {
+        if (dependent.reason !== null || dependent.end !== null) continue;
+        dependent.reason = "waiting_unscheduled";
+        const dependentRank = dependent.node.pendingRank;
+        for (const group of groups.values()) {
+          if (!group.impossible && group.start <= dependentRank && dependentRank < group.end) {
+            group.impossible = true;
+            queue.push(group);
+          }
+        }
+      }
+    }
+  };
+
+  const ready = (task) => task.waitsFor.every((id) => {
+    const group = groups.get(id);
+    return !group.impossible && group.remaining === 0;
+  });
+
+  const candidates = () => [
+    ...priority.map((node) => taskById.get(node.id)).filter((task) =>
+      task.started && task.end === null && task.reason === null && !task.running),
+    ...priority.map((node) => taskById.get(node.id)).filter((task) =>
+      !task.started && task.reason === null && ready(task) &&
+        (task.owner === null || !claimedOwners.has(task.owner))),
+  ];
+
+  let current = generatedMilliseconds;
+  while (true) {
+    for (let index = running.length - 1; index >= 0; index -= 1) {
+      const task = running[index];
+      if (task.remaining === 0) {
+        task.end = current;
+        task.running = false;
+        running.splice(index, 1);
+        if (task.owner !== null) claimedOwners.delete(task.owner);
+        const rank = task.node.pendingRank;
+        for (const group of groups.values()) {
+          if (!group.impossible && group.start <= rank && rank < group.end) group.remaining -= 1;
+        }
+      } else if (task.intervalEnd === current) {
+        const nextInterval = findUtcInterval(calendar, task.owner, current);
+        if (nextInterval !== null && nextInterval.intervalStart === current) {
+          task.intervalEnd = nextInterval.end;
+        } else {
+          task.running = false;
+          running.splice(index, 1);
+        }
+      }
+    }
+
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const task of candidates()) {
+        if (running.length >= workers) break;
+        if (!task.started && task.owner !== null && claimedOwners.has(task.owner)) continue;
+        const interval = findUtcInterval(calendar, task.owner, current);
+        if (interval === null) {
+          task.reason = "no_available_time";
+          if (task.owner !== null && task.started) claimedOwners.delete(task.owner);
+          makeGroupImpossible(task);
+          changed = true;
+          continue;
+        }
+        if (interval.intervalStart > current) continue;
+        if (!task.started) {
+          task.started = true;
+          task.start = current;
+          task.remaining = Math.max(1, Math.round((task.points / pointsPerDay) * 480 * 60_000));
+          task.workMinutes = (task.points / pointsPerDay) * 480;
+          if (task.owner !== null) claimedOwners.add(task.owner);
+        }
+        task.running = true;
+        task.intervalEnd = interval.end;
+        running.push(task);
+        changed = true;
+      }
+    }
+
+    const unfinished = priority.some((node) => {
+      const task = taskById.get(node.id);
+      return task.reason === null && task.end === null;
+    });
+    if (!unfinished) break;
+
+    let next = Number.POSITIVE_INFINITY;
+    for (const task of running) {
+      next = Math.min(next, task.intervalEnd, current + task.remaining);
+    }
+    if (running.length < workers) {
+      for (const task of candidates()) {
+        const interval = findUtcInterval(calendar, task.owner, current);
+        if (interval === null) {
+          task.reason = "no_available_time";
+          if (task.owner !== null && task.started) claimedOwners.delete(task.owner);
+          makeGroupImpossible(task);
+          continue;
+        }
+        if (interval.intervalStart > current) next = Math.min(next, interval.intervalStart);
+      }
+    }
+    if (!Number.isFinite(next)) {
+      for (const node of priority) {
+        const task = taskById.get(node.id);
+        if (task.reason === null && task.end === null) task.reason = "waiting_unscheduled";
+      }
+      break;
+    }
+    const elapsed = next - current;
+    for (const task of running) task.remaining -= elapsed;
+    current = next;
+  }
+
+  const selectedRoot = rootId === null ? null : tree.byId.get(rootId);
+  const selected = (node) => selectedRoot === null ||
+    (selectedRoot.order <= node.order && node.order < selectedRoot.subtreeEnd);
+  const selectedTasks = [...taskById.values()]
+    .filter((task) => task.end !== null && selected(task.node))
+    .sort((left, right) => left.start - right.start || priorityIndex.get(left.node.id) - priorityIndex.get(right.node.id));
+  const tasks = selectedTasks.map((task) => ({
+    id: task.node.id,
+    title: task.node.title,
+    state: task.node.state,
+    owner: task.owner,
+    points: task.points,
+    timeZone: calendarTimeZone(calendar, task.owner),
+    workMinutes: task.workMinutes,
+    start: formatCalendarInstant(calendar, task.owner, task.start),
+    end: formatCalendarInstant(calendar, task.owner, task.end),
+    waitsFor: [...task.waitsFor],
+  }));
+  const unscheduled = tree.flat.filter((node) => selected(node) && node.children.length === 0 &&
+    taskById.has(node.id) && taskById.get(node.id).reason !== null).map((node) => {
+      const task = taskById.get(node.id);
+      return { id: node.id, title: node.title, state: node.state, owner: task.owner,
+        points: task.points, reason: task.reason, waitsFor: [...task.waitsFor] };
+    });
+  const finish = selectedTasks.reduce((maximum, task) => Math.max(maximum, task.end), -Infinity);
+  return {
+    workers,
+    pointsPerDay,
+    velocitySource: pointsPerDay === null ? null : "explicit",
+    finishAt: Number.isFinite(finish) ? formatCalendarInstant(calendar, null, finish) : null,
+    tasks,
+    unscheduled,
+  };
+}
+
 function scheduleTasks({
   tree,
   dependencies,
@@ -699,9 +880,12 @@ function scheduleTasks({
       ? null
       : (automaticVelocity / workers) *
         (calendarMode === "workweek" ? 7 / 5 : 1);
-  const pointsPerDay = overridePointsPerDay ?? automaticPointsPerDay;
-  const velocitySource =
-    overridePointsPerDay !== null
+  const pointsPerDay = calendarMode === "custom"
+    ? overridePointsPerDay
+    : overridePointsPerDay ?? automaticPointsPerDay;
+  const velocitySource = calendarMode === "custom"
+    ? (overridePointsPerDay === null ? null : "explicit")
+    : overridePointsPerDay !== null
       ? "specified"
       : automaticVelocity === null
         ? "unavailable"
@@ -813,6 +997,21 @@ function scheduleTasks({
         }
       }
     }
+  }
+
+  if (calendarMode === "custom") {
+    return scheduleCustomTasks({
+      tree,
+      generatedMilliseconds,
+      rootId,
+      workers,
+      pointsPerDay,
+      calendar: workCalendar,
+      priority,
+      priorityIndex,
+      taskById,
+      groups,
+    });
   }
 
   const running = [];
@@ -972,6 +1171,7 @@ export function planSchedule(projectDir, options) {
       "generatedAt",
       "calendar",
       "timeZone",
+      "workCalendar",
     ],
     ["generatedAt"],
     "schedule options",
@@ -991,19 +1191,27 @@ export function planSchedule(projectDir, options) {
   const calendarMode = !Object.hasOwn(checked, "calendar")
     ? "workweek"
     : calendarValue(checked.calendar);
-  const hasTimeZone =
-    Object.hasOwn(checked, "timeZone") && checked.timeZone !== null;
+  const hasTimeZoneProperty = Object.hasOwn(checked, "timeZone");
+  const hasTimeZone = hasTimeZoneProperty && checked.timeZone !== null;
+  const hasWorkCalendar = Object.hasOwn(checked, "workCalendar");
   if (calendarMode === "continuous" && hasTimeZone) {
     throw invalid("timeZone cannot be used with the continuous calendar");
   }
-  const workCalendar =
-    calendarMode === "workweek"
-      ? createWorkCalendar(
-          hasTimeZone ? timeZoneValue(checked.timeZone) : systemTimeZone(),
-        )
+  if (calendarMode === "custom" && hasTimeZoneProperty) {
+    throw invalid("timeZone cannot be used with the custom calendar");
+  }
+  if (calendarMode === "custom" && (!hasWorkCalendar || checked.workCalendar === null)) {
+    throw invalid("workCalendar is required with the custom calendar");
+  }
+  if (calendarMode !== "custom" && hasWorkCalendar) {
+    throw invalid("workCalendar can only be used with the custom calendar");
+  }
+  const workCalendar = calendarMode === "workweek"
+    ? createWorkCalendar(hasTimeZone ? timeZoneValue(checked.timeZone) : systemTimeZone())
+    : calendarMode === "custom"
+      ? parseWorkCalendar(checked.workCalendar)
       : null;
-  const outputTimeZone =
-    calendarMode === "continuous" ? "UTC" : workCalendar.timeZone;
+  const outputTimeZone = calendarMode === "continuous" ? "UTC" : workCalendar.timeZone;
   const generatedMilliseconds = timestampMilliseconds(
     checked.generatedAt,
     "generatedAt",
@@ -1041,6 +1249,26 @@ export function planSchedule(projectDir, options) {
     calendarMode,
     workCalendar,
   });
+
+  if (calendarMode === "custom") {
+    return {
+      contract: "pm.calendar-schedule",
+      version: 1,
+      projectId: data.meta.project_id,
+      revision: data.meta.revision,
+      rootId,
+      generatedAt,
+      calendar: "custom",
+      calendarDigest: calendarDigest(workCalendar),
+      timeZone: outputTimeZone,
+      workers: schedule.workers,
+      pointsPerDay: schedule.pointsPerDay,
+      velocitySource: schedule.velocitySource,
+      finishAt: schedule.finishAt,
+      tasks: schedule.tasks,
+      unscheduled: schedule.unscheduled,
+    };
+  }
 
   return {
     projectId: data.meta.project_id,

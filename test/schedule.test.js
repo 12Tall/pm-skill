@@ -587,7 +587,7 @@ test("CLI help, strict arguments, current-time generation, API equivalence, and 
       usage: "node src/schedule-cli.js <command> [options]",
       commands: {
         plan:
-          "plan --project ROOT [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
+          "plan --project ROOT [--calendar-file FILE] [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
       },
     });
   }

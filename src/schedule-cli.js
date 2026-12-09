@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
@@ -10,6 +11,7 @@ const COMMANDS = {
       "workers",
       "points-per-day",
       "time-zone",
+      "calendar-file",
     ]),
     flags: new Set(["continuous"]),
   },
@@ -30,7 +32,7 @@ function helpPayload() {
     usage: "node src/schedule-cli.js <command> [options]",
     commands: {
       plan:
-        "plan --project ROOT [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
+        "plan --project ROOT [--calendar-file FILE] [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
     },
   };
 }
@@ -127,20 +129,46 @@ export async function run(argv) {
     : null;
   const continuous = parsed.options.continuous === true;
   const hasTimeZone = Object.hasOwn(parsed.options, "time-zone");
+  const hasCalendarFile = Object.hasOwn(parsed.options, "calendar-file");
   if (continuous && hasTimeZone) {
     throw invalid("time-zone cannot be used with continuous");
+  }
+  if (hasCalendarFile && continuous) {
+    throw invalid("calendar-file cannot be used with continuous");
+  }
+  if (hasCalendarFile && hasTimeZone) {
+    throw invalid("calendar-file cannot be used with time-zone");
+  }
+  let workCalendar = null;
+  if (hasCalendarFile) {
+    const calendarPath = exactPath(parsed.options["calendar-file"], "calendar-file");
+    let source;
+    try {
+      source = readFileSync(calendarPath);
+    } catch {
+      throw invalid("calendar-file could not be read");
+    }
+    if (source.byteLength > 1024 * 1024) throw invalid("calendar-file exceeds 1 MiB");
+    try {
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(source);
+      workCalendar = JSON.parse(text);
+    } catch {
+      throw invalid("calendar-file must contain valid UTF-8 JSON");
+    }
   }
 
   prepareSqliteCli();
   const { planSchedule } = await import("./schedule.js");
-  return planSchedule(projectDir, {
+  const scheduleOptions = {
     rootId,
     workers,
     pointsPerDay,
     generatedAt: new Date().toISOString(),
-    calendar: continuous ? "continuous" : "workweek",
-    timeZone: hasTimeZone ? parsed.options["time-zone"] : null,
-  });
+    calendar: hasCalendarFile ? "custom" : continuous ? "continuous" : "workweek",
+  };
+  if (hasTimeZone) scheduleOptions.timeZone = parsed.options["time-zone"];
+  if (hasCalendarFile) scheduleOptions.workCalendar = workCalendar;
+  return planSchedule(projectDir, scheduleOptions);
 }
 
 function printFailure(error) {
