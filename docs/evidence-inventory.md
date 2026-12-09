@@ -9,6 +9,8 @@ flowchart LR
   A -->|no| B["blocked + reasons"]
 ```
 
+Command-line entry: [`src/preflight-cli.js inventory`](preflight.md) (reads one JSON file only; declared files are not read).
+
 `src/evidence-inventory.js`, synchronous, no imports:
 
 | Function | Returns |

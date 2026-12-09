@@ -44,9 +44,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [问题/风险台账](docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
 | [证据核验](docs/evidence-binding.md)（`bind`只写批次文件，检查后再应用） | `src/evidence-cli.js bind` / `check` |
 | [UX任务准备与结果检查](docs/ux-task.md)（不调用模型；用户逐次确认后才准备） | `src/ux-cli.js` |
-| [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`（仅API） |
-| 证据清单声明预检 | `src/evidence-inventory.js`（仅API） |
-| [交接声明预检](docs/handoff-declaration.md) | `src/handoff-declaration.js`（仅API；只检查声明，不读真实文件、不批准产品） |
+| [宿主协议](docs/host-protocol.md)、[UX专家使用协议](docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`；CLI：[`src/preflight-cli.js`](docs/preflight.md) |
+| 证据清单声明预检 | `src/evidence-inventory.js`；CLI：`src/preflight-cli.js`（只读一份JSON） |
+| [交接声明预检](docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（只检查声明，不读声明的真实文件、不批准产品） |
 | [离线改进预览](docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 
 | 类别 | 限制 |

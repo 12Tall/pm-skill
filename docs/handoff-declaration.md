@@ -1,5 +1,7 @@
 # 交接声明预检 API
 
+命令行入口：[预检CLI](preflight.md)`handoff`类别（只读一份JSON，不读声明的真实文件）。
+
 `src/handoff-declaration.js`提供三个同步纯数据函数：
 
 | API | 实际行为 |

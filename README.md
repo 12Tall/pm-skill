@@ -50,13 +50,15 @@ flowchart LR
 | 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行、Linux队列任务暂停/恢复 | [使用说明](docs/headless.md) | Linux `queue`可冻结任务进程范围；边界见[暂停限制](docs/headless.md#暂停限制)；`run`/`jobs`无控制通道，`via: agent`无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi按模型窗口设置70%压缩点；pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用设置命令与扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
-| 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
+| 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 经[预检CLI](docs/preflight.md)或API；只检查给定的声明；不派工、不调用专家或模型 |
 | UX任务：按请求装配提示、检查专家的回复 | [UX任务](docs/ux-task.md) | 不调用模型；须有用户决定；结果只是建议 |
-| 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
-| 交接声明预检 | [交接声明API](docs/handoff-declaration.md) | 仅API；只检查给定声明，不读真实文件，不批准产品 |
+| 证据清单声明预检 | [清单](docs/evidence-inventory.md)、[预检CLI](docs/preflight.md) | 只读一份JSON；不读声明的真实文件，不批准执行 |
+| 交接声明预检 | [交接声明](docs/handoff-declaration.md)、[预检CLI](docs/preflight.md) | 只读一份JSON；只检查给定声明，不读声明的真实文件，不批准产品 |
 | 改进前后对比预览 | [预览CLI/API](docs/improvement-preview.md) | 已审阅JSON→Markdown/JSON；不核验、不打包、不发布 |
 
 ## 还不能做什么
+
+[补齐设计草案](docs/designs/079-capability-completion.md)：逐项方案、验收条件与建议顺序；尚未实施，不改变下表现状。
 
 | 类别 | 能力 / 范围 | 现状 |
 | --- | --- | --- |
@@ -68,7 +70,6 @@ flowchart LR
 | 未测 | Antigravity CLI 1.5.26 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测；[70%实际触发、新session使用现场继续](docs/compaction-limit.md#限制)未测 |
 | 未测 | 系统 | 只验证Linux x64及精确Node.js 22.13.0、26.13.1；Windows、macOS见[运行要求与验证范围](#运行要求与验证范围) |
 | 未测 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主见[未测范围](docs/runtime-onboarding.md#未测范围) |
-| 仅API | “现在能做什么”中标为仅API的项 | 不在此处重复；见[“现在能做什么”](#现在能做什么) |
 
 | 压缩需求（宿主适配） | 已确认的值 |
 | --- | --- |

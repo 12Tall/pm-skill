@@ -36,6 +36,7 @@ flowchart LR
 | [预测测试](forecast.md) | 精确分布、样本日、状态 | `test/forecast*.test.js` |
 | [需求追踪测试](trace.md) | 引用、历史、只读 | `test/trace*.test.js` |
 | [宿主协议测试](host-protocol.md)、[UX协议测试](expert-use.md) | 纯函数契约、畸形输入 | `test/host-protocol*.test.js`、`test/expert-use*.test.js` |
+| [预检CLI测试](preflight.md) | 15条路由、退出码、参数与文件错误、无回显 | `test/preflight-cli.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
 | [pi窗口设置测试](compaction-limit.md#启用pi) | 公式、RPC模型列表、筛选、设置合并与安全写入；模拟pi | `test/pi-window.test.js`、`test/pi-window-acceptance.test.js` |

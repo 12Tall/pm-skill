@@ -9,6 +9,8 @@ assessExpertModules(request, catalog)
 evaluateExpertUse(request, decision, environment)
 ```
 
+Command-line entry: [`src/preflight-cli.js expert`](preflight.md) (reads one JSON file, no expert or model call).
+
 The module is host-independent JavaScript ESM. It uses only `node:crypto` for SHA-256 and performs no I/O.
 
 ## Request shape

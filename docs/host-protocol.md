@@ -15,6 +15,8 @@ import {
 
 没有默认 export。无效参数抛出带 `code: 'INVALID_ARGUMENT'` 的 `Error`；结构合法但事件顺序、身份或状态冲突抛出 `code: 'INVALID_STATE'`。
 
+命令行入口：[预检CLI](preflight.md)（`host`类别，只读一份JSON；`compaction-legacy`仅为历史v1 50%重放）。
+
 ## API
 
 ### `validateTaskEnvelope(value)`
