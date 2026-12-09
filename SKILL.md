@@ -170,6 +170,22 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | 应用 | `<项目>/.pm/`下JSON批次：刚读到的`expectedRevision`、actor、reason；`apply --file` | 手写SQL |
 | 核对 | 回读`brief`/局部`tree` | 失败时报告已保存 |
 
+批次字段（键须完全一致；多余或缺少时错误会列出必填与可选键）：
+
+| 键 | 必填 | 可选 |
+| --- | --- | --- |
+| 批次 | `expectedRevision` `actor` `reason` `changes`（1..200项） | |
+| ├─&nbsp;`input.add` | `id` `kind`（user/observation） `text` `source` | |
+| ├─&nbsp;`fact.set` | `key` `value` `certainty` `inputId` | |
+| ├─&nbsp;`question.add` | `id` `text` `inputId` | |
+| ├─&nbsp;`question.answer` | `id` `answerInputId` `decision` | |
+| ├─&nbsp;`node.add` | `id` `title` | `parentId` `description` `category` `state` `acceptance` `evidence` `inputId` `questionIds` |
+| ├─&nbsp;`node.update` | `id` `patch` | `patch`内为`node.add`可选键及`title`，至少一项 |
+| ├─&nbsp;`project.update` | `patch` | `patch`内`name` `objective`，至少一项 |
+| └─&nbsp;其它op | 见[项目数据库](docs/project-database.md)与[台账](docs/ledger.md) | |
+
+每项另有`op`。`state`为`in_progress`或`done`时须有`acceptance`。
+
 | 事实 | 必须引用 |
 | --- | --- |
 | `confirmed` | 用户输入；代码只验类型，含义须自己核对原文 |

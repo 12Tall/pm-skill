@@ -95,6 +95,54 @@ test("project and batch validation are strict, normalized, detached, and secret-
   assert.throws(() => validateProject(null), expectCode("INVALID_ARGUMENT"));
 });
 
+test("key errors name missing, required and optional keys without echoing input", () => {
+  const message = (value) => {
+    try {
+      validateBatch(value);
+    } catch (error) {
+      assert.equal(error?.code, "INVALID_ARGUMENT");
+      return error.message;
+    }
+    assert.fail("expected validation to fail");
+  };
+  const secretKey = "sk-key-do-not-echo";
+  const secretValue = "sk-value-do-not-echo";
+
+  assert.equal(
+    message({ expectedRevision: 1, actor: "a", reason: "r", operations: [], [secretKey]: secretValue }),
+    "batch has invalid keys; unexpected: 2; missing: changes; required: expectedRevision, actor, reason, changes",
+  );
+  assert.equal(
+    message(batch(1, [{ op: "node.update", id: "P-001", state: "done", [secretKey]: secretValue }])),
+    "batch.changes[0] has invalid keys; unexpected: 2; missing: patch; required: op, id, patch",
+  );
+  assert.equal(
+    message(batch(1, [{ op: "question.answer", id: "Q-001", inputId: "U-002" }])),
+    "batch.changes[0] has invalid keys; unexpected: 1; missing: answerInputId, decision; required: op, id, answerInputId, decision",
+  );
+  assert.equal(
+    message(batch(1, [{ op: "node.add", id: "P-001", title: "t", owner: "x" }])),
+    "batch.changes[0] has invalid keys; unexpected: 1; required: op, id, title; optional: parentId, description, category, state, acceptance, evidence, inputId, questionIds",
+  );
+  assert.equal(
+    message(batch(1, [{ op: "node.update", id: "P-001", patch: { state: "done", owner: "x" } }])),
+    "batch.changes[0].patch has invalid keys; unexpected: 1; optional: parentId, title, description, category, state, acceptance, evidence, inputId, questionIds",
+  );
+  const symbolKeyed = { op: "kind.clear", nodeId: "P-001", inputId: "U-001" };
+  symbolKeyed[Symbol(secretKey)] = secretValue;
+  assert.equal(message(batch(1, [symbolKeyed])), "batch.changes[0] has invalid properties");
+
+  const opMessage = message(batch(1, [{ op: secretValue }]));
+  assert.match(opMessage, /^batch\.changes\[0\]\.op is invalid; allowed: input\.add, fact\.set, /);
+  assert.match(opMessage, /dependency\.remove$/);
+  assert.equal(opMessage.includes(secretValue), false);
+  const listed = opMessage.replace(/^.*allowed: /, "").split(", ");
+  assert.equal(listed.length, 20);
+  for (const op of listed) {
+    assert.match(message(batch(1, [{ op }])), /^batch\.changes\[0\] has invalid keys; missing: /, op);
+  }
+});
+
 test("changes and questionIds require dense data arrays without invoking accessors or own map", (t) => {
   const validChange = { op: "project.update", patch: { name: "updated" } };
   let getterCalls = 0;

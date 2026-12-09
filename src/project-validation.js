@@ -61,12 +61,46 @@ function plainObject(value, name) {
 function exactKeys(value, required, optional, name) {
   const keys = Reflect.ownKeys(value);
   const allowed = new Set([...required, ...optional]);
-  if (
-    required.some((key) => !Object.hasOwn(value, key)) ||
-    keys.some((key) => typeof key !== "string" || !allowed.has(key))
-  ) {
-    throw invalid(`${name} has invalid keys`);
+  const missing = required.filter((key) => !Object.hasOwn(value, key));
+  const unexpected = keys.filter(
+    (key) => typeof key !== "string" || !allowed.has(key),
+  ).length;
+  if (missing.length > 0 || unexpected > 0) {
+    // Only code-defined key names are listed; input keys and values are never echoed.
+    const parts = [`${name} has invalid keys`];
+    if (unexpected > 0) parts.push(`unexpected: ${unexpected}`);
+    if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);
+    if (required.length > 0) parts.push(`required: ${required.join(", ")}`);
+    if (optional.length > 0) parts.push(`optional: ${optional.join(", ")}`);
+    throw invalid(parts.join("; "));
   }
+}
+
+const CHANGE_OPS = Object.freeze([
+  "input.add",
+  "fact.set",
+  "question.add",
+  "question.answer",
+  "node.add",
+  "node.update",
+  "project.update",
+  "ledger.add",
+  "ledger.update",
+  "ledger.close",
+  "workload.propose",
+  "workload.confirm",
+  "workload.revoke",
+  "intake.set",
+  "owner.set",
+  "owner.clear",
+  "kind.set",
+  "kind.clear",
+  "dependency.add",
+  "dependency.remove",
+]);
+
+function invalidOp(name) {
+  return invalid(`${name}.op is invalid; allowed: ${CHANGE_OPS.join(", ")}`);
 }
 
 function normalizedText(
@@ -342,7 +376,7 @@ function validateChange(value, index) {
   const name = `batch.changes[${index}]`;
   plainObject(value, name);
   if (!Object.hasOwn(value, "op") || typeof value.op !== "string") {
-    throw invalid(`${name}.op is invalid`);
+    throw invalidOp(name);
   }
 
   switch (value.op) {
@@ -622,7 +656,7 @@ function validateChange(value, index) {
         reason: normalizedText(value.reason, `${name}.reason`, 4000),
       };
     default:
-      throw invalid(`${name}.op is invalid`);
+      throw invalidOp(name);
   }
 }
 
