@@ -1,16 +1,32 @@
 import { createHash } from "node:crypto";
+import { createWorkCalendar } from "./work-calendar.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MIN_WORKWEEK_GENERATED_MS = Date.UTC(1973, 0, 1);
 const MAX_NODES = 10000;
 const POINTS = new Set([1, 2, 3, 5, 8]);
 const STATES = ["done", "in_progress", "blocked", "planned", "cancelled"];
 const STATE_SET = new Set(STATES);
-const SCHEDULE_KEYS = [
+const LEGACY_SCHEDULE_KEYS = [
   "contract",
   "version",
   "project",
   "rootId",
   "generatedAt",
+  "progress",
+  "velocity",
+  "forecast",
+  "summary",
+  "nodes",
+];
+const CALENDAR_SCHEDULE_KEYS = [
+  "contract",
+  "version",
+  "project",
+  "rootId",
+  "generatedAt",
+  "calendar",
+  "timeZone",
   "progress",
   "velocity",
   "forecast",
@@ -1065,7 +1081,18 @@ function summarize(flat) {
 }
 
 function validateSchedule(value) {
-  const schedule = dataObject(value, SCHEDULE_KEYS, "schedule");
+  const objectLike =
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  const hasCalendar = objectLike && Object.hasOwn(value, "calendar");
+  const hasTimeZone = objectLike && Object.hasOwn(value, "timeZone");
+  if (hasCalendar !== hasTimeZone) {
+    throw invalid("schedule calendar fields must appear together");
+  }
+  const schedule = dataObject(
+    value,
+    hasCalendar ? CALENDAR_SCHEDULE_KEYS : LEGACY_SCHEDULE_KEYS,
+    "schedule",
+  );
   if (schedule.contract !== "pm.gantt-schedule" || schedule.version !== 1) {
     throw invalid("schedule contract is not supported");
   }
@@ -1087,6 +1114,29 @@ function validateSchedule(value) {
   };
   const rootId = nullableEntityId(schedule.rootId, "schedule.rootId");
   const generatedAt = epoch(schedule.generatedAt, "schedule.generatedAt");
+  let calendar = "continuous";
+  let timeZone = "UTC";
+  let workCalendar = null;
+  if (hasCalendar) {
+    if (!["workweek", "continuous"].includes(schedule.calendar)) {
+      throw invalid("schedule calendar is invalid");
+    }
+    if (typeof schedule.timeZone !== "string") {
+      throw invalid("schedule timeZone is invalid");
+    }
+    calendar = schedule.calendar;
+    if (calendar === "continuous") {
+      if (schedule.timeZone !== "UTC") {
+        throw invalid("continuous schedule timeZone must be UTC");
+      }
+    } else {
+      workCalendar = createWorkCalendar(schedule.timeZone);
+      timeZone = workCalendar.timeZone;
+      if (generatedAt < MIN_WORKWEEK_GENERATED_MS) {
+        throw invalid("workweek schedule generation time is too early");
+      }
+    }
+  }
   const rootValues = dataArray(schedule.nodes, "schedule.nodes", MAX_NODES);
   if (rootId !== null && rootValues.length !== 1) {
     throw invalid("a branch schedule must contain one root");
@@ -1346,6 +1396,9 @@ function validateSchedule(value) {
     project,
     rootId,
     generatedAt,
+    calendar,
+    timeZone,
+    workCalendar,
     progress,
     velocity: {
       pointsPerDay,
@@ -1452,6 +1505,55 @@ function formatUtc(value, withTime = false) {
     : `${day} UTC`;
 }
 
+function localDateText(parts) {
+  return `${String(parts.year).padStart(4, "0")}-${two(parts.month)}-${two(parts.day)}`;
+}
+
+function createDateDisplay(model, generatedAt) {
+  if (model.calendar === "continuous") {
+    return {
+      generated: generatedAt.display,
+      format: formatUtc,
+      date: utcDate,
+      clock: utcClock,
+      sameDate: sameUtcDate,
+      point: compactPoint,
+      exact: (value) => new Date(value).toISOString(),
+      exactLabel: "完整 UTC 时间",
+      dateSuffix: " UTC",
+      axisLabel: "UTC 时间轴",
+    };
+  }
+
+  const parts = (value) => model.workCalendar.localDateParts(value);
+  const date = (value) => localDateText(parts(value));
+  const clock = (value) => {
+    const valueParts = parts(value);
+    return `${two(valueParts.hour)}:${two(valueParts.minute)}`;
+  };
+  return {
+    generated: `${date(generatedAt.milliseconds)} ${clock(generatedAt.milliseconds)}`,
+    format: (value, withTime = false) =>
+      withTime ? `${date(value)} ${clock(value)}` : date(value),
+    date,
+    clock,
+    sameDate: (first, second) => date(first) === date(second),
+    point: (value) => {
+      const valueParts = parts(value);
+      const hasTime =
+        valueParts.hour !== 0 ||
+        valueParts.minute !== 0 ||
+        valueParts.second !== 0 ||
+        valueParts.millisecond !== 0;
+      return hasTime ? `${localDateText(valueParts)} ${clock(value)}` : localDateText(valueParts);
+    },
+    exact: (value) => model.workCalendar.formatMilliseconds(value),
+    exactLabel: "完整本地时间",
+    dateSuffix: "",
+    axisLabel: "当地时间轴",
+  };
+}
+
 function formatDecimal(value, maximum = 3) {
   const digits = value > 0 && value < 0.01 ? Math.max(maximum, 6) : maximum;
   return value
@@ -1483,35 +1585,37 @@ function renderProgress(progress) {
   return `<section class="card" aria-labelledby="progress-heading"><h2 id="progress-heading">加权进度</h2><p class="progress-note">范围存在冲突</p><ul class="conflict-list" aria-label="冲突任务 ID">${ids}</ul></section>`;
 }
 
-function renderVelocity(velocity) {
+function renderVelocity(velocity, calendar) {
   const source =
     velocity.source === "specified"
       ? "指定"
       : velocity.source === "automatic"
         ? "自动"
         : "无法得出";
+  const unit = calendar === "workweek" ? "点/工作日" : "点/天";
   const value =
     velocity.pointsPerDay === null
       ? "无法得出"
-      : `${formatDecimal(velocity.pointsPerDay)} 点/天`;
+      : `${formatDecimal(velocity.pointsPerDay)} ${unit}`;
   const availability =
     velocity.pointsPerDay === 0
       ? "当前没有完成叶子，自动速度为 0；0 不用于生成估算日期。"
       : velocity.pointsPerDay === null
         ? "已有完成叶子，但它们都没有有效确认点数；速度无法得出，不生成估算日期。"
         : "";
-  return `<section class="card" aria-labelledby="velocity-heading"><h2 id="velocity-heading">排程速度</h2><ul class="metric-list"><li><span>速度</span><strong>${value}</strong></li><li><span>来源</span><strong>${source}</strong></li><li><span>已完成有效点数</span><strong>${velocity.completedPoints} 点</strong></li></ul><p class="card-note">自动公式：完成点数（已完成叶子的有效点数） ÷ max(1, 建档到生成时刻的天数)。当前分母为 ${formatDecimal(velocity.elapsedDays, 2)} 天。${availability === "" ? "" : ` ${availability}`}</p></section>`;
+  const conversion = calendar === "workweek" ? " × 7/5" : "";
+  return `<section class="card" aria-labelledby="velocity-heading"><h2 id="velocity-heading">排程速度</h2><ul class="metric-list"><li><span>速度</span><strong>${value}</strong></li><li><span>来源</span><strong>${source}</strong></li><li><span>已完成有效点数</span><strong>${velocity.completedPoints} 点</strong></li></ul><p class="card-note">自动公式：完成点数（已完成叶子的有效点数） ÷ max(1, 建档到生成时刻的天数)${conversion}。当前分母为 ${formatDecimal(velocity.elapsedDays, 2)} 天。${availability === "" ? "" : ` ${availability}`}</p></section>`;
 }
 
-function renderForecast(model) {
+function renderForecast(model, display) {
   const finish =
     model.forecast.finishAt === null
       ? "暂无可计算日期"
-      : formatUtc(model.forecast.finishAt);
+      : display.format(model.forecast.finishAt);
   return `<section class="card" aria-labelledby="forecast-heading"><h2 id="forecast-heading">全项目串行预计</h2><ul class="metric-list"><li><span>预计完成</span><strong>${finish}</strong></li><li><span>当前范围叶子</span><strong>${model.summary.tasks} 项</strong></li><li><span>当前范围未排期</span><strong>${model.summary.unscheduled} 项</strong></li></ul><p class="card-note">预计完成不含全项目 ${model.forecast.unscheduled} 个未排期任务。</p></section>`;
 }
 
-function axisModel(model) {
+function continuousAxisModel(model) {
   const values = [model.generatedAt];
   for (const node of model.flat) {
     if (node.start !== null) values.push(node.start);
@@ -1595,11 +1699,116 @@ function axisModel(model) {
   return { start, end, span, ticks, width, unit };
 }
 
+function shiftedMonth(year, month, offset) {
+  const total = year * 12 + month - 1 + offset;
+  const nextYear = Math.floor(total / 12);
+  return { year: nextYear, month: total - nextYear * 12 + 1 };
+}
+
+function workweekAxisModel(model) {
+  const values = [model.generatedAt];
+  for (const node of model.flat) {
+    if (node.start !== null) values.push(node.start);
+    if (node.end !== null) values.push(node.end);
+  }
+  let minimum = Math.min(...values);
+  let maximum = Math.max(...values);
+  if (maximum - minimum < DAY_MS) {
+    minimum -= DAY_MS / 2;
+    maximum += DAY_MS / 2;
+  } else {
+    const padding = Math.max(DAY_MS / 2, (maximum - minimum) * 0.035);
+    minimum -= padding;
+    maximum += padding;
+  }
+
+  const calendar = model.workCalendar;
+  const startParts = calendar.localDateParts(minimum);
+  const endParts = calendar.localDateParts(maximum);
+  const start = calendar.localDayMilliseconds(startParts.dayNumber);
+  let end;
+  let lastTickDayNumber = endParts.dayNumber;
+  try {
+    end = calendar.localDayMilliseconds(endParts.dayNumber + 1);
+    lastTickDayNumber += 1;
+  } catch {
+    end = maximum;
+  }
+  if (end <= start) end = maximum;
+  const span = Math.max(1, end - start);
+  const spanDays = span / DAY_MS;
+  const ticks = [];
+  let unit;
+
+  const addTick = (value, label) => {
+    if (value < start || value > end) return;
+    if (ticks.at(-1)?.value === value) return;
+    ticks.push({ value, label });
+  };
+
+  if (spanDays <= 45) {
+    unit = "日";
+    const step = Math.max(1, Math.ceil(spanDays / 12));
+    for (
+      let dayNumber = startParts.dayNumber, guard = 0;
+      guard < 1000;
+      dayNumber += step, guard += 1
+    ) {
+      if (dayNumber > lastTickDayNumber) break;
+      const value = calendar.localDayMilliseconds(dayNumber);
+      if (value > end) break;
+      const parts = calendar.localDateParts(value);
+      addTick(value, `${two(parts.month)}-${two(parts.day)}`);
+    }
+  } else if (spanDays <= 730) {
+    unit = "周";
+    const step = Math.max(1, Math.ceil(spanDays / 7 / 12));
+    let dayNumber = startParts.dayNumber - ((startParts.weekday + 6) % 7);
+    for (let guard = 0; guard < 1000; guard += 1, dayNumber += step * 7) {
+      if (dayNumber > lastTickDayNumber) break;
+      const value = calendar.localDayMilliseconds(dayNumber);
+      if (value > end) break;
+      const parts = calendar.localDateParts(value);
+      addTick(value, localDateText(parts));
+    }
+  } else {
+    unit = "月";
+    const endLocal = calendar.localDateParts(end);
+    const months =
+      (endLocal.year - startParts.year) * 12 +
+      endLocal.month -
+      startParts.month +
+      1;
+    const step = Math.max(1, Math.ceil(months / 12));
+    let cursor = { year: startParts.year, month: startParts.month };
+    for (let guard = 0; guard < 1000; guard += 1) {
+      let value;
+      try {
+        value = calendar.localDateMilliseconds(cursor.year, cursor.month, 1);
+      } catch {
+        break;
+      }
+      if (value > end) break;
+      addTick(value, `${String(cursor.year).padStart(4, "0")}-${two(cursor.month)}`);
+      cursor = shiftedMonth(cursor.year, cursor.month, step);
+    }
+  }
+
+  const width = Math.min(6000, Math.max(760, ticks.length * 105));
+  return { start, end, span, ticks, width, unit };
+}
+
+function axisModel(model) {
+  return model.calendar === "workweek"
+    ? workweekAxisModel(model)
+    : continuousAxisModel(model);
+}
+
 function xPosition(value, axis) {
   return ((value - axis.start) / axis.span) * 1000;
 }
 
-function renderAxis(axis, generatedAt) {
+function renderAxis(axis, generatedAt, display) {
   const ticks = axis.ticks
     .map((tick, index) => {
       const x = xPosition(tick.value, axis);
@@ -1608,7 +1817,7 @@ function renderAxis(axis, generatedAt) {
     })
     .join("");
   const today = xPosition(generatedAt, axis);
-  return `<div class="axis-row"><div class="axis-label">UTC 时间轴 · ${axis.unit}刻度</div><svg class="axis-svg" width="${axis.width}" height="48" viewBox="0 0 1000 48" preserveAspectRatio="none" role="img" aria-label="UTC 时间轴，${axis.unit}刻度"><line class="axis-line" x1="0" y1="28" x2="1000" y2="28"></line>${ticks}<line class="today-line" x1="${dimension(today)}" y1="20" x2="${dimension(today)}" y2="48"><title>今天（生成时刻）</title></line></svg></div>`;
+  return `<div class="axis-row"><div class="axis-label">${display.axisLabel} · ${axis.unit}刻度</div><svg class="axis-svg" width="${axis.width}" height="48" viewBox="0 0 1000 48" preserveAspectRatio="none" role="img" aria-label="${display.axisLabel}，${axis.unit}刻度"><line class="axis-line" x1="0" y1="28" x2="1000" y2="28"></line>${ticks}<line class="today-line" x1="${dimension(today)}" y1="20" x2="${dimension(today)}" y2="48"><title>今天（生成时刻）</title></line></svg></div>`;
 }
 
 function renderTodayOverlay(axis, generatedAt) {
@@ -1661,7 +1870,7 @@ function compactPoint(value) {
   return hasTime ? `${utcDate(value)} ${utcClock(value)} UTC` : `${utcDate(value)} UTC`;
 }
 
-function dateDescription(node) {
+function dateDescription(node, display) {
   const short =
     node.start !== null &&
     node.end !== null &&
@@ -1669,11 +1878,11 @@ function dateDescription(node) {
   const start =
     node.start === null
       ? "未知"
-      : `${formatUtc(node.start, short)}（${dateKind(node.startType)}）`;
+      : `${display.format(node.start, short)}（${dateKind(node.startType)}）`;
   const end =
     node.end === null
       ? "未知"
-      : `${formatUtc(node.end, short)}（${dateKind(node.endType)}）`;
+      : `${display.format(node.end, short)}（${dateKind(node.endType)}）`;
   const reason =
     node.unscheduledReason === null
       ? ""
@@ -1681,19 +1890,19 @@ function dateDescription(node) {
   return `开始：${start} · 结束：${end}${reason}`;
 }
 
-function exactDateDescription(node) {
+function exactDateDescription(node, display) {
   const start =
     node.start === null
       ? "未知"
-      : `${new Date(node.start).toISOString()}（${dateKind(node.startType)}）`;
+      : `${display.exact(node.start)}（${dateKind(node.startType)}）`;
   const end =
     node.end === null
       ? "未知"
-      : `${new Date(node.end).toISOString()}（${dateKind(node.endType)}）`;
-  return `完整 UTC 时间：开始 ${start}；结束 ${end}`;
+      : `${display.exact(node.end)}（${dateKind(node.endType)}）`;
+  return `${display.exactLabel}：开始 ${start}；结束 ${end}`;
 }
 
-function compactDateDescription(node) {
+function compactDateDescription(node, display) {
   const reason =
     node.unscheduledReason === null
       ? ""
@@ -1702,34 +1911,34 @@ function compactDateDescription(node) {
     return `开始/结束：未知${reason}`;
   }
   if (node.start === null) {
-    return `开始未知 · 完成：${compactPoint(node.end)}（${dateKind(node.endType)}）${reason}`;
+    return `开始未知 · 完成：${display.point(node.end)}（${dateKind(node.endType)}）${reason}`;
   }
   if (node.end === null) {
-    return `开始：${compactPoint(node.start)}（${dateKind(node.startType)}） · 结束未知${reason}`;
+    return `开始：${display.point(node.start)}（${dateKind(node.startType)}） · 结束未知${reason}`;
   }
 
-  const sameDate = sameUtcDate(node.start, node.end);
+  const sameDate = display.sameDate(node.start, node.end);
   const sameKind = node.startType === node.endType;
   if (sameDate && node.start === node.end) {
     const kind = sameKind
       ? dateKind(node.startType)
       : `开始${dateKind(node.startType)}，结束${dateKind(node.endType)}`;
-    return `开始/结束：${compactPoint(node.start)}（${kind}）${reason}`;
+    return `开始/结束：${display.point(node.start)}（${kind}）${reason}`;
   }
   if (sameDate && sameKind) {
-    return `${utcDate(node.start)} UTC · ${utcClock(node.start)} → ${utcClock(node.end)}（${dateKind(node.startType)}）${reason}`;
+    return `${display.date(node.start)}${display.dateSuffix} · ${display.clock(node.start)} → ${display.clock(node.end)}（${dateKind(node.startType)}）${reason}`;
   }
   if (sameDate) {
-    return `${utcDate(node.start)} UTC · ${utcClock(node.start)}（${dateKind(node.startType)}） → ${utcClock(node.end)}（${dateKind(node.endType)}）${reason}`;
+    return `${display.date(node.start)}${display.dateSuffix} · ${display.clock(node.start)}（${dateKind(node.startType)}） → ${display.clock(node.end)}（${dateKind(node.endType)}）${reason}`;
   }
   if (sameKind) {
-    return `${utcDate(node.start)} → ${utcDate(node.end)} UTC（${dateKind(node.startType)}）${reason}`;
+    return `${display.date(node.start)} → ${display.date(node.end)}${display.dateSuffix}（${dateKind(node.startType)}）${reason}`;
   }
-  return `${utcDate(node.start)}（${dateKind(node.startType)}） → ${utcDate(node.end)} UTC（${dateKind(node.endType)}）${reason}`;
+  return `${display.date(node.start)}（${dateKind(node.startType)}） → ${display.date(node.end)}${display.dateSuffix}（${dateKind(node.endType)}）${reason}`;
 }
 
-function renderTimeline(node, axis, generatedAt) {
-  const title = `${dateDescription(node)}；${exactDateDescription(node)}`;
+function renderTimeline(node, axis, generatedAt, display) {
+  const title = `${dateDescription(node, display)}；${exactDateDescription(node, display)}`;
   const shapes = [];
   if (node.completionOnly && node.end !== null) {
     const x = xPosition(node.end, axis);
@@ -1793,7 +2002,7 @@ function renderIndent(depth) {
     : `${markers}<span class="task-id" title="树深度 ${depth}">…</span>`;
 }
 
-function renderTaskCell(node, stats, parent) {
+function renderTaskCell(node, stats, parent, display) {
   const disclosure = parent
     ? '<span class="disclosure" aria-hidden="true"></span>'
     : '<span class="leaf-spacer" aria-hidden="true"></span>';
@@ -1807,8 +2016,8 @@ function renderTaskCell(node, stats, parent) {
     node.unscheduledDescendants > 0
       ? `<span class="unscheduled-count">${node.unscheduledDescendants} 个未排期后代</span>`
       : "";
-  const fullDates = `${dateDescription(node)}；${exactDateDescription(node)}`;
-  return `<div class="task-cell"><div class="task-primary">${renderIndent(node.depth)}${disclosure}<span class="task-title">${bdi(node.title)}</span> <span class="task-id">${bdi(node.id)}</span></div><div class="task-meta">${stateLabel(node.state)} <span class="category">${bdi(node.category)}</span> <span class="task-metric">${metric}</span> <span class="schedule-kind schedule-kind-${nodeKind(node)}">${kindLabel(node)}</span>${unscheduled === "" ? "" : ` ${unscheduled}`}</div><div class="date-text"><span class="date-compact" aria-hidden="true">${escapeText(compactDateDescription(node))}</span><span class="sr-only">${escapeText(fullDates)}</span></div></div>`;
+  const fullDates = `${dateDescription(node, display)}；${exactDateDescription(node, display)}`;
+  return `<div class="task-cell"><div class="task-primary">${renderIndent(node.depth)}${disclosure}<span class="task-title">${bdi(node.title)}</span> <span class="task-id">${bdi(node.id)}</span></div><div class="task-meta">${stateLabel(node.state)} <span class="category">${bdi(node.category)}</span> <span class="task-metric">${metric}</span> <span class="schedule-kind schedule-kind-${nodeKind(node)}">${kindLabel(node)}</span>${unscheduled === "" ? "" : ` ${unscheduled}`}</div><div class="date-text"><span class="date-compact" aria-hidden="true">${escapeText(compactDateDescription(node, display))}</span><span class="sr-only">${escapeText(fullDates)}</span></div></div>`;
 }
 
 function computeNodeStats(flat) {
@@ -1830,7 +2039,7 @@ function computeNodeStats(flat) {
   return stats;
 }
 
-function renderTree(model, axis, categoryIndexes) {
+function renderTree(model, axis, categoryIndexes, display) {
   const stats = computeNodeStats(model.flat);
   const output = ['<ul id="gantt-tree" class="tree" aria-label="甘特任务树">'];
   const actions = [];
@@ -1846,7 +2055,7 @@ function renderTree(model, axis, categoryIndexes) {
     const node = action.node;
     const parent = node.children.length > 0;
     const kind = nodeKind(node);
-    const row = `${renderTaskCell(node, stats.get(node.id), parent)}${renderTimeline(node, axis, model.generatedAt)}`;
+    const row = `${renderTaskCell(node, stats.get(node.id), parent, display)}${renderTimeline(node, axis, model.generatedAt, display)}`;
     output.push(
       `<li class="tree-item" data-node-id="${escapeAttribute(node.id)}" data-state="${node.state}" data-kind="${kind}" data-category-index="${categoryIndexes.get(node.category)}">`,
     );
@@ -1888,6 +2097,7 @@ function renderUnscheduled(model) {
 export function renderGanttHtml(schedule, options) {
   const model = validateSchedule(schedule);
   const checkedOptions = validateOptions(options, model.generatedAt);
+  const display = createDateDisplay(model, checkedOptions);
   const axis = axisModel(model);
   const categories = [];
   const categoryIndexes = new Map();
@@ -1902,6 +2112,14 @@ export function renderGanttHtml(schedule, options) {
   const statusOptions = STATES.map(
     (state) => `<option value="${state}">${STATUS[state].icon} ${STATUS[state].label}</option>`,
   ).join("");
+  const timeZoneMeta =
+    model.calendar === "workweek"
+      ? `<li>时区 ${bdi(model.timeZone)}</li>`
+      : "";
+  const methodCalendar =
+    model.calendar === "workweek"
+      ? "串行估算，未考虑依赖和并行；工作日历为周一至周五、09:00–17:00，不含节假日与午休；进行中任务按全部点数计剩余。"
+      : "串行估算，未考虑依赖、并行和休息日；进行中任务按全部点数计剩余。";
   const csp = `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; script-src 'sha256-${SCRIPT_HASH}'; img-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
   return `<!doctype html>
@@ -1925,16 +2143,16 @@ export function renderGanttHtml(schedule, options) {
 <p class="objective">${bdi(model.project.objective)}</p>
 <ul class="snapshot-meta" aria-label="快照信息">
 <li>版本 ${model.project.revision}</li>
-<li>生成于 ${bdi(checkedOptions.display)}</li>
-<li>只读快照</li>
+<li>生成于 ${bdi(display.generated)}</li>
+${timeZoneMeta}<li>只读快照</li>
 <li>${rootMeta}</li>
 <li>${model.summary.tasks} 个叶子任务</li>
 </ul>
 </header>
 <div class="overview">
 ${renderProgress(model.progress)}
-${renderVelocity(model.velocity)}
-${renderForecast(model)}
+${renderVelocity(model.velocity, model.calendar)}
+${renderForecast(model, display)}
 </div>
 <section class="legend-section" aria-label="图例与估算说明">
 <ul class="legend">
@@ -1943,7 +2161,7 @@ ${renderForecast(model)}
 <li><span class="legend-diamond" aria-hidden="true">◆</span><span>只知完成时间</span></li>
 <li><span class="legend-today" aria-hidden="true"></span><span>今天（生成时刻）</span></li>
 </ul>
-<div class="method-note"><p>历史日期是登记时间，可能晚于实际工作。</p><p>串行估算，未考虑依赖、并行和休息日；进行中任务按全部点数计剩余。</p><p>估算只用于本页展示，不写回计划库，也不是承诺。</p></div>
+<div class="method-note"><p>历史日期是登记时间，可能晚于实际工作。</p><p>${methodCalendar}</p><p>估算只用于本页展示，不写回计划库，也不是承诺。</p></div>
 </section>
 <section class="filters" aria-label="甘特任务筛选">
 <div class="control"><label for="gantt-search">搜索任务</label><input id="gantt-search" type="search" autocomplete="off" placeholder="ID、标题或分类"></div>
@@ -1956,9 +2174,9 @@ ${renderForecast(model)}
 <div class="section-heading"><h2 id="gantt-heading">任务时间轴</h2><p>父节点汇总叶子日期；父子分组不表示任务依赖。</p></div>
 <div class="gantt-scroll" tabindex="0" aria-label="可横向滚动的甘特图">
 <div class="gantt-board">
-${renderAxis(axis, model.generatedAt)}
+${renderAxis(axis, model.generatedAt, display)}
 ${renderTodayOverlay(axis, model.generatedAt)}
-${renderTree(model, axis, categoryIndexes)}
+${renderTree(model, axis, categoryIndexes, display)}
 </div>
 </div>
 <div id="empty-results" class="empty-results" hidden><p>没有符合条件的任务</p><button type="button" data-clear-filters>清除筛选</button></div>

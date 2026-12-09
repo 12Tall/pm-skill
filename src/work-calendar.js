@@ -301,5 +301,69 @@ export function createWorkCalendar(requestedTimeZone) {
       );
       return formatLocal(formatter, milliseconds);
     },
+    toEpochMilliseconds(workMilliseconds, boundary) {
+      if (!Number.isSafeInteger(workMilliseconds)) {
+        throw invalid("estimated schedule exceeds the supported date range");
+      }
+      let workday = floorDiv(workMilliseconds, WORKDAY_MS);
+      const remainder = modulo(workMilliseconds, WORKDAY_MS);
+      let wallMilliseconds;
+      if (remainder === 0 && boundary === "end") {
+        workday -= 1;
+        wallMilliseconds = WORK_END_MS;
+      } else {
+        wallMilliseconds = WORK_START_MS + remainder;
+      }
+      const dayNumber = dayForWorkday(workday);
+      const civil = civilFromDays(dayNumber);
+      assertSupportedYear(civil.year);
+      return resolveLocalTime(formatter, dayNumber, wallMilliseconds);
+    },
+    formatMilliseconds(milliseconds) {
+      return formatLocal(formatter, milliseconds);
+    },
+    localDateParts(milliseconds) {
+      const parts = localParts(formatter, milliseconds);
+      assertSupportedYear(parts.year);
+      return {
+        year: parts.year,
+        month: parts.month,
+        day: parts.day,
+        hour: parts.hour,
+        minute: parts.minute,
+        second: parts.second,
+        millisecond: parts.millisecond,
+        dayNumber: parts.dayNumber,
+        weekday: weekday(parts.dayNumber),
+      };
+    },
+    localDayMilliseconds(dayNumber) {
+      if (!Number.isSafeInteger(dayNumber)) {
+        throw invalid("estimated schedule exceeds the supported date range");
+      }
+      const civil = civilFromDays(dayNumber);
+      assertSupportedYear(civil.year);
+      return resolveLocalTime(formatter, dayNumber, 0);
+    },
+    localDateMilliseconds(year, month, day) {
+      if (
+        !Number.isSafeInteger(year) ||
+        !Number.isSafeInteger(month) ||
+        !Number.isSafeInteger(day) ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31
+      ) {
+        throw invalid("local date is invalid");
+      }
+      assertSupportedYear(year);
+      const dayNumber = daysFromCivil(year, month, day);
+      const civil = civilFromDays(dayNumber);
+      if (civil.year !== year || civil.month !== month || civil.day !== day) {
+        throw invalid("local date is invalid");
+      }
+      return resolveLocalTime(formatter, dayNumber, 0);
+    },
   };
 }

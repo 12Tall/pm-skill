@@ -762,6 +762,7 @@ test("gantt CLI writes exact metadata and mode without changing the synthetic pr
     project,
     "--points-per-day",
     "2",
+    "--continuous",
   ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
@@ -773,6 +774,8 @@ test("gantt CLI writes exact metadata and mode without changing the synthetic pr
     "estimated",
     "unscheduled",
     "pointsPerDay",
+    "calendar",
+    "timeZone",
     "bytes",
     "gitIgnored",
   ]);
@@ -782,6 +785,8 @@ test("gantt CLI writes exact metadata and mode without changing the synthetic pr
   assert.equal(payload.estimated, 2);
   assert.equal(payload.unscheduled, 2);
   assert.equal(payload.pointsPerDay, 2);
+  assert.equal(payload.calendar, "continuous");
+  assert.equal(payload.timeZone, "UTC");
   assert.equal(payload.gitIgnored, null);
   const html = readFileSync(payload.out, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html));
@@ -810,6 +815,7 @@ test("gantt CLI root scope keeps only the selected subtree and validates points-
     "PLAN",
     "--points-per-day",
     "1.25",
+    "--continuous",
     "--out",
     output,
   ]);
@@ -867,6 +873,7 @@ test("gantt help is side-effect free and command-specific markers prevent cross-
     project,
     "--points-per-day",
     "2",
+    "--continuous",
     "--out",
     output,
   ]);

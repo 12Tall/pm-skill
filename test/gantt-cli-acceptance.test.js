@@ -221,12 +221,14 @@ function assertGanttSuccess(result) {
   const payload = parseSingleJsonLine(result.stdout);
   assert.deepEqual(Object.keys(payload).sort(), [
     "bytes",
+    "calendar",
     "estimated",
     "gitIgnored",
     "out",
     "pointsPerDay",
     "revision",
     "tasks",
+    "timeZone",
     "unscheduled",
   ]);
   return payload;
@@ -496,7 +498,7 @@ test("default gantt export reports exact metadata, writes mode 0600 with its mar
   const beforeEntries = readdirSync(join(project, ".pm")).sort();
 
   const payload = assertGanttSuccess(
-    runHtmlCli(["gantt", "--project", project], {
+    runHtmlCli(["gantt", "--project", project, "--continuous"], {
       clock: frozenClockModule(t, generatedAt),
     }),
   );
@@ -506,6 +508,8 @@ test("default gantt export reports exact metadata, writes mode 0600 with its mar
   assert.equal(payload.estimated, 1);
   assert.equal(payload.unscheduled, 0);
   assert.equal(payload.pointsPerDay, 1);
+  assert.equal(payload.calendar, "continuous");
+  assert.equal(payload.timeZone, "UTC");
   assert.equal(payload.gitIgnored, null);
   assert.equal(existsSync(output), true);
   assertMarkerInFirst512(output);
@@ -538,6 +542,7 @@ test("valid point-rate boundaries are accepted and a relative --out is resolved 
       project,
       "--points-per-day",
       "0.001",
+      "--continuous",
       "--out",
       join("exports", "minimum.html"),
     ], {
@@ -556,6 +561,7 @@ test("valid point-rate boundaries are accepted and a relative --out is resolved 
       project,
       "--points-per-day",
       "1000",
+      "--continuous",
       "--out",
       join("exports", "maximum.html"),
     ], {
@@ -574,7 +580,11 @@ test("overwrite and atomic-output safety honor only the gantt marker in the firs
   const clock = frozenClockModule(t, generatedAt);
   const project = createBasicProject(t, "pm-gantt-cli-output-safety-");
   const outputRoot = temporaryDirectory(t, "pm-gantt-cli-output-safety-out-");
-  const gantt = (out) => runHtmlCli(["gantt", "--project", project, "--out", out], { clock });
+  const gantt = (out) =>
+    runHtmlCli(
+      ["gantt", "--project", project, "--continuous", "--out", out],
+      { clock },
+    );
 
   const ordinary = join(outputRoot, "ordinary.html");
   const ordinaryBytes = Buffer.from("ordinary user-owned file");
@@ -683,9 +693,12 @@ test("hostile project and task titles remain escaped text, CSP and fixed-script 
 
   const output = join(temporaryDirectory(t, "pm-gantt-cli-hostile-out-"), "gantt.html");
   const payload = assertGanttSuccess(
-    runHtmlCli(["gantt", "--project", project, "--out", output], {
-      clock: frozenClockModule(t, generatedAt),
-    }),
+    runHtmlCli(
+      ["gantt", "--project", project, "--continuous", "--out", output],
+      {
+        clock: frozenClockModule(t, generatedAt),
+      },
+    ),
   );
   const html = readFileSync(output, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html, "utf8"));
@@ -781,14 +794,20 @@ test("fixed project state and generation time produce byte-identical pages witho
   const beforeState = captureProject(project);
 
   const firstPayload = assertGanttSuccess(
-    runHtmlCli(["gantt", "--project", project, "--out", first], {
-      clock: frozenClockModule(t, generatedAt),
-    }),
+    runHtmlCli(
+      ["gantt", "--project", project, "--continuous", "--out", first],
+      {
+        clock: frozenClockModule(t, generatedAt),
+      },
+    ),
   );
   const secondPayload = assertGanttSuccess(
-    runHtmlCli(["gantt", "--project", project, "--out", second], {
-      clock: frozenClockModule(t, generatedAt),
-    }),
+    runHtmlCli(
+      ["gantt", "--project", project, "--continuous", "--out", second],
+      {
+        clock: frozenClockModule(t, generatedAt),
+      },
+    ),
   );
   assert.deepEqual(readFileSync(first), readFileSync(second));
   assert.equal(firstPayload.bytes, secondPayload.bytes);
@@ -797,6 +816,8 @@ test("fixed project state and generation time produce byte-identical pages witho
   assert.equal(firstPayload.estimated, secondPayload.estimated);
   assert.equal(firstPayload.unscheduled, secondPayload.unscheduled);
   assert.equal(firstPayload.pointsPerDay, secondPayload.pointsPerDay);
+  assert.equal(firstPayload.calendar, secondPayload.calendar);
+  assert.equal(firstPayload.timeZone, secondPayload.timeZone);
   assert.deepEqual(readFileSync(dbPath), beforeBytes);
   assert.deepEqual(captureProject(project), beforeState);
 });

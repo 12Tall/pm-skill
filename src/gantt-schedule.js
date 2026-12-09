@@ -1,9 +1,12 @@
+import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
+
 /*
  * buildSchedule() returns this plain-data contract:
  * {
  *   contract: "pm.gantt-schedule", version: 1,
  *   project: { id, name, objective, revision, createdAt },
  *   rootId, generatedAt,
+ *   calendar?, timeZone?,
  *   progress,
  *   velocity: { pointsPerDay, source, completedPoints, elapsedDays },
  *   forecast: { finishAt, unscheduled },
@@ -17,11 +20,15 @@
  * All times are integer UTC epoch milliseconds. `tasks`, `estimated`, and
  * `unscheduled` count leaves in the selected scope; parent nodes are aggregate
  * rows. Automatic `pointsPerDay` is 0 when there are no completed leaves, and
- * null when completed leaves exist but none has valid points. Workloads are
- * normally the array returned by calling ProjectStore.workload() for each leaf.
+ * null when completed leaves exist but none has valid points. Omitting
+ * `calendar` preserves the original continuous contract and object shape;
+ * explicit calendar modes add `calendar` and `timeZone`. Workloads are normally
+ * the array returned by calling ProjectStore.workload() for each leaf.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MIN_WORKWEEK_GENERATED_MS = Date.UTC(1973, 0, 1);
+const CALENDARS = new Set(["workweek", "continuous"]);
 const MAX_NODES = 10000;
 const POINTS = new Set([1, 2, 3, 5, 8]);
 const STATES = new Set([
@@ -473,6 +480,8 @@ function scheduleInput(value) {
     "workloads",
     "generatedAt",
     "pointsPerDay",
+    "calendar",
+    "timeZone",
   ];
   if (
     Object.keys(checked).some((key) => !allowed.includes(key)) ||
@@ -482,11 +491,23 @@ function scheduleInput(value) {
   ) {
     throw invalid("schedule input has invalid keys");
   }
+  const calendarExplicit = Object.hasOwn(checked, "calendar");
+  const calendarMode = calendarExplicit
+    ? calendarValue(checked.calendar)
+    : "continuous";
+  const hasTimeZone =
+    Object.hasOwn(checked, "timeZone") && checked.timeZone !== null;
+  if (calendarMode === "continuous" && hasTimeZone) {
+    throw invalid("timeZone cannot be used with the continuous calendar");
+  }
   return {
     ...checked,
     pointsPerDay: Object.hasOwn(checked, "pointsPerDay")
       ? checked.pointsPerDay
       : null,
+    calendarMode,
+    calendarExplicit,
+    hasTimeZone,
   };
 }
 
@@ -627,6 +648,20 @@ function validateHistory(value, projectRevision, currentNodes) {
   return { entries, records, createdAt: entries[0].createdAt };
 }
 
+function calendarValue(value) {
+  if (typeof value !== "string" || !CALENDARS.has(value)) {
+    throw invalid('calendar must be "workweek" or "continuous"');
+  }
+  return value;
+}
+
+function timeZoneValue(value) {
+  if (typeof value !== "string") {
+    throw invalid("timeZone must be a valid IANA time zone name");
+  }
+  return value;
+}
+
 function validatePointsPerDay(value) {
   if (value === undefined || value === null) return null;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 1000) {
@@ -647,10 +682,23 @@ function checkedPointSum(total, value) {
   return next;
 }
 
-function addDuration(cursor, points, pointsPerDay) {
-  const duration = Math.max(1, Math.round((points / pointsPerDay) * DAY_MS));
+function addDuration(
+  cursor,
+  points,
+  pointsPerDay,
+  dayMilliseconds,
+  continuous,
+) {
+  const duration = Math.max(
+    1,
+    Math.round((points / pointsPerDay) * dayMilliseconds),
+  );
   const end = cursor + duration;
-  if (!Number.isSafeInteger(end) || !Number.isFinite(new Date(end).getTime())) {
+  if (
+    !Number.isSafeInteger(duration) ||
+    !Number.isSafeInteger(end) ||
+    (continuous && !Number.isFinite(new Date(end).getTime()))
+  ) {
     throw invalid("estimated schedule exceeds the supported date range");
   }
   return end;
@@ -820,6 +868,24 @@ export function buildSchedule(value) {
   const snapshot = validateSnapshot(input.snapshot);
   const generatedAt = utcMilliseconds(input.generatedAt, "generatedAt");
   const override = validatePointsPerDay(input.pointsPerDay);
+  const workCalendar =
+    input.calendarMode === "workweek"
+      ? createWorkCalendar(
+          input.hasTimeZone
+            ? timeZoneValue(input.timeZone)
+            : systemTimeZone(),
+        )
+      : null;
+  if (
+    input.calendarMode === "workweek" &&
+    generatedAt < MIN_WORKWEEK_GENERATED_MS
+  ) {
+    throw invalid(
+      "generatedAt must be on or after 1973-01-01T00:00:00.000Z for workweek",
+    );
+  }
+  const outputTimeZone =
+    input.calendarMode === "continuous" ? "UTC" : workCalendar.timeZone;
   const history = validateHistory(
     input.history,
     snapshot.project.revision,
@@ -851,12 +917,17 @@ export function buildSchedule(value) {
     }
   }
   const elapsedDays = Math.max(1, (generatedAt - history.createdAt) / DAY_MS);
-  const automatic =
+  const automaticCalendarVelocity =
     completedLeaves === 0
       ? 0
       : completedPoints === 0
         ? null
         : completedPoints / elapsedDays;
+  const automatic =
+    automaticCalendarVelocity === null
+      ? null
+      : automaticCalendarVelocity *
+        (input.calendarMode === "workweek" ? 7 / 5 : 1);
   const pointsPerDay = override ?? automatic;
   const velocitySource =
     override !== null
@@ -878,7 +949,11 @@ export function buildSchedule(value) {
       (node) => node.children.length === 0 && node.state === "planned",
     ),
   ];
-  let cursor = generatedAt;
+  const continuous = input.calendarMode === "continuous";
+  const dayMilliseconds = continuous ? DAY_MS : workCalendar.dayMilliseconds;
+  let cursor = continuous
+    ? generatedAt
+    : workCalendar.toWorkMilliseconds(generatedAt);
   let finishAt = null;
   for (const node of schedulable) {
     if (node.effectivePoints === null) {
@@ -889,16 +964,26 @@ export function buildSchedule(value) {
       node.unscheduledReason = "no_velocity";
       continue;
     }
-    const end = addDuration(cursor, node.effectivePoints, effectiveVelocity);
+    const endCursor = addDuration(
+      cursor,
+      node.effectivePoints,
+      effectiveVelocity,
+      dayMilliseconds,
+      continuous,
+    );
     if (node.state === "planned") {
-      node.start = cursor;
+      node.start = continuous
+        ? cursor
+        : workCalendar.toEpochMilliseconds(cursor, "start");
       node.startType = "estimated";
     }
-    node.end = end;
+    node.end = continuous
+      ? endCursor
+      : workCalendar.toEpochMilliseconds(endCursor, "end");
     node.endType = "estimated";
     node.estimated = true;
-    cursor = end;
-    finishAt = end;
+    cursor = endCursor;
+    finishAt = node.end;
   }
   aggregateParents(model.flat);
   const summary = summarize(model.flat);
@@ -912,6 +997,9 @@ export function buildSchedule(value) {
     },
     rootId: snapshot.rootId,
     generatedAt,
+    ...(input.calendarExplicit
+      ? { calendar: input.calendarMode, timeZone: outputTimeZone }
+      : {}),
     progress: snapshot.progress,
     velocity: {
       pointsPerDay,

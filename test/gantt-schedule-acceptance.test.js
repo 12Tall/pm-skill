@@ -174,7 +174,7 @@ function runProgram(path, args, options = {}) {
 function runGantt(t, project, generatedAt, args = []) {
   return runProgram(
     htmlCliPath,
-    ["gantt", "--project", project, ...args],
+    ["gantt", "--project", project, "--continuous", ...args],
     { clock: frozenClockModule(t, generatedAt) },
   );
 }
@@ -192,12 +192,14 @@ function assertGanttSuccess(result) {
   const payload = parseSingleJsonLine(result.stdout);
   assert.deepEqual(Object.keys(payload).sort(), [
     "bytes",
+    "calendar",
     "estimated",
     "gitIgnored",
     "out",
     "pointsPerDay",
     "revision",
     "tasks",
+    "timeZone",
     "unscheduled",
   ]);
   assert.equal(typeof payload.out, "string");

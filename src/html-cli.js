@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { buildSchedule, selectScheduleRoot } from "./gantt-schedule.js";
 import { renderGanttHtml } from "./gantt-view.js";
 import { renderPlanHtml } from "./html-view.js";
+import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
 import { gitEnvironment, readRepoSnapshot } from "./repo-snapshot.js";
 import { renderRepoHtml } from "./repo-view.js";
 
@@ -45,14 +46,14 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
+      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     command: {
       export:
         "export --project ROOT [--out FILE] [--root ID] [--no-details]",
       repo:
         "repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
       gantt:
-        "gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N]",
+        "gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]",
       er: "er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     },
   };
@@ -90,13 +91,26 @@ function parseArguments(argv) {
       options.worktree = true;
       continue;
     }
+    if (command === "gantt" && token === "--continuous") {
+      if (Object.hasOwn(options, "continuous")) {
+        throw invalid("duplicate option");
+      }
+      options.continuous = true;
+      continue;
+    }
     const valueOptions =
       command === "export"
         ? ["--project", "--out", "--root"]
         : command === "repo"
           ? ["--project", "--out", "--ref", "--exclude"]
           : command === "gantt"
-            ? ["--project", "--out", "--root", "--points-per-day"]
+            ? [
+                "--project",
+                "--out",
+                "--root",
+                "--points-per-day",
+                "--time-zone",
+              ]
             : ["--db", "--out", "--relations", "--exclude"];
     if (!valueOptions.includes(token)) {
       throw invalid("unknown option or positional argument");
@@ -503,6 +517,17 @@ async function runGantt(options) {
     ? entityId(options.root, "root")
     : null;
   const pointsPerDay = pointsPerDayValue(options["points-per-day"]);
+  const calendar = options.continuous === true ? "continuous" : "workweek";
+  const hasTimeZone = Object.hasOwn(options, "time-zone");
+  if (calendar === "continuous" && hasTimeZone) {
+    throw invalid("time-zone cannot be used with continuous");
+  }
+  const timeZone =
+    calendar === "workweek"
+      ? createWorkCalendar(
+          hasTimeZone ? options["time-zone"] : systemTimeZone(),
+        ).timeZone
+      : null;
   const out = outputPath(options, "gantt.html");
 
   const { prepareSqliteCli } = await import("./sqlite-cli.js");
@@ -529,6 +554,8 @@ async function runGantt(options) {
     workloads: inputs.workloads,
     generatedAt,
     pointsPerDay,
+    calendar,
+    ...(timeZone === null ? {} : { timeZone }),
   });
   if (rootId !== null) {
     schedule = selectScheduleRoot(schedule, {
@@ -545,6 +572,8 @@ async function runGantt(options) {
     estimated: schedule.summary.estimated,
     unscheduled: schedule.summary.unscheduled,
     pointsPerDay: schedule.velocity.pointsPerDay,
+    calendar: schedule.calendar,
+    timeZone: schedule.timeZone,
     bytes: Buffer.byteLength(html, "utf8"),
     gitIgnored: gitIgnored(out),
   };

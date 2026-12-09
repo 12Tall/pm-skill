@@ -25,7 +25,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
 | [仓库文件网页](docs/repo-view.md)（只读） | `src/html-cli.js repo` |
-| [甘特网页](docs/gantt-view.md)（只读；日期自动估算，不是承诺） | `src/html-cli.js gantt` |
+| [甘特网页](docs/gantt-view.md)（只读；默认按本地工作周自动估算日期，不是承诺） | `src/html-cli.js gantt` |
 | [本地工作周、依赖、负责人和并行排期](docs/schedule.md)（只读估算，不是承诺） | `src/schedule-cli.js plan` |
 | [数据库ER网页](docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
