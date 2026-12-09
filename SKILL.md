@@ -184,9 +184,11 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | ├─&nbsp;`node.add` | `id` `title` | `parentId` `description` `category` `state` `acceptance` `evidence` `inputId` `questionIds` |
 | ├─&nbsp;`node.update` | `id` `patch` | `patch`内为`node.add`可选键及`title`，至少一项 |
 | ├─&nbsp;`project.update` | `patch` | `patch`内`name` `objective`，至少一项 |
+| ├─&nbsp;`workload.propose` | `id` `nodeId` `points`（1/2/3/5/8） `rationale` | |
+| ├─&nbsp;`workload.confirm` | `id` `inputId`（用户答复） | |
 | └─&nbsp;其它op | 见[项目数据库](docs/project-database.md)与[台账](docs/ledger.md) | |
 
-每项另有`op`。`state`为`in_progress`或`done`时须有`acceptance`。
+每项另有`op`。`state`为`in_progress`或`done`时须有`acceptance`，`done`还须有`evidence`。`next`输出`null`表示没有待答问题。
 
 | 事实 | 必须引用 |
 | --- | --- |
