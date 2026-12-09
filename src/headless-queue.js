@@ -1340,24 +1340,12 @@ function decideJob(state, name, action, now) {
   for (const conflict of conflicts) releaseAutomaticHold(conflict, job.name);
 }
 
-function assertRunningPauseSupported(job) {
+function assertRunningPauseSupported() {
   if (process.platform !== "linux") {
     throw codedError(
       "CANNOT_PAUSE",
       "running jobs can only be paused on Linux",
     );
-  }
-  if (Object.hasOwn(job, "dispatch")) {
-    throw codedError("CANNOT_PAUSE", "agent jobs cannot be paused");
-  }
-  if (Object.hasOwn(job.task, "command")) {
-    throw codedError("CANNOT_PAUSE", "command jobs cannot be paused");
-  }
-  if (job.task.cli !== "pi") {
-    throw codedError("CANNOT_PAUSE", "only pi jobs can be paused");
-  }
-  if (job.task.sandbox !== "bwrap") {
-    throw codedError("CANNOT_PAUSE", "sandbox none jobs cannot be paused");
   }
 }
 
@@ -1367,7 +1355,7 @@ function holdJob(state, name) {
     if (Object.hasOwn(job, "pausedAt")) {
       throw invalidState(`job is already paused: ${name}`);
     }
-    assertRunningPauseSupported(job);
+    assertRunningPauseSupported();
     throw codedError(
       "CANNOT_PAUSE",
       `job process has not started or is ending: ${name}`,
@@ -2434,7 +2422,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
       if (Object.hasOwn(job, "pausedAt")) {
         throw invalidState(`job is already paused: ${job.name}`);
       }
-      assertRunningPauseSupported(job);
+      assertRunningPauseSupported();
       const control = requireActiveControl(job.name);
       await control.pause();
       job.pausedAt = nowIso(now);
@@ -2443,7 +2431,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
     if (!Object.hasOwn(job, "pausedAt")) {
       throw invalidState(`job is not paused: ${job.name}`);
     }
-    assertRunningPauseSupported(job);
+    assertRunningPauseSupported();
     const control = requireActiveControl(job.name);
     await control.resume();
     delete job.pausedAt;

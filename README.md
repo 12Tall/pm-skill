@@ -47,7 +47,7 @@ flowchart LR
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 计划数据库结构版本检查与升级 | [结构版本升级](docs/schema-upgrade.md) | 当前仅v1、没有升级步骤；真正升级须用户同意并先关闭其它使用者 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
-| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行、限定队列任务暂停/恢复 | [使用说明](docs/headless.md) | 运行中暂停仅支持Linux上已启动的`pi + bwrap`队列任务；`via: agent`无本工具沙箱 |
+| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行、Linux队列任务暂停/恢复 | [使用说明](docs/headless.md) | Linux上已启动的queue任务均可暂停；`run`/`jobs`无控制通道，`via: agent`无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi按模型窗口设置70%压缩点；pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用设置命令与扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
@@ -62,7 +62,7 @@ flowchart LR
 | --- | --- |
 | 节假日、自定义工时或个人日历 | 未实现；现有[排期](docs/schedule.md)固定周一至周五09:00–17:00，所有人相同 |
 | 按计划理解任务语义 | 未实现；不理解语义，多个或零个候选仍须用户指定 |
-| `run`/`jobs`、非Linux、`sandbox:none`、agent或其它命令的运行中暂停 | 未实现；只有[队列中的Linux `pi + bwrap`](docs/headless.md#queue运行中插入任务)可冻结现场 |
+| `run`/`jobs`与非Linux的运行中暂停 | 未实现；[Linux队列任务](docs/headless.md#queue运行中插入任务)可冻结现场 |
 | pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；已提供的三个适配见下表 |
 | 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |
 

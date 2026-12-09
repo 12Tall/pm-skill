@@ -755,33 +755,40 @@ test("running pi+bwrap hold freezes the full descendant tree, excludes paused ti
   assert.ok(saved.jobs[0].result.durationMs >= 1200);
 });
 
-test("unsupported sandbox none hold returns CANNOT_PAUSE without stopping the task", { timeout: 12000 }, async (t) => {
+test("running pi+none hold freezes and resumes the full descendant tree", { timeout: 12000 }, async (t) => {
   const fixture = fakeSandboxFixture(t, { sandbox: "none" });
   const running = startFixtureRunner(t, fixture);
-  await waitForFixtureStart(fixture, running);
-  const before = fileSize(fixture.heartbeat);
-  const error = parseError(
-    runNode(
-      ["queue", "hold", "--dir", fixture.queueDir, "--job", "pausable"],
-      fixture.env,
-    ),
-    "CANNOT_PAUSE",
+  const pids = await waitForFixtureStart(fixture, running);
+
+  const held = runNode(
+    ["queue", "hold", "--dir", fixture.queueDir, "--job", "pausable"],
+    fixture.env,
   );
-  assert.match(error.message, /sandbox none/u);
-  parseError(
-    runNode(
-      ["queue", "resume", "--dir", fixture.queueDir, "--job", "pausable"],
-      fixture.env,
-    ),
-    "INVALID_STATE",
-  );
+  assert.equal(held.status, 0, held.stderr);
   assert.equal(
-    await waitUntil(() => fileSize(fixture.heartbeat) > before),
+    Object.hasOwn(statusJob(parseLine(held.stdout), "pausable"), "pausedAt"),
     true,
   );
-  const job = statusJob(status(fixture.queueDir, fixture.env), "pausable");
-  assert.equal(job.state, "running");
-  assert.equal(Object.hasOwn(job, "pausedAt"), false);
+  assert.equal(processInfo(pids.root).state, "T");
+  assert.equal(processInfo(pids.child).state, "T");
+
+  const frozenSize = fileSize(fixture.heartbeat);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(fileSize(fixture.heartbeat), frozenSize);
+
+  const resumed = runNode(
+    ["queue", "resume", "--dir", fixture.queueDir, "--job", "pausable"],
+    fixture.env,
+  );
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.equal(
+    Object.hasOwn(statusJob(parseLine(resumed.stdout), "pausable"), "pausedAt"),
+    false,
+  );
+  assert.equal(
+    await waitUntil(() => fileSize(fixture.heartbeat) > frozenSize),
+    true,
+  );
   writeFileSync(fixture.release, "release");
   assert.equal((await running.result).status, 0);
 });

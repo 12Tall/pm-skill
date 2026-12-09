@@ -813,7 +813,7 @@ test("old queue state, never-paused status, run, and jobs retain their previous 
   assertNoPausedAtDeep(readState(queueDir));
 });
 
-test("queued hold/resume stays unchanged while sandbox none and command tasks reject pause without interruption", { timeout: 25000 }, async (t) => {
+test("queued hold/resume stays unchanged while sandbox none and command tasks pause independently", { timeout: 25000 }, async (t) => {
   const fixture = createFixture(t, "pm-queue-pause-rejections-");
   const work = join(fixture.root, "work");
   const queueDir = join(fixture.root, "queue");
@@ -856,20 +856,20 @@ test("queued hold/resume stays unchanged while sandbox none and command tasks re
 
   const piEvents = eventPath(work, "pi-none");
   const commandEvents = eventPath(work, "command");
+
+  assertCliSuccess(queueAction(queueDir, "hold", "pi-none", env));
+  assertCliSuccess(queueAction(queueDir, "hold", "command", env));
+  let status = queueStatus(queueDir, { env });
+  assertPausedAt(statusJob(status, "pi-none"));
+  assertPausedAt(statusJob(status, "command"));
   const piSize = statSync(piEvents).size;
   const commandSize = statSync(commandEvents).size;
+  await delay(250);
+  assert.equal(statSync(piEvents).size, piSize);
+  assert.equal(statSync(commandEvents).size, commandSize);
 
-  const noneError = errorPayload(
-    queueAction(queueDir, "hold", "pi-none", env),
-    "CANNOT_PAUSE",
-  );
-  assertReasonMentions(noneError, [/sandbox/i, /none/i]);
-  const commandError = errorPayload(
-    queueAction(queueDir, "hold", "command", env),
-    "CANNOT_PAUSE",
-  );
-  assertReasonMentions(commandError, [/command/i]);
-
+  assertCliSuccess(queueAction(queueDir, "resume", "pi-none", env));
+  assertCliSuccess(queueAction(queueDir, "resume", "command", env));
   await waitForEventGrowth(piEvents, piSize, runner, "sandbox-none task progress");
   await waitForEventGrowth(
     commandEvents,
@@ -877,8 +877,9 @@ test("queued hold/resume stays unchanged while sandbox none and command tasks re
     runner,
     "custom command task progress",
   );
-  assert.equal(statusJob(queueStatus(queueDir, { env }), "pi-none").state, "running");
-  assert.equal(statusJob(queueStatus(queueDir, { env }), "command").state, "running");
+  status = queueStatus(queueDir, { env });
+  assertNoPausedAt(statusJob(status, "pi-none"));
+  assertNoPausedAt(statusJob(status, "command"));
 
   releaseJob(work, "pi-none");
   releaseJob(work, "command");

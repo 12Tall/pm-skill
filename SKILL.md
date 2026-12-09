@@ -51,7 +51,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 节假日、自定义工时或个人日历、按计划理解任务语义、`run`/`jobs`及非Linux或非`pi + bwrap`任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按固定本地工作周、依赖、负责人和并行位置只读排期；队列只可冻结Linux上已启动的`pi + bwrap`任务；`kind-suggest`不理解语义，真实同意后`kind-apply`只登记唯一建议，多个或零个候选仍须用户用`kind.set`指定 |
+| 节假日、自定义工时或个人日历、按计划理解任务语义、`run`/`jobs`及非Linux任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按固定本地工作周、依赖、负责人和并行位置只读排期；Linux上已启动的queue任务可冻结；`kind-suggest`不理解语义，真实同意后`kind-apply`只登记唯一建议，多个或零个候选仍须用户用`kind.set`指定 |
 
 | 路径 | 含义 |
 | --- | --- |
@@ -250,7 +250,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
-| 队列暂停 | 仅Linux上已启动的`pi + bwrap`运行中任务；`state`仍为`running`并显示`pausedAt`，其它运行中任务返回`CANNOT_PAUSE` |
+| 队列暂停 | Linux上已启动的pi（`bwrap`/`none`）、agent及其它命令任务；`state`仍为`running`并显示`pausedAt` |
 
 | 智能体职责 | 时机 |
 | --- | --- |

@@ -24,7 +24,7 @@ flowchart LR
 | [排期测试](schedule.md#测试) | 依赖、负责人、并行、顺序与CLI | `test/schedule.test.js`、`test/schedule-acceptance.test.js` |
 | [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
 | [四种网页统一测试](tasks/041-html-suite.md) | 离线、转义、筛选、写入、可复现 | `test/html-suite-acceptance.test.js` |
-| [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、暂停、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js test/queue-pause*.test.js` |
+| [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、暂停、session范围、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js test/queue-pause*.test.js test/pause-more.test.js` |
 | [自动并行测试](headless.md#有余量时自动并行) | 余量判断、接口冷却、队列接入 | `test/capacity*.test.js test/headless-capacity*.test.js` |
 | [Claude顾问测试](claude-advisor.md) | 伪CLI，不调用模型 | 两个文件 |
 | [依赖保存测试](project-database.md#保存依赖) | 变更、查询、备份、损坏 | 两个文件 |
@@ -45,7 +45,7 @@ flowchart LR
 | --- | --- |
 | 任何代码 | `npm test` + `test/evolved/` |
 | `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
-| `src/headless*.js`、`src/process-freeze.js`、`src/evolve*.js` | 再加无头与自进化测试；暂停改动另跑`test/queue-pause*.test.js` |
+| `src/headless*.js`、`src/process-freeze.js`、`src/evolve*.js` | 再加无头与自进化测试；暂停改动另跑`test/queue-pause*.test.js`与`test/pause-more.test.js` |
 | `src/kind-store.js`、`src/node-dispatch.js` | 再加`node --test test/node-dispatch.test.js` |
 | `src/kind-suggest.js`、`project-cli.js kind-suggest`、`ProjectStore.kindSuggestions` | 再加`node --test test/kind-suggest.test.js test/kind-suggest-acceptance.test.js` |
 | `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |

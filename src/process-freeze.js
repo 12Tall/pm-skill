@@ -26,13 +26,24 @@ function parseProcessStat(pid, text) {
   const fields = text.slice(close + 2).trim().split(/\s+/);
   if (fields.length < 20) return null;
   const ppid = Number(fields[1]);
+  const processGroupId = Number(fields[2]);
+  const sessionId = Number(fields[3]);
   const startTime = fields[19];
-  if (!validPid(pid) || !Number.isSafeInteger(ppid) || typeof startTime !== "string") {
+  if (
+    !validPid(pid) ||
+    !Number.isSafeInteger(ppid) ||
+    !Number.isSafeInteger(processGroupId) ||
+    !Number.isSafeInteger(sessionId) ||
+    typeof startTime !== "string" ||
+    !/^\d+$/.test(startTime)
+  ) {
     return null;
   }
   return {
     pid,
     ppid,
+    processGroupId,
+    sessionId,
     state: fields[0],
     startTime,
   };
@@ -52,7 +63,11 @@ export function readProcessIdentity(pid) {
   const processInfo = readProcess(pid);
   return processInfo === null
     ? null
-    : { pid: processInfo.pid, startTime: processInfo.startTime };
+    : {
+        pid: processInfo.pid,
+        startTime: processInfo.startTime,
+        sessionId: processInfo.sessionId,
+      };
 }
 
 function sameIdentity(left, right) {
@@ -86,54 +101,108 @@ function scanProcesses() {
   return processes;
 }
 
-function processTree(rootIdentity) {
-  const processes = scanProcesses();
-  const root = processes.get(rootIdentity.pid) ?? null;
-  if (!sameIdentity(root, rootIdentity)) return null;
-
-  const children = new Map();
-  for (const processInfo of processes.values()) {
-    const entries = children.get(processInfo.ppid) ?? [];
-    entries.push(processInfo);
-    children.set(processInfo.ppid, entries);
+function startsAtOrAfter(startTime, earliestStartTime) {
+  try {
+    return BigInt(startTime) >= BigInt(earliestStartTime);
+  } catch {
+    return false;
   }
-  for (const entries of children.values()) {
-    entries.sort((left, right) => left.pid - right.pid);
-  }
-
-  const result = [];
-  const pending = [{ processInfo: root, depth: 0 }];
-  const seen = new Set();
-  while (pending.length > 0) {
-    const entry = pending.shift();
-    const key = `${entry.processInfo.pid}:${entry.processInfo.startTime}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push({ ...entry.processInfo, depth: entry.depth });
-    for (const child of children.get(entry.processInfo.pid) ?? []) {
-      pending.push({ processInfo: child, depth: entry.depth + 1 });
-    }
-  }
-  return { processes, entries: result };
 }
 
-function stillDescendant(entry, tree, rootIdentity) {
-  let current = entry;
-  while (true) {
-    const live = readProcess(current.pid);
-    if (!sameIdentity(live, current)) return false;
+function taskProcessScope(rootIdentity) {
+  const processes = scanProcesses();
+  const root = processes.get(rootIdentity.pid) ?? null;
+  if (root !== null && !sameIdentity(root, rootIdentity)) return null;
+
+  const capturedSessionId = validPid(rootIdentity.sessionId)
+    ? rootIdentity.sessionId
+    : root?.sessionId ?? null;
+  if (
+    root !== null &&
+    capturedSessionId !== null &&
+    root.sessionId !== capturedSessionId
+  ) {
+    return null;
+  }
+
+  const entries = new Map();
+  if (root !== null) {
+    const children = new Map();
+    for (const processInfo of processes.values()) {
+      const values = children.get(processInfo.ppid) ?? [];
+      values.push(processInfo);
+      children.set(processInfo.ppid, values);
+    }
+    for (const values of children.values()) {
+      values.sort((left, right) => left.pid - right.pid);
+    }
+
+    const pending = [{ processInfo: root, depth: 0 }];
+    while (pending.length > 0) {
+      const entry = pending.shift();
+      const key = `${entry.processInfo.pid}:${entry.processInfo.startTime}`;
+      if (entries.has(key)) continue;
+      entries.set(key, { ...entry.processInfo, depth: entry.depth });
+      for (const child of children.get(entry.processInfo.pid) ?? []) {
+        pending.push({ processInfo: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+
+  const ownsSession = capturedSessionId === rootIdentity.pid;
+  if (ownsSession) {
+    for (const processInfo of processes.values()) {
+      if (processInfo.sessionId !== capturedSessionId) continue;
+      if (!startsAtOrAfter(processInfo.startTime, rootIdentity.startTime)) {
+        throw cannotPause("task process session could not be verified");
+      }
+      const key = `${processInfo.pid}:${processInfo.startTime}`;
+      if (!entries.has(key)) entries.set(key, { ...processInfo, depth: 0 });
+    }
+  }
+
+  if (entries.size === 0) return null;
+  return [...entries.values()].sort(
+    (left, right) => left.depth - right.depth || left.pid - right.pid,
+  );
+}
+
+function processInTaskScope(current, rootIdentity) {
+  const capturedSessionId = validPid(rootIdentity.sessionId)
+    ? rootIdentity.sessionId
+    : null;
+  if (
+    capturedSessionId === rootIdentity.pid &&
+    current.sessionId === capturedSessionId &&
+    startsAtOrAfter(current.startTime, rootIdentity.startTime)
+  ) {
+    return true;
+  }
+
+  const seen = new Set();
+  while (current !== null && !seen.has(current.pid)) {
     if (current.pid === rootIdentity.pid) {
       return sameIdentity(current, rootIdentity);
     }
-    const parent = tree.processes.get(current.ppid) ?? null;
-    if (parent === null) return false;
-    current = parent;
+    seen.add(current.pid);
+    current = readProcess(current.ppid);
   }
+  return false;
 }
 
-function signalIdentity(entry, signal) {
+function stillInTaskScope(entry, rootIdentity) {
+  const current = readProcess(entry.pid);
+  return sameIdentity(current, entry) && processInTaskScope(current, rootIdentity);
+}
+
+function signalIdentity(entry, signal, rootIdentity = null) {
   const live = readProcess(entry.pid);
-  if (!sameIdentity(live, entry)) return false;
+  if (
+    !sameIdentity(live, entry) ||
+    (rootIdentity !== null && !processInTaskScope(live, rootIdentity))
+  ) {
+    return false;
+  }
   try {
     process.kill(entry.pid, signal);
     return true;
@@ -160,6 +229,26 @@ function resumeEntries(entries, { ignoreErrors = false } = {}) {
   }
 }
 
+function mergeEntries(...groups) {
+  const entries = new Map();
+  for (const group of groups) {
+    for (const entry of group) {
+      entries.set(`${entry.pid}:${entry.startTime}`, entry);
+    }
+  }
+  return [...entries.values()];
+}
+
+function liveTrackedEntries(entries) {
+  const result = [];
+  for (const entry of entries) {
+    const live = readProcess(entry.pid);
+    if (!sameIdentity(live, entry) || IGNORED_STATES.has(live.state)) continue;
+    result.push({ ...live, depth: entry.depth });
+  }
+  return result;
+}
+
 function stableKey(entries) {
   return entries
     .map((entry) => `${entry.pid}:${entry.startTime}`)
@@ -183,6 +272,7 @@ export async function freezeProcessTree(
     typeof rootIdentity !== "object" ||
     !validPid(rootIdentity.pid) ||
     typeof rootIdentity.startTime !== "string" ||
+    !/^\d+$/.test(rootIdentity.startTime) ||
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||
     !Number.isSafeInteger(pollMs) ||
@@ -191,30 +281,42 @@ export async function freezeProcessTree(
     throw cannotPause("process identity is unavailable");
   }
 
+  const identity = {
+    pid: rootIdentity.pid,
+    startTime: rootIdentity.startTime,
+    ...(validPid(rootIdentity.sessionId)
+      ? { sessionId: rootIdentity.sessionId }
+      : {}),
+  };
+  if (!validPid(identity.sessionId)) {
+    try {
+      const liveRoot = readProcess(identity.pid);
+      if (sameIdentity(liveRoot, identity) && validPid(liveRoot.sessionId)) {
+        identity.sessionId = liveRoot.sessionId;
+      }
+    } catch {
+      throw cannotPause("process information could not be inspected");
+    }
+  }
   const stoppedByUs = new Map();
   const deadline = performance.now() + timeoutMs;
   let priorStoppedKey = null;
 
   try {
     while (performance.now() < deadline) {
-      const tree = processTree(rootIdentity);
-      if (tree === null) {
+      const scope = taskProcessScope(identity);
+      if (scope === null) {
         throw cannotPause("task process is no longer running");
       }
-      if (IGNORED_STATES.has(tree.entries[0]?.state)) {
-        throw cannotPause("task process is ending");
-      }
-      const liveEntries = tree.entries.filter(
-        (entry) => !IGNORED_STATES.has(entry.state),
-      );
+      const liveEntries = scope.filter((entry) => !IGNORED_STATES.has(entry.state));
       if (liveEntries.length === 0) {
         throw cannotPause("task process is ending");
       }
 
       for (const entry of liveEntries) {
         if (STOPPED_STATES.has(entry.state)) continue;
-        if (!stillDescendant(entry, tree, rootIdentity)) continue;
-        if (signalIdentity(entry, "SIGSTOP")) {
+        if (!stillInTaskScope(entry, identity)) continue;
+        if (signalIdentity(entry, "SIGSTOP", identity)) {
           stoppedByUs.set(`${entry.pid}:${entry.startTime}`, { ...entry });
         }
       }
@@ -227,30 +329,31 @@ export async function freezeProcessTree(
       if (performance.now() >= deadline) {
         throw cannotPause("process tree could not be completely frozen within 3 seconds");
       }
-      const verification = processTree(rootIdentity);
+
+      const verification = taskProcessScope(identity);
       if (performance.now() >= deadline) {
         throw cannotPause("process tree could not be completely frozen within 3 seconds");
       }
       if (verification === null) {
         throw cannotPause("task process is no longer running");
       }
-      if (IGNORED_STATES.has(verification.entries[0]?.state)) {
-        throw cannotPause("task process is ending");
-      }
-      const current = verification.entries.filter(
+      const current = verification.filter(
         (entry) => !IGNORED_STATES.has(entry.state),
       );
+      const tracked = liveTrackedEntries(stoppedByUs.values());
+      const complete = mergeEntries(current, tracked);
       const allStopped =
-        current.length > 0 && current.every((entry) => STOPPED_STATES.has(entry.state));
+        complete.length > 0 &&
+        complete.every((entry) => STOPPED_STATES.has(entry.state));
       if (!allStopped) {
         priorStoppedKey = null;
         continue;
       }
-      const key = stableKey(current);
+      const key = stableKey(complete);
       if (key === priorStoppedKey) {
         return {
-          root: { ...rootIdentity },
-          processes: current.map((entry) => ({ ...entry })),
+          root: { ...identity },
+          processes: complete.map((entry) => ({ ...entry })),
           stoppedByUs: [...stoppedByUs.values()].map((entry) => ({ ...entry })),
         };
       }
@@ -276,11 +379,7 @@ function validateHandle(handle) {
 }
 
 function completeHandleEntries(handle) {
-  const entries = new Map();
-  for (const entry of [...handle.processes, ...handle.stoppedByUs]) {
-    entries.set(`${entry.pid}:${entry.startTime}`, entry);
-  }
-  return [...entries.values()];
+  return mergeEntries(handle.processes, handle.stoppedByUs);
 }
 
 export function resumeProcessTree(handle, { ownedOnly = false } = {}) {

@@ -424,7 +424,7 @@ function startRunner(t, queueDir, jobsFile, options = {}) {
   );
 }
 
-test("a compatible insertion starts beside a running task; active locks reject a second runner and running hold", { timeout: 20000 }, async (t) => {
+test("a compatible insertion starts beside a running task; active locks reject a second runner while running hold round-trips", { timeout: 20000 }, async (t) => {
   const directory = temporaryDirectory(t);
   const work = join(directory, "work");
   const queueDir = join(directory, "queue");
@@ -476,7 +476,28 @@ test("a compatible insertion starts beside a running task; active locks reject a
   trackPid(t, startedA.pid);
 
   const hold = runNode(["queue", "hold", "--dir", queueDir, "--job", "running"]);
-  parseError(hold, "CANNOT_PAUSE");
+  if (process.platform === "linux") {
+    assert.equal(hold.status, 0, hold.stderr);
+    assert.equal(
+      typeof statusJob(parseSingleJsonLine(hold.stdout), "running").pausedAt,
+      "string",
+    );
+    const resume = runNode([
+      "queue",
+      "resume",
+      "--dir",
+      queueDir,
+      "--job",
+      "running",
+    ]);
+    assert.equal(resume.status, 0, resume.stderr);
+    assert.equal(
+      Object.hasOwn(statusJob(parseSingleJsonLine(resume.stdout), "running"), "pausedAt"),
+      false,
+    );
+  } else {
+    parseError(hold, "CANNOT_PAUSE");
+  }
 
   const secondRunner = runNode(
     ["queue", "start", "--dir", queueDir, "--exit-when-idle"],

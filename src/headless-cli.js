@@ -89,7 +89,7 @@ function helpPayload() {
         "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
         "queue add --dir DIR --file JOBS.json",
         "queue decide --dir DIR --job NAME --action after|first|drop",
-        "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux pi+bwrap only)",
+        "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux queue pi bwrap/none, agent, and command tasks; not run/jobs)",
         "queue status --dir DIR",
       ],
     },
