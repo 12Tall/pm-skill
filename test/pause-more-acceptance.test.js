@@ -1067,6 +1067,8 @@ test("a never-paused command keeps the legacy output, status, and state-file sha
     "ok",
     "reason",
     "signal",
+    "stdoutBytes",
+    "stdoutTruncated",
     "turns",
     "usage",
   ]);
