@@ -755,6 +755,8 @@ test("old queue state, never-paused status, run, and jobs retain their previous 
   assert.deepEqual(Object.keys(runPayload), [
     "ok",
     "reason",
+    "stdoutBytes",
+    "stdoutTruncated",
     "stderr",
     "exitCode",
     "signal",
@@ -789,6 +791,8 @@ test("old queue state, never-paused status, run, and jobs retain their previous 
     "signal",
     "durationMs",
     "model",
+    "stdoutBytes",
+    "stdoutTruncated",
     "usage",
     "out",
   ]);

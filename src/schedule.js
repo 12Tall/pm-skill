@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { readDependencies, ensureDependencyExtension } from "./dependency-store.js";
@@ -50,6 +51,13 @@ function exactPath(value, name) {
 }
 
 function closedObject(value, allowed, required, name) {
+  const keysMessage = () =>
+    invalidKeysMessage(
+      name,
+      keys,
+      required,
+      allowed.filter((key) => !required.includes(key)),
+    );
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw invalid(`${name} must be an object`);
   }
@@ -58,7 +66,8 @@ function closedObject(value, allowed, required, name) {
     throw invalid(`${name} must be an object`);
   }
   const result = {};
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (
       typeof key !== "string" ||
@@ -66,12 +75,12 @@ function closedObject(value, allowed, required, name) {
       !descriptor?.enumerable ||
       !Object.hasOwn(descriptor, "value")
     ) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(keysMessage());
     }
     result[key] = descriptor.value;
   }
   if (required.some((key) => !Object.hasOwn(result, key))) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(keysMessage());
   }
   return result;
 }

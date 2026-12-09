@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -153,9 +154,10 @@ function plainOptions(value, allowed, name) {
     throw invalid(`${name} must be an object`);
   }
   const result = {};
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     if (typeof key !== "string" || !allowed.includes(key)) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(invalidKeysMessage(name, keys, [], allowed));
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !("value" in descriptor)) {

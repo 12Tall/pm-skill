@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { createHash } from "node:crypto";
 
 const SNAPSHOT_KEYS = [
@@ -570,7 +571,7 @@ function dataObject(value, expectedKeys, name) {
     keys.length !== expectedKeys.length ||
     keys.some((key) => typeof key !== "string" || !expectedKeys.includes(key))
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, expectedKeys));
   }
   const result = {};
   for (const key of expectedKeys) {

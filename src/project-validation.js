@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { TASK_KINDS } from "./task-models.js";
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
@@ -61,18 +62,11 @@ function plainObject(value, name) {
 function exactKeys(value, required, optional, name) {
   const keys = Reflect.ownKeys(value);
   const allowed = new Set([...required, ...optional]);
-  const missing = required.filter((key) => !Object.hasOwn(value, key));
-  const unexpected = keys.filter(
-    (key) => typeof key !== "string" || !allowed.has(key),
-  ).length;
-  if (missing.length > 0 || unexpected > 0) {
-    // Only code-defined key names are listed; input keys and values are never echoed.
-    const parts = [`${name} has invalid keys`];
-    if (unexpected > 0) parts.push(`unexpected: ${unexpected}`);
-    if (missing.length > 0) parts.push(`missing: ${missing.join(", ")}`);
-    if (required.length > 0) parts.push(`required: ${required.join(", ")}`);
-    if (optional.length > 0) parts.push(`optional: ${optional.join(", ")}`);
-    throw invalid(parts.join("; "));
+  if (
+    required.some((key) => !Object.hasOwn(value, key)) ||
+    keys.some((key) => typeof key !== "string" || !allowed.has(key))
+  ) {
+    throw invalid(invalidKeysMessage(name, keys, required, optional));
   }
 }
 

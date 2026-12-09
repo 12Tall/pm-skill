@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
 
 /*
@@ -148,7 +149,7 @@ function dataObject(value, expectedKeys, name) {
     keys.length !== expectedKeys.length ||
     keys.some((key) => typeof key !== "string" || !expectedKeys.includes(key))
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, expectedKeys));
   }
   const result = {};
   for (const key of expectedKeys) {
@@ -536,7 +537,14 @@ function scheduleInput(value) {
       (key) => !Object.hasOwn(checked, key),
     )
   ) {
-    throw invalid("schedule input has invalid keys");
+    throw invalid(
+      invalidKeysMessage(
+        "schedule input",
+        Object.keys(checked),
+        ["snapshot", "history", "workloads", "generatedAt"],
+        allowed.slice(4),
+      ),
+    );
   }
   const calendarExplicit = Object.hasOwn(checked, "calendar");
   const calendarMode = calendarExplicit
@@ -590,7 +598,14 @@ function workloadMap(value, leafIds) {
         !Object.hasOwn(checked, "nodeId") ||
         !Object.hasOwn(checked, "effectivePoints")
       ) {
-        throw invalid(`${name} has invalid keys`);
+        throw invalid(
+          invalidKeysMessage(
+            name,
+            Object.keys(checked),
+            ["nodeId", "effectivePoints"],
+            ["proposal", "confirmed"],
+          ),
+        );
       }
       add(checked.nodeId, checked.effectivePoints, name);
     });

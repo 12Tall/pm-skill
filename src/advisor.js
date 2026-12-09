@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { invalidKeysMessage } from "./key-errors.js";
 import {
   closeSync,
   constants,
@@ -81,7 +82,9 @@ function plainDataObject(value, keys, name, { exact = true, errorFactory = inval
     (exact &&
       (ownKeys.length !== keys.length || keys.some((key) => !Object.hasOwn(value, key))))
   ) {
-    throw errorFactory(`${name} has invalid keys`);
+    throw errorFactory(
+      invalidKeysMessage(name, ownKeys, exact ? keys : [], exact ? [] : keys),
+    );
   }
   return value;
 }
@@ -136,7 +139,10 @@ function checkedRequestFields(value, errorFactory = invalid) {
     errorFactory,
   });
   if (REQUIRED_REQUEST_KEYS.some((key) => !Object.hasOwn(request, key))) {
-    throw errorFactory("request has invalid keys");
+    const present = REQUIRED_REQUEST_KEYS.filter((key) => Object.hasOwn(request, key));
+    throw errorFactory(
+      invalidKeysMessage("request", present, REQUIRED_REQUEST_KEYS, ["effort"]),
+    );
   }
   if (request.contract !== "pm.advisor-request" || request.version !== 1) {
     throw errorFactory("request contract is invalid");

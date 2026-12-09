@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -60,7 +61,7 @@ function exactKeys(value, expected, name) {
     expected.some((key) => !Object.hasOwn(value, key)) ||
     keys.some((key) => !expected.includes(key))
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, expected));
   }
 }
 

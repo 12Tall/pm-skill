@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 export const MAX_COMPACTIONS = 5;
 
 const BASELINE_TYPE = "pm-compaction-baseline";
@@ -165,7 +166,7 @@ function requireClosedObject(value, keys, name) {
     actual.some((key) => !keys.includes(key)) ||
     keys.some((key) => !Object.hasOwn(value, key))
   ) {
-    fail(`${name} has invalid keys`);
+    fail(invalidKeysMessage(name, actual, keys));
   }
 }
 
@@ -360,7 +361,7 @@ export function createCheckpoint(input) {
     }
     const keys = Object.keys(copy);
     if (keys.some((key) => !CHECKPOINT_INPUT_KEYS.includes(key))) {
-      fail("checkpoint input has invalid keys");
+      fail(invalidKeysMessage("checkpoint input", keys, [], CHECKPOINT_INPUT_KEYS));
     }
 
     const checkpoint = {

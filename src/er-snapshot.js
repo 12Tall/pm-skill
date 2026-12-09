@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import {
   closeSync,
   constants,
@@ -39,7 +40,14 @@ function dataObject(value, allowedKeys, name, { required = allowedKeys } = {}) {
     keys.some((key) => typeof key !== "string" || !allowedKeys.includes(key)) ||
     required.some((key) => !keys.includes(key))
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(
+      invalidKeysMessage(
+        name,
+        keys,
+        required,
+        allowedKeys.filter((key) => !required.includes(key)),
+      ),
+    );
   }
   const result = {};
   for (const key of keys) {

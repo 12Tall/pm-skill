@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 const TASK_KINDS = Object.freeze([
   "understand",
   "design",
@@ -109,7 +110,7 @@ function assertExactKeys(value, expected, name) {
     expected.some((key) => !Object.hasOwn(value, key)) ||
     keys.some((key) => !expected.includes(key))
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, expected));
   }
   for (const key of keys) assertDataProperty(value, key, name);
 }
@@ -247,7 +248,9 @@ function validateAgents(value) {
           typeof mode !== "string" || !AGENT_COMMAND_KEYS.includes(mode),
       )
     ) {
-      throw invalid(`agents.${name}.commands has invalid keys`);
+      throw invalid(
+        invalidKeysMessage(`agents.${name}.commands`, modes, [], AGENT_COMMAND_KEYS),
+      );
     }
     const checkedCommands = {};
     for (const mode of AGENT_COMMAND_KEYS) {

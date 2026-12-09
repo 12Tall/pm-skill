@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -58,6 +59,13 @@ function dataObject(value, allowed, required, name) {
     throw invalid(`${name} must be an object`);
   }
   const allowedSet = new Set(allowed);
+  const keysMessage = () =>
+    invalidKeysMessage(
+      name,
+      keys,
+      required,
+      allowed.filter((key) => !required.includes(key)),
+    );
   const result = {};
   for (const key of keys) {
     let descriptor;
@@ -72,12 +80,12 @@ function dataObject(value, allowed, required, name) {
       !descriptor?.enumerable ||
       !("value" in descriptor)
     ) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(keysMessage());
     }
     result[key] = descriptor.value;
   }
   if (required.some((key) => !Object.hasOwn(result, key))) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(keysMessage());
   }
   return result;
 }

@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import {
   existsSync,
   lstatSync,
@@ -93,7 +94,7 @@ function plainOptions(value, allowed, name) {
       return !descriptor?.enumerable || !("value" in descriptor);
     })
   ) {
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, [], allowed));
   }
   return value;
 }
@@ -119,7 +120,14 @@ function validateKindApplyOptions(options) {
     !Object.hasOwn(checked, "expectedRevision") ||
     !Object.hasOwn(checked, "actor")
   ) {
-    throw invalid("kind apply options has invalid keys");
+    throw invalid(
+      invalidKeysMessage(
+        "kind apply options",
+        Object.keys(checked),
+        ["inputId", "expectedRevision", "actor"],
+        ["rootId"],
+      ),
+    );
   }
   const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
   if (rootId !== null) entityId(rootId, "rootId");

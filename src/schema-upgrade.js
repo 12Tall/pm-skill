@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, resolve, join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -29,9 +30,10 @@ function plainOptions(value, allowed, name) {
     throw invalid(`${name} must be an object`);
   }
   const result = {};
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     if (typeof key !== "string" || !allowed.includes(key)) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(invalidKeysMessage(name, keys, [], allowed));
     }
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !("value" in descriptor)) {

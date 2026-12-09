@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -59,7 +60,8 @@ function plainDataObject(value, allowed, name, errorFactory = invalid) {
   if (prototype !== Object.prototype && prototype !== null) {
     throw errorFactory(`${name} must be an object`);
   }
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (
       typeof key !== "string" ||
@@ -67,7 +69,7 @@ function plainDataObject(value, allowed, name, errorFactory = invalid) {
       !descriptor?.enumerable ||
       !("value" in descriptor)
     ) {
-      throw errorFactory(`${name} has invalid keys`);
+      throw errorFactory(invalidKeysMessage(name, keys, [], allowed));
     }
   }
   return value;

@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { ensureDependencyExtension } from "./dependency-store.js";
@@ -72,7 +73,7 @@ function traceOptions(value) {
       (descriptor) => !descriptor?.enumerable || !("value" in descriptor),
     )
   ) {
-    throw invalid("options has invalid keys");
+    throw invalid(invalidKeysMessage("options", keys, [], ["kind"]));
   }
   const kindIndex = keys.indexOf("kind");
   if (kindIndex === -1) return { kind: null };

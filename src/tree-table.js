@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 const MAX_COLUMNS = 20;
 const MAX_ROWS = 10_000;
 const MAX_DEPTH = 100;
@@ -53,7 +54,7 @@ function enterRecord(value, expectedKeys, name, active) {
     keys.some((key) => typeof key !== "string" || !expectedKeys.includes(key))
   ) {
     active.delete(value);
-    throw invalid(`${name} has invalid keys`);
+    throw invalid(invalidKeysMessage(name, keys, expectedKeys));
   }
 
   const result = {};

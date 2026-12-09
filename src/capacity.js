@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { readFileSync, statfsSync } from "node:fs";
 import {
   availableParallelism,
@@ -89,7 +90,8 @@ function closedObject(value, allowed, name) {
   }
 
   const copy = {};
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (
       typeof key !== "string" ||
@@ -97,7 +99,7 @@ function closedObject(value, allowed, name) {
       !descriptor?.enumerable ||
       !Object.hasOwn(descriptor, "value")
     ) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(invalidKeysMessage(name, keys, [], allowed));
     }
     defineData(copy, key, descriptor.value);
   }

@@ -1,3 +1,4 @@
+import { invalidKeysMessage } from "./key-errors.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -78,7 +79,8 @@ function plainDataObject(value, allowed, name) {
   if (prototype !== Object.prototype && prototype !== null) {
     throw invalid(`${name} must be an object`);
   }
-  for (const key of Reflect.ownKeys(value)) {
+  const keys = Reflect.ownKeys(value);
+  for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (
       typeof key !== "string" ||
@@ -86,7 +88,7 @@ function plainDataObject(value, allowed, name) {
       !descriptor?.enumerable ||
       !("value" in descriptor)
     ) {
-      throw invalid(`${name} has invalid keys`);
+      throw invalid(invalidKeysMessage(name, keys, [], allowed));
     }
   }
   return value;
