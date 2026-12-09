@@ -63,8 +63,8 @@ flowchart LR
 | 节假日、自定义工时或个人日历 | 未实现；现有[排期](docs/schedule.md)固定周一至周五09:00–17:00，所有人相同 |
 | 按计划理解任务语义 | 未实现；不理解语义，多个或零个候选仍须用户指定 |
 | `run`/`jobs`与非Linux的运行中暂停 | 未实现；[Linux队列任务](docs/headless.md#queue运行中插入任务)可冻结现场 |
-| pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；已提供的三个适配见下表 |
-| 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |
+| pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；使用者可[按需扩展](docs/compaction-limit.md#扩展到其它宿主) |
+| 跨宿主验证 | pi 1.8.0 与 Claude Code 已完成[限定流程、自动发现与派工](docs/runtime-onboarding.md)；Antigravity CLI 的发现与派工、交互式 UI 中的技能流程、其它宿主未验证 |
 
 | 压缩需求（宿主适配） | 已确认的值 |
 | --- | --- |
@@ -140,7 +140,7 @@ sequenceDiagram
 | 共同通过范围 | 显式加载技能、创建项目、确认运行配置、保存 1 条请求、1 个问题和 2 个任务，并在新上下文只读恢复 |
 | pi | 1.8.0；`/skill:pm-skill`；`gpt-5.6-sol`；首轮未通过（请求自相矛盾，且一条验收过严）；启动前修正这两处后第二轮通过 |
 | Claude Code | 2.1.337；`/pm-skill`；`claude-sonnet-5-5`；首轮通过 |
-| 未验证 | 交互式 UI、自动技能发现、派工、Claude Code 压缩、Codex 与其它宿主、Windows、macOS |
+| 本轮未验证 | 交互式 UI、自动技能发现、派工、Claude Code 压缩、Codex 与其它宿主、Windows、macOS；此后的核验见[自动发现与派工](docs/runtime-onboarding.md#自动发现与派工2026-12-09) |
 
 各行是当时版本的历史结果，不能相加，也不代表当前工作区：
 

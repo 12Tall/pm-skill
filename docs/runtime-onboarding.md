@@ -8,8 +8,8 @@
 | --- | --- |
 | Node.js | ≥ 22.13.0，无需`npm install`；验证范围见[T-004](reports/004-node-compatibility.md) |
 | 宿主 | 能运行Node并读取SKILL.md；核心不依赖pi SDK |
-| 已验证 | 仅下表所列显式加载与最小项目流程；不是完整宿主适配 |
-| 未验证 | 交互式UI、自动技能发现、其它智能体命令、Windows、macOS |
+| 已验证 | 仅下面两节所列的流程；不是完整宿主适配 |
+| 未验证 | 交互式UI中的技能流程、Antigravity CLI的发现与派工、其它智能体命令、Windows、macOS |
 
 ## 跨宿主限定流程（2026-12-08）
 
@@ -20,6 +20,21 @@
 | pi | 1.8.0；`/skill:pm-skill`；`gpt-5.6-sol`；修正两处测试输入后通过 |
 | Claude Code | 2.1.337；`/pm-skill`；`claude-sonnet-5-5`；首轮通过 |
 | 其它智能体 | 可按第3版登记命令，未实测；不写“已支持” |
+
+## 自动发现与派工（2026-12-09）
+
+共同条件：Linux x64；Node.js 26.13.1；每个宿主一个合成项目；打印模式；各1次。
+
+| 核验 | pi 1.8.0，`gpt-5.6-sol` | Claude Code 2.1.340，`claude-sonnet-5-5` | Antigravity CLI 1.5.26 |
+| --- | --- | --- | --- |
+| 自动发现：提示里不写技能名和路径，只读回答计划版本与任务 | 通过；项目`.agents/skills/pm-skill`，提交`3ac7996` | 通过；使用用户目录`~/.claude/skills/pm-skill`，提交`919cf45`；项目内的副本没有被使用 | 未测：账号额度用完（429） |
+| 派工：`headless-cli.js run --node`写一个文件 | 通过；`via: pi`，默认`bwrap` | 通过；`via: agent`登记命令，无本工具沙箱 | 未测：同上 |
+| 派工后的计划状态 | 仍为`planned`，须另行验收 | 同左 | — |
+| `queue hold`约45秒后`resume` | 见[无头子智能体](headless.md) | 通过；任务正常完成 | 未测 |
+
+| 操作提示 | 原因 |
+| --- | --- |
+| 从脚本运行`pi -p`时把stdin接到`/dev/null` | 首次未接，400秒内没有输出而超时；接上后通过。未单独查明原因 |
 
 ## 首次确认流程
 

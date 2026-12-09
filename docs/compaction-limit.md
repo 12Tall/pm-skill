@@ -167,7 +167,31 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验；Claude Code 2.1.340在Linux交互界面手工核验过：手动压缩5次、提醒并保存现场、新session提示恢复、第6次`/compact`被拦截并显示原因 |
 | Antigravity的70% | `60K`与`6%`实测会触发真实压缩；`70%`本身未实测 |
 | Antigravity新session继续 | `restore`读回现场已实测；新session里由模型使用现场继续工作未实测 |
-| 其它宿主 | 未实现 |
+| 其它宿主 | 未实现；见[扩展到其它宿主](#扩展到其它宿主) |
+
+## 扩展到其它宿主
+
+```mermaid
+flowchart LR
+  H["宿主的真实压缩记录"] --> A["新适配 hosts/名称/"] --> P["src/compaction-policy.js：计数与上限"]
+  A --> S["src/session-checkpoint.js：保存与读取现场"]
+```
+
+| 先确认宿主具备 | 没有时 |
+| --- | --- |
+| 稳定的session ID | 不能按session计数，不做适配 |
+| 能读到**真实完成**的压缩记录 | 不用模型文字猜次数 |
+| 压缩前或下一次模型调用前可拦截的钩子 | 只能提醒，文档须写明不能阻止第6次 |
+| 可设置的压缩阈值 | 写明70%未启用 |
+
+| 步骤 | 做法 | 参照 |
+| --- | --- | --- |
+| 1 | 宿主有压缩前钩子：照Claude Code；只有调用前钩子：照Antigravity；有扩展API：照pi | `hosts/`下三个目录 |
+| 2 | 从宿主记录数出次数，把`{status:"known",count}`交给`decideCompaction`判断，不另写上限；`countCompactions`只用于pi格式的记录 | `src/compaction-policy.js` |
+| 3 | 用`saveSessionCheckpoint`保存、`latestSessionCheckpoint`恢复；沿用同一现场格式 | `src/session-checkpoint.js` |
+| 4 | 次数读不出来时不放行压缩，并说明原因 | [次数怎么算](#次数怎么算) |
+| 5 | 先写测试：第5次、第6次、新session归零、记录损坏、子智能体 | `test/claude-compaction*.test.js` |
+| 6 | 在真实宿主上核验后，才写“已支持”及其版本与系统 | [宿主差异](#宿主差异) |
 
 契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)、[T-072](tasks/072-pi-window.md)。测试：
 
