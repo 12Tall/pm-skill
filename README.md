@@ -101,6 +101,22 @@ flowchart LR
 
 > 请管理 `/绝对路径/我的项目`。先核实项目名称、目标和现有记录，逐项澄清需求；任何模型调用和工作量建议先按技能规则确认。
 
+不经智能体手动试一次（临时目录，存原话 → 建任务 → 看进度）：
+
+```sh
+S=/绝对路径/pm-skill/src; P=$(mktemp -d)
+node $S/project-cli.js init --project $P --name 试用 --objective 熟悉流程
+cat > $P/.pm/b1.json <<'EOF'
+{"expectedRevision":1,"actor":"me","reason":"第一条需求","changes":[
+ {"op":"input.add","id":"U-1","kind":"user","text":"做一个待办CLI","source":"手动试用"},
+ {"op":"node.add","id":"P-1","title":"待办CLI","inputId":"U-1"}]}
+EOF
+node $S/project-cli.js apply --project $P --file $P/.pm/b1.json
+node $S/progress-cli.js show --project $P
+```
+
+批次字段见[SKILL.md](SKILL.md#每轮需求与计划管理)。
+
 ```mermaid
 sequenceDiagram
   participant U as 用户
