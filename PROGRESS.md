@@ -5,26 +5,37 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 224 |  |  |  |  |
+| 计划版本 | 229 |  |  |  |  |
 | UTC 日期 | 2026-12-09 |  |  |  |  |
-| 根节点 | 技能可用性与后续改进计划 | 165 | 165 | 100% |  |
-| 根节点 | pm\-skill 项目管理技能 | 122 | 122 | 100% |  |
+| 根节点 | 技能可用性与后续改进计划 | 165 | 173 | 95.38% |  |
+| 根节点 | pm\-skill 项目管理技能 | 123 | 125 | 98.4% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
-| 节点状态 | 计划中 |  |  |  | 0 |
-| 节点状态 | 进行中 |  |  |  | 0 |
+| 节点状态 | 计划中 |  |  |  | 1 |
+| 节点状态 | 进行中 |  |  |  | 9 |
 | 节点状态 | 受阻 |  |  |  | 0 |
-| 节点状态 | 已完成 |  |  |  | 135 |
+| 节点状态 | 已完成 |  |  |  | 130 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
 
-无
+| 任务 | 状态 | 点数 |
+| --- | --- | ---: |
+| 技能可用性与后续改进计划 | 进行中 |  |
+| ├─&nbsp;能力扩展 | 进行中 |  |
+| │&nbsp;&nbsp;└─&nbsp;甘特网页使用本地时区与工作日历 | 进行中 | 3 |
+| └─&nbsp;宿主使用与控制 | 进行中 |  |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;一次登记全部唯一的类型建议 | 进行中 | 2 |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;队列暂停支持无沙箱、agent与其它命令 | 进行中 | 3 |
+| pm\-skill 项目管理技能 | 进行中 |  |
+| └─&nbsp;跨智能体工具集成 | 进行中 |  |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;pi、Claude Code与Antigravity的真实跨宿主验证 | 计划中 | 2 |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 进行中 |  |
 
 ## 全部任务
 
 | 任务 | 状态 | 点数 |
 | --- | --- | ---: |
-| 技能可用性与后续改进计划 | 已完成 |  |
+| 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |
@@ -37,11 +48,12 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;受控打包与Actions/nightly自动化 | 已完成 | 5 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;nightly独立验收与授权实测 | 已完成 | 3 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;改进预览离线JSON到Markdown切片（历史验收） | 已完成 | 3 |
-| ├─&nbsp;能力扩展 | 已完成 |  |
+| ├─&nbsp;能力扩展 | 进行中 |  |
 | │&nbsp;&nbsp;├─&nbsp;项目CLI的依赖与影响查询命令 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;登记的智能体回答为空时报告失败 | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;任务模型适用于任意智能体 | 已完成 | 5 |
 | │&nbsp;&nbsp;├─&nbsp;本地证据核验 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;甘特网页使用本地时区与工作日历 | 进行中 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;需求收件处置 | 已完成 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;生成并随仓库提交进度快照PROGRESS\.md | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;按依赖、负责人与并行排期 | 已完成 | 5 |
@@ -68,8 +80,10 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;UX全职责/模式/模块契约 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;UX角色路由与交接独立测试 | 已完成 | 3 |
 | ├─&nbsp;自进化单次循环 | 已完成 | 5 |
-| ├─&nbsp;宿主使用与控制 | 已完成 |  |
+| ├─&nbsp;宿主使用与控制 | 进行中 |  |
+| │&nbsp;&nbsp;├─&nbsp;一次登记全部唯一的类型建议 | 进行中 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;建议任务类型 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;队列暂停支持无沙箱、agent与其它命令 | 进行中 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;暂停与恢复运行中的队列任务 | 已完成 | 5 |
 | │&nbsp;&nbsp;├─&nbsp;pi真实技能加载验证 | 已完成 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;Claude Code同流程验证 | 已完成 | 3 |
@@ -92,7 +106,7 @@
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
-| pm\-skill 项目管理技能 | 已完成 |  |
+| pm\-skill 项目管理技能 | 进行中 |  |
 | ├─&nbsp;已验收历史切片补录（不重复现有核心任务） | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;只读HTML文字设计（历史文档切片） | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;合成静态HTML样稿（历史限定验收） | 已完成 | 2 |
@@ -135,7 +149,8 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;纠正把in\_progress误判为进度百分比的测试断言 | 已完成 | 1 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;每项目数据库基础实现、示例与自测 | 已完成 | 5 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;每项目数据库基础独立验收与集成复核 | 已完成 | 3 |
-| ├─&nbsp;跨智能体工具集成 | 已完成 |  |
+| ├─&nbsp;跨智能体工具集成 | 进行中 |  |
+| │&nbsp;&nbsp;├─&nbsp;pi、Claude Code与Antigravity的真实跨宿主验证 | 计划中 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;模型调度和子智能体交接 | 已完成 |  |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;通用无头命令、时间与任务循环；自进化限本仓库 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;新增任务的执行连续性与冲突处理 | 已完成 |  |
@@ -146,12 +161,13 @@
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;有余量时自动并行无冲突任务 | 已完成 | 3 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;模型调度与交接执行契约 | 已完成 | 2 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;调度与交接独立验收 | 已完成 | 3 |
-| │&nbsp;&nbsp;├─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 进行中 |  |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Antigravity CLI压缩次数上限与现场 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Claude Code压缩次数上限与现场 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;另一宿主的压缩次数上限与现场 | 已取消 | — |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;70%/最多5次及恢复契约 | 已完成 | 1 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;宿主压缩触发、上限提醒与现场保存 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;其它宿主的压缩次数上限由使用者按需扩展 | 已完成 | 1 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;pi按每个模型的上下文窗口计算70%压缩点 | 已完成 | 3 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;压缩策略与检查点数据逻辑 | 已完成 | 2 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;压缩与恢复独立验收 | 已完成 | 3 |

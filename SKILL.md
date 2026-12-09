@@ -31,7 +31,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
-| [按计划任务派工](docs/node-dispatch.md)（关键词建议不是登记；派工前类型须先登记） | `project-cli.js kind-suggest/kinds`、`headless-cli.js node-prompt/run/jobs` |
+| [按计划任务派工](docs/node-dispatch.md)（先看建议；真实同意后可一次登记唯一建议，派工前类型须先登记） | `project-cli.js kind-suggest/kind-apply/kinds`、`headless-cli.js node-prompt/run/jobs` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
@@ -51,7 +51,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 不可用 | 状态 |
 | --- | --- |
-| 节假日、自定义工时或个人日历、按计划自动判断或登记任务类型、`run`/`jobs`及非Linux或非`pi + bwrap`任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按固定本地工作周、依赖、负责人和并行位置只读排期；队列只可冻结Linux上已启动的`pi + bwrap`任务；`kind-suggest`只给关键词建议，仍须用户确认并用`kind.set`登记 |
+| 节假日、自定义工时或个人日历、按计划理解任务语义、`run`/`jobs`及非Linux或非`pi + bwrap`任务的运行中暂停、pi/Antigravity CLI/Claude Code以外宿主的自动压缩 | 未实现；可按固定本地工作周、依赖、负责人和并行位置只读排期；队列只可冻结Linux上已启动的`pi + bwrap`任务；`kind-suggest`不理解语义，真实同意后`kind-apply`只登记唯一建议，多个或零个候选仍须用户用`kind.set`指定 |
 
 | 路径 | 含义 |
 | --- | --- |

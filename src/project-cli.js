@@ -48,6 +48,10 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "root"],
   },
+  "kind-apply": {
+    required: ["project", "input", "expected-revision", "actor"],
+    allowed: ["project", "input", "expected-revision", "actor", "root"],
+  },
   kinds: {
     required: ["project"],
     allowed: ["project", "root", "kind"],
@@ -100,6 +104,7 @@ function helpPayload() {
       "impact --stored": "--project ROOT --stored --changed ID[,ID...]",
       owners: "--project ROOT [--root ID] [--owner NAME]",
       "kind-suggest": "--project ROOT [--root ID]",
+      "kind-apply": "--project ROOT --input ID --expected-revision N --actor NAME [--root ID]",
       kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
@@ -164,6 +169,13 @@ function exactPath(value, name) {
     throw cliError("INVALID_ARGUMENT", `${name} must be a non-empty string`);
   }
   return value;
+}
+
+function actorValue(value) {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    throw cliError("INVALID_ARGUMENT", "actor must be a non-empty string");
+  }
+  return value.trim();
 }
 
 function idValue(value, name) {
@@ -338,6 +350,20 @@ function prepare(command, options) {
         query.rootId = idValue(options.root, "root");
       }
       return { execute: ({ store }) => store.kindSuggestions(query) };
+    }
+    case "kind-apply": {
+      const request = {
+        inputId: idValue(options.input, "input"),
+        expectedRevision: integerValue(
+          options["expected-revision"],
+          "expected-revision",
+        ),
+        actor: actorValue(options.actor),
+      };
+      if (Object.hasOwn(options, "root")) {
+        request.rootId = idValue(options.root, "root");
+      }
+      return { execute: ({ store }) => store.applyKindSuggestions(request) };
     }
     case "kinds": {
       const query = {};

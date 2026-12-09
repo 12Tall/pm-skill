@@ -47,6 +47,7 @@ flowchart LR
 | 叶子工作量 | `node src/project-cli.js workload --project /path/to/project --id TASK-EXAMPLE` |
 | 进度 | `node src/project-cli.js progress --project /path/to/project` |
 | 未登记叶子的任务类型建议 | `node src/project-cli.js kind-suggest --project /path/to/project [--root ID]` |
+| 一次登记全部唯一建议 | `node src/project-cli.js kind-apply --project /path/to/project --input ID --expected-revision N --actor NAME [--root ID]` |
 | 已登记任务类型 | `node src/project-cli.js kinds --project /path/to/project [--root ID] [--kind KIND]` |
 | 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
 | 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk] [--state open\|closed] [--after ID] [--limit 1..50]` |
@@ -218,10 +219,11 @@ flowchart LR
 | --- | --- |
 | 类型 | 8种[任务类型](task-models.md)之一 |
 | 建议 | `kind-suggest --project ROOT [--root ID]`只对未登记的活动叶子做关键词对照；建议不是登记，不写库、不建表 |
-| 来源 | 正式登记必须引用用户输入；再次设置会替换，清除未登记值时报`NOT_FOUND` |
+| 一次登记 | 先让用户查看建议并保存真实同意输入，再用`kind-apply --input ID --expected-revision N --actor NAME [--root ID]`在一个事务中登记全部唯一建议；多个或零个候选列为`skipped` |
+| 来源 | `kind-apply`与`kind.set`都必须引用已有的用户输入；再次`kind.set`会替换，清除未登记值时报`NOT_FOUND` |
 | 查询 | `kinds --project ROOT [--root ID] [--kind KIND]`只列已登记节点，按计划树顺序 |
-| 兼容 | 没有登记类型的项目不建扩展表，现有查询不增加字段 |
-| 派工 | 用户确认建议或改正后，用`kind.set`登记；叶子节点才可通过[`headless-cli.js --node`](node-dispatch.md)生成任务说明并派工 |
+| 兼容 | 没有唯一建议时不增加revision、不建类型扩展表；现有查询不增加字段 |
+| 派工 | 唯一建议可在用户同意后用`kind-apply`登记；多个、零个或需改正的节点用`kind.set`指定；叶子节点才可通过[`headless-cli.js --node`](node-dispatch.md)生成任务说明并派工 |
 
 ## 原话 → 澄清 → 事实 → 计划
 

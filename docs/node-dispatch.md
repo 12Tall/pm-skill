@@ -4,14 +4,17 @@
 flowchart LR
   N[没有类型的叶子] --> S["kind-suggest：可选关键词建议"]
   S --> U{用户确认或改正}
-  U --> K["kind.set：用真实用户输入登记"]
-  K --> P["node-prompt：预览任务说明"]
+  U -->|同意唯一建议| I[保存真实用户输入]
+  I --> A["kind-apply：一次登记唯一建议"]
+  U -->|多个、零个或改正| K["kind.set：逐项指定"]
+  A --> P["node-prompt：预览任务说明"]
+  K --> P
   P --> R["run / jobs：派工"]
-  R --> A[主智能体验收]
-  A --> X[另行更新计划状态]
+  R --> V[主智能体验收]
+  V --> X[另行更新计划状态]
 ```
 
-`kind-suggest`只给确定性的关键词建议，**建议不是登记**。派工者仍须取得用户确认并用真实用户输入执行`kind.set`；没有登记时，`node-prompt`、`run --node`和`jobs`仍报`NODE_KIND_MISSING`。派工成功只表示进程成功结束，**不等于任务完成**。
+`kind-suggest`只给确定性的关键词建议，**建议不是登记**。派工者须先让用户查看建议；用户同意后保存真实用户输入，才可用`kind-apply`一次登记全部唯一建议。多个、零个或需要改正的候选仍用`kind.set`逐项指定；命令不能代替用户同意。没有登记时，`node-prompt`、`run --node`和`jobs`仍报`NODE_KIND_MISSING`。派工成功只表示进程成功结束，**不等于任务完成**。
 
 ## 关键词建议（只读）
 
@@ -51,6 +54,27 @@ node src/project-cli.js kind-suggest --project /project [--root ROOT]
 | 标题`修复并测试` | 命中`write`和`test`，不给唯一建议 |
 | 标题`testing`或`contest` | 不命中英文整词`test` |
 | 标题`不要测试` | 仍会命中`test`；这是关键词对照，不理解否定语义，须由用户判断 |
+
+## 一次登记全部唯一建议
+
+先运行`kind-suggest`并让用户查看；只有用户同意当前建议并把答复保存为`kind=user`输入后，才运行：
+
+```sh
+node src/project-cli.js kind-apply --project /project \
+  --input U-REAL-INPUT --expected-revision 12 --actor planner [--root ROOT]
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 范围 | 与`kind-suggest`完全相同：未登记类型的活动叶子、相同树序和相同`suggestion` |
+| 登记 | 只登记唯一建议；多个或零个候选进入`skipped`，不猜测 |
+| 原子性 | 全部`kind.set`在同一写事务、同一revision和一条历史中完成；并发修改返回`STALE_REVISION`，任一失败全部回滚 |
+| 空结果 | `applied:[]`时不增加revision、不建类型扩展表 |
+| 上限 | 最多沿用`apply`的200个操作；超过时不部分写入，用`--root`分批 |
+| 输出 | `{projectId,revision,rootId,applied:[{nodeId,kind}],skipped:[{nodeId,candidates}]}`，两个列表都按计划树顺序 |
+| 边界 | 不派工、不改节点状态；`--input`必须是已有用户输入，`--actor`只是审计标签 |
+
+关键词会误判，例如`不要测试`仍建议`test`。若用户发现已登记类型不对，用新的真实用户输入执行`kind.set`改正；不要把`kind-apply`当成语义判断或用户授权。
 
 ## 登记与查询
 

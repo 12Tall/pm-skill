@@ -57,6 +57,8 @@ import {
 } from "./ledger.js";
 
 const SCHEMA_VERSION = 1;
+const MAX_BATCH_CHANGES = 200;
+const KIND_APPLY_REASON = "apply unique kind suggestions";
 const NODE_STATES = [
   "planned",
   "in_progress",
@@ -104,6 +106,42 @@ function entityId(value, name) {
     throw invalid(`${name} is invalid`);
   }
   return value;
+}
+
+function validateKindApplyOptions(options) {
+  const checked = plainOptions(
+    options,
+    ["rootId", "inputId", "expectedRevision", "actor"],
+    "kind apply options",
+  );
+  if (
+    !Object.hasOwn(checked, "inputId") ||
+    !Object.hasOwn(checked, "expectedRevision") ||
+    !Object.hasOwn(checked, "actor")
+  ) {
+    throw invalid("kind apply options has invalid keys");
+  }
+  const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+  if (rootId !== null) entityId(rootId, "rootId");
+  const validated = validateBatch({
+    expectedRevision: checked.expectedRevision,
+    actor: checked.actor,
+    reason: KIND_APPLY_REASON,
+    changes: [
+      {
+        op: "kind.set",
+        nodeId: "KIND-APPLY",
+        kind: "write",
+        inputId: checked.inputId,
+      },
+    ],
+  });
+  return {
+    rootId,
+    inputId: validated.changes[0].inputId,
+    expectedRevision: validated.expectedRevision,
+    actor: validated.actor,
+  };
 }
 
 function limitValue(value, name = "limit") {
@@ -629,6 +667,48 @@ function treeOrder(rootId, roots, children) {
     }
   }
   return order;
+}
+
+function readKindSuggestions(db, rootId, extensionPresent) {
+  const registeredKinds = readKinds(db, rootId, null, extensionPresent);
+  const registeredNodeIds = new Set(
+    registeredKinds.items.map(({ nodeId }) => nodeId),
+  );
+  const records = nodeRecords(db);
+  const { byId, children, roots } = analyzeTree(records);
+  const items = [];
+  for (const id of treeOrder(rootId, roots, children)) {
+    const node = byId.get(id);
+    if (
+      children.get(id).length !== 0 ||
+      (node.state !== "planned" && node.state !== "in_progress") ||
+      registeredNodeIds.has(id)
+    ) {
+      continue;
+    }
+    items.push({
+      nodeId: id,
+      title: node.title,
+      state: node.state,
+      ...suggestKind({ title: node.title, category: node.category }),
+    });
+  }
+  return {
+    projectId: registeredKinds.projectId,
+    revision: registeredKinds.revision,
+    rootId,
+    items,
+  };
+}
+
+function requireKindApplyInput(db, inputId) {
+  const row = db
+    .prepare("SELECT kind FROM pm_project_inputs WHERE id = ?")
+    .get(inputId);
+  if (!row) throw codedError("NOT_FOUND", "referenced input was not found");
+  if (row.kind !== "user") {
+    throw codedError("INVALID_STATE", "kind change requires a user input");
+  }
 }
 
 function effectivePointsByNode(db, records, children, extensionPresent) {
@@ -1330,39 +1410,95 @@ export class ProjectStore {
     return readTransaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureKindExtension(this.#db);
-      const registeredKinds = readKinds(
+      return readKindSuggestions(this.#db, rootId, extensionPresent);
+    });
+  }
+
+  applyKindSuggestions(options = {}) {
+    this.#ensureOpen();
+    const checked = validateKindApplyOptions(options);
+    return transaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      let extensionPresent = ensureKindExtension(this.#db);
+      const current = this.#db
+        .prepare("SELECT project_id, revision FROM pm_project_meta WHERE id = 1")
+        .get();
+      if (current.revision !== checked.expectedRevision) {
+        throw codedError("STALE_REVISION", "project revision does not match");
+      }
+      requireKindApplyInput(this.#db, checked.inputId);
+      const suggestions = readKindSuggestions(
         this.#db,
-        rootId,
-        null,
+        checked.rootId,
         extensionPresent,
       );
-      const registeredNodeIds = new Set(
-        registeredKinds.items.map(({ nodeId }) => nodeId),
-      );
-      const records = nodeRecords(this.#db);
-      const { byId, children, roots } = analyzeTree(records);
-      const items = [];
-      for (const id of treeOrder(rootId, roots, children)) {
-        const node = byId.get(id);
-        if (
-          children.get(id).length !== 0 ||
-          (node.state !== "planned" && node.state !== "in_progress") ||
-          registeredNodeIds.has(id)
-        ) {
-          continue;
+      const applied = [];
+      const skipped = [];
+      for (const item of suggestions.items) {
+        if (item.suggestion === null) {
+          skipped.push({ nodeId: item.nodeId, candidates: item.candidates });
+        } else {
+          applied.push({ nodeId: item.nodeId, kind: item.suggestion });
         }
-        items.push({
-          nodeId: id,
-          title: node.title,
-          state: node.state,
-          ...suggestKind({ title: node.title, category: node.category }),
-        });
       }
+      if (applied.length > MAX_BATCH_CHANGES) {
+        throw invalid(
+          "kind suggestions exceed the 200-operation apply batch limit; use --root to apply smaller subtrees",
+        );
+      }
+      if (applied.length === 0) {
+        return {
+          projectId: suggestions.projectId,
+          revision: suggestions.revision,
+          rootId: checked.rootId,
+          applied,
+          skipped,
+        };
+      }
+
+      const revision = current.revision + 1;
+      if (!Number.isSafeInteger(revision)) {
+        throw codedError("INVALID_STATE", "project revision limit reached");
+      }
+      const changes = applied.map(({ nodeId, kind }) => ({
+        op: "kind.set",
+        nodeId,
+        kind,
+        inputId: checked.inputId,
+      }));
+      for (const change of changes) {
+        extensionPresent = applyKindChange(
+          this.#db,
+          change,
+          revision,
+          extensionPresent,
+        );
+      }
+      validateFinalState(this.#db);
+      finalizeKindChanges(this.#db, revision, extensionPresent);
+      const now = new Date().toISOString();
+      this.#db
+        .prepare(
+          "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
+        )
+        .run(revision, now);
+      this.#db.prepare(`
+        INSERT INTO pm_project_history (
+          revision, actor, reason, changes_json, created_at
+        ) VALUES (?, ?, ?, ?, ?)
+      `).run(
+        revision,
+        checked.actor,
+        KIND_APPLY_REASON,
+        JSON.stringify(changes),
+        now,
+      );
       return {
-        projectId: registeredKinds.projectId,
-        revision: registeredKinds.revision,
-        rootId,
-        items,
+        projectId: suggestions.projectId,
+        revision,
+        rootId: checked.rootId,
+        applied,
+        skipped,
       };
     });
   }

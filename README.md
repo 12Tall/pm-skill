@@ -29,7 +29,7 @@ flowchart LR
 | 生成并检查可随仓库提交的进度快照 | [仓库进度快照](docs/progress-file.md) | `PROGRESS.md`不是备份；计划库仍是唯一真源 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
 | 负责人：每人的任务与点数、谁都没领的任务 | [负责人](docs/project-database.md#负责人) | 文字标签；不是账号、权限或派工 |
-| 给计划叶子建议任务类型、登记类型、预览任务说明并派工 | [按计划任务派工](docs/node-dispatch.md) | `kind-suggest`只做关键词对照；建议不是登记，仍须用户确认并用`kind.set`登记 |
+| 给计划叶子建议任务类型、一次登记唯一建议、预览任务说明并派工 | [按计划任务派工](docs/node-dispatch.md) | `kind-suggest`只做关键词对照；用户同意并保存真实输入后才可用`kind-apply`，多个或零个候选仍用`kind.set`指定 |
 | 计划范围与基线对比：新增、移除、修改、点数变化 | [范围对比](docs/scope-baseline.md) | 基线是你选的备份；不预测日期 |
 | 剩余天数预测：50%、85%、95%把握 | [预测](docs/forecast.md) | 按过去每天完成的点数估算，不是承诺；历史太少不给结果 |
 | 需求追踪：一条输入影响了什么、哪些输入没被用到 | [需求追踪](docs/trace.md) | 只看明确的引用；不判断需求是否完成 |
@@ -61,7 +61,7 @@ flowchart LR
 | 功能 | 状态 |
 | --- | --- |
 | 节假日、自定义工时或个人日历 | 未实现；现有[排期](docs/schedule.md)固定周一至周五09:00–17:00，所有人相同 |
-| 按计划自动判断或登记类型 | 未实现；只提供确定性的关键词建议，仍须用户确认并用`kind.set`登记 |
+| 按计划理解任务语义 | 未实现；不理解语义，多个或零个候选仍须用户指定 |
 | `run`/`jobs`、非Linux、`sandbox:none`、agent或其它命令的运行中暂停 | 未实现；只有[队列中的Linux `pi + bwrap`](docs/headless.md#queue运行中插入任务)可冻结现场 |
 | pi、Antigravity CLI与Claude Code以外宿主的压缩策略 | 未实现；已提供的三个适配见下表 |
 | 跨宿主验证 | 仅完成 pi 1.8.0 与 Claude Code 2.1.337 的[限定流程](docs/runtime-onboarding.md)；交互式 UI、自动发现、派工等未验证 |
