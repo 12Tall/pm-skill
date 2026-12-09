@@ -2084,7 +2084,26 @@ async function executeJob(job, controller, deps, onControl) {
   }
 }
 
-function resultMetadata(result) {
+function stdoutMetadata(result, isCommand) {
+  const stdoutBytes = Number.isSafeInteger(result.stdoutBytes) && result.stdoutBytes >= 0
+    ? result.stdoutBytes
+    : null;
+  const stdoutTruncated = typeof result.stdoutTruncated === "boolean"
+    ? result.stdoutTruncated
+    : null;
+  if (isCommand) {
+    return {
+      stdoutBytes: stdoutBytes ?? 0,
+      stdoutTruncated: stdoutTruncated ?? false,
+    };
+  }
+  return {
+    ...(stdoutBytes === null ? {} : { stdoutBytes }),
+    ...(stdoutTruncated === null ? {} : { stdoutTruncated }),
+  };
+}
+
+function resultMetadata(result, task) {
   return {
     ok: result.ok === true,
     reason: result.reason ?? null,
@@ -2095,6 +2114,7 @@ function resultMetadata(result) {
         ? Math.max(0, result.durationMs)
         : 0,
     model: typeof result.model === "string" ? result.model : null,
+    ...stdoutMetadata(result, Object.hasOwn(task, "command")),
     usage:
       result.usage !== null && typeof result.usage === "object"
         ? {
@@ -2488,7 +2508,7 @@ export async function runQueue(optionsValue, depsValue = {}) {
     const job = requireJob(state, completion.name);
     if (job.out === null) job.out = writeJobOutput(dir, job, completion.result);
     if (job.result === null) {
-      const metadata = resultMetadata(completion.result);
+      const metadata = resultMetadata(completion.result, job.task);
       let finishedAt = null;
       if (Object.hasOwn(state, "capacity")) {
         const finishedAtMilliseconds = capacityMilliseconds(deps.now);

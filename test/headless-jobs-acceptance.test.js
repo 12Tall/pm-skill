@@ -146,6 +146,9 @@ function resultsFileContains(path, predicate) {
 }
 
 function assertJobResultShape(value) {
+  const stdoutFields = Object.hasOwn(value, "stdoutBytes")
+    ? ["stdoutBytes", "stdoutTruncated"]
+    : [];
   assert.deepEqual(Object.keys(value).sort(), [
     "durationMs",
     "exitCode",
@@ -156,8 +159,13 @@ function assertJobResultShape(value) {
     "reason",
     "round",
     "signal",
+    ...stdoutFields,
     "usage",
-  ]);
+  ].sort());
+  if (stdoutFields.length > 0) {
+    assert.equal(Number.isSafeInteger(value.stdoutBytes) && value.stdoutBytes >= 0, true);
+    assert.equal(typeof value.stdoutTruncated, "boolean");
+  }
   assert.equal(Number.isInteger(value.round) && value.round >= 1, true);
   assert.equal(typeof value.name, "string");
   assert.equal(typeof value.ok, "boolean");

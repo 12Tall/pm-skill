@@ -56,6 +56,7 @@ const OPTION_KEYS = [
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
 const MAX_TIMEOUT_SECONDS = 2_147_483;
+const MAX_COMMAND_STDOUT_BYTES = 4 * 1024 * 1024;
 const EFFORT_LEVEL_SET = new Set(EFFORT_LEVELS);
 const AGENT_PROMPT_INDICES = new WeakMap();
 
@@ -883,8 +884,10 @@ export async function runWorker(taskValue, optionsValue = {}) {
     : null;
   const startedAt = performance.now();
   const reader = isCommand ? null : createEventReader();
-  const stdoutDecoder = isCommand ? new StringDecoder("utf8") : null;
   const stderrDecoder = new StringDecoder("utf8");
+  const stdoutChunks = [];
+  let retainedStdoutBytes = 0;
+  let stdoutBytes = 0;
   let stdout = "";
   let stderr = "";
   let logFd = null;
@@ -910,6 +913,49 @@ export async function runWorker(taskValue, optionsValue = {}) {
   function appendStderr(value) {
     stderr += value;
     if (stderr.length > 4000) stderr = stderr.slice(-4000);
+  }
+
+  function appendStdout(chunkValue) {
+    const chunk = Buffer.isBuffer(chunkValue)
+      ? chunkValue
+      : Buffer.from(chunkValue);
+    stdoutBytes += chunk.length;
+    stdoutChunks.push(chunk);
+    retainedStdoutBytes += chunk.length;
+    while (retainedStdoutBytes > MAX_COMMAND_STDOUT_BYTES) {
+      const excess = retainedStdoutBytes - MAX_COMMAND_STDOUT_BYTES;
+      const first = stdoutChunks[0];
+      if (first.length <= excess) {
+        stdoutChunks.shift();
+        retainedStdoutBytes -= first.length;
+      } else {
+        stdoutChunks[0] = first.subarray(excess);
+        retainedStdoutBytes -= excess;
+      }
+    }
+  }
+
+  function decodeStdout() {
+    let remainingContinuationBytes = stdoutBytes > MAX_COMMAND_STDOUT_BYTES ? 3 : 0;
+    while (stdoutChunks.length > 0 && remainingContinuationBytes > 0) {
+      const first = stdoutChunks[0];
+      if (first.length === 0) {
+        stdoutChunks.shift();
+        continue;
+      }
+      if (first[0] < 0x80 || first[0] > 0xbf) break;
+      stdoutChunks[0] = first.subarray(1);
+      retainedStdoutBytes -= 1;
+      remainingContinuationBytes -= 1;
+    }
+    const decoder = new StringDecoder("utf8");
+    let text = "";
+    while (stdoutChunks.length > 0) {
+      const chunk = stdoutChunks.shift();
+      retainedStdoutBytes -= chunk.length;
+      text += decoder.write(chunk);
+    }
+    return text + decoder.end();
   }
 
   function signalRunningGroup(signal) {
@@ -1118,7 +1164,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
 
           child.stdout.on("data", (chunk) => {
             if (logFd !== null) writeSync(logFd, chunk);
-            if (isCommand) stdout += stdoutDecoder.write(chunk);
+            if (isCommand) appendStdout(chunk);
             else reader.push(chunk);
           });
           child.stderr.on("data", (chunk) => appendStderr(stderrDecoder.write(chunk)));
@@ -1164,7 +1210,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
     process.removeListener("SIGINT", hostSignal);
     process.removeListener("SIGTERM", hostSignal);
     options.signal?.removeEventListener("abort", abortHandler);
-    if (isCommand) stdout += stdoutDecoder.end();
+    if (isCommand) stdout = decodeStdout();
     appendStderr(stderrDecoder.end());
     if (logFd !== null) closeSync(logFd);
   }
@@ -1180,6 +1226,8 @@ export async function runWorker(taskValue, optionsValue = {}) {
       ok: reason === null,
       reason,
       text: stdout,
+      stdoutBytes,
+      stdoutTruncated: stdoutBytes > MAX_COMMAND_STDOUT_BYTES,
       stderr,
       exitCode,
       signal: closeSignal,

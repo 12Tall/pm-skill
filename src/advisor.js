@@ -755,6 +755,7 @@ export async function runAdvisor(request, options = {}) {
     }
     throw codedError("CLI_FAILED", "advisor CLI failed");
   }
+  if (workerResult.stdoutTruncated === true) throw invalidOutput();
 
   const parsed = parseClaudeOutput(workerResult.text, checked);
   return deepFreeze({

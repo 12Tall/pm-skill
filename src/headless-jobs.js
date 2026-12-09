@@ -632,6 +632,25 @@ function materializeTask(job) {
   }
 }
 
+function stdoutMetadata(result, isCommand) {
+  const stdoutBytes = Number.isSafeInteger(result.stdoutBytes) && result.stdoutBytes >= 0
+    ? result.stdoutBytes
+    : null;
+  const stdoutTruncated = typeof result.stdoutTruncated === "boolean"
+    ? result.stdoutTruncated
+    : null;
+  if (isCommand) {
+    return {
+      stdoutBytes: stdoutBytes ?? 0,
+      stdoutTruncated: stdoutTruncated ?? false,
+    };
+  }
+  return {
+    ...(stdoutBytes === null ? {} : { stdoutBytes }),
+    ...(stdoutTruncated === null ? {} : { stdoutTruncated }),
+  };
+}
+
 function publicResult(round, job, result, out) {
   const visible = {
     round,
@@ -645,6 +664,7 @@ function publicResult(round, job, result, out) {
         ? Math.max(0, result.durationMs)
         : 0,
     model: typeof result.model === "string" ? result.model : null,
+    ...stdoutMetadata(result, Object.hasOwn(job, "command")),
     usage:
       result.usage !== null && typeof result.usage === "object"
         ? {

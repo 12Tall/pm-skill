@@ -237,6 +237,13 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | `model_error` `wrong_model` `not_settled` `aborted` `malformed_output` | 仅pi：模型或会话未正常完成 |
 | `empty_output` | pi或登记的agent退出0但回复只有空白；显式`-- COMMAND`不做此判断 |
 
+| 结果字段 | 命令任务 | pi任务 |
+| --- | --- | --- |
+| `stdoutBytes` | 实际收到的stdout字节数 | 无 |
+| `stdoutTruncated` | 是否超过4 MiB并被截断 | 无 |
+
+命令任务（显式命令与agent命令）只保留最后4 MiB到结果与输出文件；完整原始输出只在日志文件里（若有）。
+
 ## 写任务说明
 
 | 必写 | 原因 |

@@ -48,7 +48,7 @@ node src/advisor-cli.js run --request request.json --approve 预览给出的dige
 | --- | --- |
 | `CLI_UNAVAILABLE` / `CLI_FAILED` / `TIMEOUT` | 无法启动 / 异常退出 / 超时（默认600秒，`--timeout`） |
 | `MODEL_ERROR` | CLI正常退出但报告错误 |
-| `INVALID_OUTPUT` / `STALE_OUTPUT` | 回复不合格式 / 与本次请求不符 |
+| `INVALID_OUTPUT` / `STALE_OUTPUT` | 回复不合格式（包括命令输出被截断） / 与本次请求不符 |
 | `OUTPUT_EXISTS` | `--out`须是新文件 |
 
 契约：[T-039](tasks/039-claude-advisor.md)。测试：
