@@ -15,6 +15,8 @@ flowchart LR
 node src/schedule-cli.js plan --project ROOT \
   [--root ID] [--workers N] [--points-per-day X] \
   [--time-zone ZONE] [--continuous]
+node src/schedule-cli.js plan --project ROOT --calendar-file FILE \
+  [--root ID] [--workers N] [--points-per-day X]
 node src/schedule-cli.js --help
 ```
 
@@ -43,7 +45,7 @@ const report = planSchedule(projectDir, {
 | `calendar: "workweek"` | 默认；使用下述本地工作周 |
 | `generatedAt` | API必填的UTC `Z`时间；CLI使用当前时刻；`workweek`不得早于`1973-01-01T00:00:00.000Z`，`continuous`不受此限 |
 
-## 两种日历
+## 旧日历模式
 
 | 日历 | 时间 | 速度含义 | 输出 |
 | --- | --- | --- | --- |
@@ -126,15 +128,55 @@ unscheduled[]  id · title · state · owner · points · reason · waitsFor[]
 
 所选范围没有任务时返回空数组和`finishAt:null`。
 
+## 自定义日历
+
+`--calendar-file FILE`选择`pm.work-calendar` v1；API使用
+`{ calendar: "custom", workCalendar, generatedAt, rootId?, workers?, pointsPerDay? }`。
+它不能与`--continuous`、`--time-zone`或API的`timeZone`同用。文件为最大1 MiB的UTF-8 JSON。
+
+```json
+{
+  "contract": "pm.work-calendar",
+  "version": 1,
+  "timeZone": "Asia/Shanghai",
+  "week": {
+    "mon": [["09:00", "12:00"], ["13:00", "18:00"]],
+    "tue": [["09:00", "12:00"], ["13:00", "18:00"]],
+    "wed": [["09:00", "12:00"], ["13:00", "18:00"]],
+    "thu": [["09:00", "12:00"], ["13:00", "18:00"]],
+    "fri": [["09:00", "12:00"], ["13:00", "18:00"]],
+    "sat": [], "sun": []
+  },
+  "dates": { "2027-01-01": [] },
+  "owners": { "小王": { "timeZone": "Europe/Berlin" } }
+}
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 区间 | 每日0–24个已排序、不重叠的`[开始,结束)`；开始为`00:00`–`23:59`，结束还可为`24:00`；跨午夜须拆分 |
+| 日期例外 | `dates[YYYY-MM-DD]`替换周规则；个人日期 → 项目日期 → 个人周规则 → 项目周规则 |
+| 负责人 | 沿用叶子或最近祖先的负责人；`owners`按标签精确匹配；无匹配使用项目日历 |
+| 速度 | 不自动推算；给定`pointsPerDay`时，工作分钟=`points / pointsPerDay × 480`，毫秒按四舍五入且至少1；未给则为`no_velocity` |
+| 事件 | UTC中处理依赖、同人占用与并行位置；非工作时段暂停并释放位置，已开始任务优先续做且不被抢占 |
+| 无速度/时间 | 未给速度为`no_velocity`；从需要运行时起400个本地日无区间为`no_available_time` |
+| 夏令时 | 每个边界必须唯一对应UTC；不存在或重复时报`INVALID_ARGUMENT`，可用日期例外修正 |
+| 输出 | `pm.calendar-schedule` v1，含规范化日历SHA-256、每任务时区/工作分钟及本地偏移时间 |
+
+纯逻辑模块`src/custom-calendar.js`导出`parseWorkCalendar(value)`；
+`getUtcIntervals(calendar, owner, localDate)`按上述优先级返回该本地日期的`[开始毫秒,结束毫秒]` UTC区间。
+规范化摘要递归按Unicode码点排序键、无空白，并把省略的顶层`dates`/`owners`视为`{}`。
+[甘特网页](gantt-view.md)可用同一个`--calendar-file`直接展示这份全项目排期结果，不会另行估算。
+
 ## 限制
 
 | 项 | 边界 |
 | --- | --- |
 | 数据 | 节点、工作量、依赖和负责人来自同一个只读事务 |
-| 日历 | 固定周一至周五09:00–17:00，所有负责人相同；无节假日、自定义工时或个人日历；`--continuous`为UTC全天连续 |
+| 日历 | 默认模式固定周一至周五09:00–17:00；自定义排期支持节假日、自定义工时与个人日历；`--continuous`为UTC全天连续 |
 | 规模 | 支持计划库现有节点规模与依赖上限；树、依赖环和工作周换算不用递归或逐日循环 |
 | 确定性 | 不使用随机数、网络或模型；相同数据库、选项与`generatedAt`得到相同输出 |
-| 甘特网页 | 默认使用同一本地工作周，但仍是串行估算；没有依赖、`workers=1`、选项与`generatedAt`相同时，待排叶子的结束和计划中叶子的开始与本命令相同；存在依赖、负责人或并行位置时日期可不同。`gantt --continuous`使用旧UTC连续规则 |
+| 甘特网页 | `gantt --calendar-file`采用同次自定义排期结果，包含依赖、负责人、并行位置与暂停续做；默认工作周模式仍为串行估算，`gantt --continuous`使用旧UTC连续规则 |
 | 不包含 | 费用、关键路径承诺、自动派工、状态修改 |
 
 ## 测试

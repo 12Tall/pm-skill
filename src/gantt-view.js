@@ -33,6 +33,21 @@ const CALENDAR_SCHEDULE_KEYS = [
   "summary",
   "nodes",
 ];
+const CUSTOM_SCHEDULE_KEYS = [
+  "contract",
+  "version",
+  "project",
+  "rootId",
+  "generatedAt",
+  "calendar",
+  "timeZone",
+  "calendarDigest",
+  "progress",
+  "velocity",
+  "forecast",
+  "summary",
+  "nodes",
+];
 const NODE_KEYS = [
   "id",
   "title",
@@ -90,7 +105,20 @@ const UNSCHEDULED = {
   cancelled: "已取消，未排期",
   missing_points: "没有有效确认点数，无法估算",
   no_velocity: "速度无法得出，无法估算",
+  cycle: "依赖成环，无法排期",
+  no_available_time: "没有可用时间，无法排期",
+  waiting_unscheduled: "依赖任务未排期，无法排期",
 };
+
+function unscheduledText(reason, calendar) {
+  if (calendar === "custom" && reason === "no_velocity") {
+    return "未指定--points-per-day，无法估算";
+  }
+  if (calendar === "custom" && reason === "no_available_time") {
+    return "日历内400日没有可用时间";
+  }
+  return UNSCHEDULED[reason];
+}
 
 const STYLE = `
 :root {
@@ -1088,9 +1116,14 @@ function validateSchedule(value) {
   if (hasCalendar !== hasTimeZone) {
     throw invalid("schedule calendar fields must appear together");
   }
+  const custom = hasCalendar && value.calendar === "custom";
   const schedule = dataObject(
     value,
-    hasCalendar ? CALENDAR_SCHEDULE_KEYS : LEGACY_SCHEDULE_KEYS,
+    custom
+      ? CUSTOM_SCHEDULE_KEYS
+      : hasCalendar
+        ? CALENDAR_SCHEDULE_KEYS
+        : LEGACY_SCHEDULE_KEYS,
     "schedule",
   );
   if (schedule.contract !== "pm.gantt-schedule" || schedule.version !== 1) {
@@ -1117,8 +1150,9 @@ function validateSchedule(value) {
   let calendar = "continuous";
   let timeZone = "UTC";
   let workCalendar = null;
+  let calendarDigest = null;
   if (hasCalendar) {
-    if (!["workweek", "continuous"].includes(schedule.calendar)) {
+    if (!["workweek", "continuous", "custom"].includes(schedule.calendar)) {
       throw invalid("schedule calendar is invalid");
     }
     if (typeof schedule.timeZone !== "string") {
@@ -1132,9 +1166,15 @@ function validateSchedule(value) {
     } else {
       workCalendar = createWorkCalendar(schedule.timeZone);
       timeZone = workCalendar.timeZone;
-      if (generatedAt < MIN_WORKWEEK_GENERATED_MS) {
+      if (calendar === "workweek" && generatedAt < MIN_WORKWEEK_GENERATED_MS) {
         throw invalid("workweek schedule generation time is too early");
       }
+    }
+    if (calendar === "custom") {
+      if (typeof schedule.calendarDigest !== "string" || !/^[0-9a-f]{64}$/.test(schedule.calendarDigest)) {
+        throw invalid("schedule calendarDigest is invalid");
+      }
+      calendarDigest = schedule.calendarDigest;
     }
   }
   const rootValues = dataArray(schedule.nodes, "schedule.nodes", MAX_NODES);
@@ -1198,9 +1238,16 @@ function validateSchedule(value) {
     }
     const unscheduledReason = raw.unscheduledReason;
     if (
-      ![null, "blocked", "cancelled", "missing_points", "no_velocity"].includes(
-        unscheduledReason,
-      )
+      ![
+        null,
+        "blocked",
+        "cancelled",
+        "missing_points",
+        "no_velocity",
+        "cycle",
+        "no_available_time",
+        "waiting_unscheduled",
+      ].includes(unscheduledReason)
     ) {
       throw invalid("schedule node unscheduled reason is invalid");
     }
@@ -1253,7 +1300,13 @@ function validateSchedule(value) {
       if (
         (node.unscheduledReason === "blocked" && node.state !== "blocked") ||
         (node.unscheduledReason === "cancelled" && node.state !== "cancelled") ||
-        (["missing_points", "no_velocity"].includes(node.unscheduledReason) &&
+        ([
+          "missing_points",
+          "no_velocity",
+          "cycle",
+          "no_available_time",
+          "waiting_unscheduled",
+        ].includes(node.unscheduledReason) &&
           !["in_progress", "planned"].includes(node.state)) ||
         (node.unscheduledReason === null && ["blocked", "cancelled"].includes(node.state))
       ) {
@@ -1346,12 +1399,17 @@ function validateSchedule(value) {
   ) {
     throw invalid("schedule velocity is invalid");
   }
-  if (!["automatic", "specified", "unavailable"].includes(velocityValue.source)) {
+  const velocitySources = calendar === "custom"
+    ? [null, "explicit"]
+    : ["automatic", "specified", "unavailable"];
+  if (!velocitySources.includes(velocityValue.source)) {
     throw invalid("schedule velocity source is invalid");
   }
   if (
-    (velocityValue.source === "unavailable") !== (pointsPerDay === null) ||
-    (velocityValue.source === "specified" && pointsPerDay === 0)
+    calendar === "custom"
+      ? (velocityValue.source === null) !== (pointsPerDay === null)
+      : (velocityValue.source === "unavailable") !== (pointsPerDay === null) ||
+        (velocityValue.source === "specified" && pointsPerDay === 0)
   ) {
     throw invalid("schedule velocity source does not match its value");
   }
@@ -1398,6 +1456,7 @@ function validateSchedule(value) {
     generatedAt,
     calendar,
     timeZone,
+    calendarDigest,
     workCalendar,
     progress,
     velocity: {
@@ -1586,6 +1645,13 @@ function renderProgress(progress) {
 }
 
 function renderVelocity(velocity, calendar) {
+  if (calendar === "custom") {
+    const value = velocity.pointsPerDay === null
+      ? "未指定"
+      : `${formatDecimal(velocity.pointsPerDay)} 点/标准工作日`;
+    const source = velocity.source === "explicit" ? "指定" : "未指定";
+    return `<section class="card" aria-labelledby="velocity-heading"><h2 id="velocity-heading">排程速度</h2><ul class="metric-list"><li><span>速度</span><strong>${value}</strong></li><li><span>来源</span><strong>${source}</strong></li><li><span>已完成有效点数</span><strong>${velocity.completedPoints} 点</strong></li></ul><p class="card-note">自定义日历按每个并行位置的标准工作日（480分钟）计算速度；日期直接采用同次排期结果。</p></section>`;
+  }
   const source =
     velocity.source === "specified"
       ? "指定"
@@ -1612,7 +1678,8 @@ function renderForecast(model, display) {
     model.forecast.finishAt === null
       ? "暂无可计算日期"
       : display.format(model.forecast.finishAt);
-  return `<section class="card" aria-labelledby="forecast-heading"><h2 id="forecast-heading">全项目串行预计</h2><ul class="metric-list"><li><span>预计完成</span><strong>${finish}</strong></li><li><span>当前范围叶子</span><strong>${model.summary.tasks} 项</strong></li><li><span>当前范围未排期</span><strong>${model.summary.unscheduled} 项</strong></li></ul><p class="card-note">预计完成不含全项目 ${model.forecast.unscheduled} 个未排期任务。</p></section>`;
+  const heading = model.calendar === "custom" ? "当前范围排期预计" : "全项目串行预计";
+  return `<section class="card" aria-labelledby="forecast-heading"><h2 id="forecast-heading">${heading}</h2><ul class="metric-list"><li><span>预计完成</span><strong>${finish}</strong></li><li><span>当前范围叶子</span><strong>${model.summary.tasks} 项</strong></li><li><span>当前范围未排期</span><strong>${model.summary.unscheduled} 项</strong></li></ul><p class="card-note">预计完成不含全项目 ${model.forecast.unscheduled} 个未排期任务。</p></section>`;
 }
 
 function continuousAxisModel(model) {
@@ -1799,9 +1866,9 @@ function workweekAxisModel(model) {
 }
 
 function axisModel(model) {
-  return model.calendar === "workweek"
-    ? workweekAxisModel(model)
-    : continuousAxisModel(model);
+  return model.calendar === "continuous"
+    ? continuousAxisModel(model)
+    : workweekAxisModel(model);
 }
 
 function xPosition(value, axis) {
@@ -1886,7 +1953,7 @@ function dateDescription(node, display) {
   const reason =
     node.unscheduledReason === null
       ? ""
-      : ` · ${UNSCHEDULED[node.unscheduledReason]}`;
+      : ` · ${unscheduledText(node.unscheduledReason, display.calendar)}`;
   return `开始：${start} · 结束：${end}${reason}`;
 }
 
@@ -1906,7 +1973,7 @@ function compactDateDescription(node, display) {
   const reason =
     node.unscheduledReason === null
       ? ""
-      : ` · ${UNSCHEDULED[node.unscheduledReason]}`;
+      : ` · ${unscheduledText(node.unscheduledReason, display.calendar)}`;
   if (node.start === null && node.end === null) {
     return `开始/结束：未知${reason}`;
   }
@@ -2088,7 +2155,7 @@ function renderUnscheduled(model) {
       : `<ul class="unscheduled-list">${leaves
           .map(
             (node) =>
-              `<li class="unscheduled-item"><span class="unscheduled-name">${bdi(node.title)} <span class="task-id">${bdi(node.id)}</span></span><span class="unscheduled-reason">${UNSCHEDULED[node.unscheduledReason]}</span></li>`,
+              `<li class="unscheduled-item"><span class="unscheduled-name">${bdi(node.title)} <span class="task-id">${bdi(node.id)}</span></span><span class="unscheduled-reason">${unscheduledText(node.unscheduledReason, model.calendar)}</span></li>`,
           )
           .join("")}</ul>`;
   return `<section class="content-section" aria-labelledby="unscheduled-heading"><div class="section-heading"><h2 id="unscheduled-heading">未排期任务</h2><p>受阻 ${model.summary.blocked} · 已取消 ${model.summary.cancelled} · 无法估算 ${model.summary.unestimable}</p></div>${content}</section>`;
@@ -2112,14 +2179,21 @@ export function renderGanttHtml(schedule, options) {
   const statusOptions = STATES.map(
     (state) => `<option value="${state}">${STATUS[state].icon} ${STATUS[state].label}</option>`,
   ).join("");
+  display.calendar = model.calendar;
   const timeZoneMeta =
-    model.calendar === "workweek"
-      ? `<li>时区 ${bdi(model.timeZone)}</li>`
+    model.calendar === "continuous"
+      ? ""
+      : `<li>时区 ${bdi(model.timeZone)}</li>`;
+  const calendarMeta =
+    model.calendar === "custom"
+      ? `<li>自定义日历</li><li>日历摘要 ${bdi(model.calendarDigest.slice(0, 12))}</li>`
       : "";
   const methodCalendar =
-    model.calendar === "workweek"
-      ? "串行估算，未考虑依赖和并行；工作日历为周一至周五、09:00–17:00，不含节假日与午休；进行中任务按全部点数计剩余。"
-      : "串行估算，未考虑依赖、并行和休息日；进行中任务按全部点数计剩余。";
+    model.calendar === "custom"
+      ? "自定义日历日期来自同次排期结果，已考虑依赖、负责人、并行位置、休息与暂停续做；页面统一按顶层时区显示。"
+      : model.calendar === "workweek"
+        ? "串行估算，未考虑依赖和并行；工作日历为周一至周五、09:00–17:00，不含节假日与午休；进行中任务按全部点数计剩余。"
+        : "串行估算，未考虑依赖、并行和休息日；进行中任务按全部点数计剩余。";
   const csp = `default-src 'none'; style-src 'sha256-${STYLE_HASH}'; script-src 'sha256-${SCRIPT_HASH}'; img-src 'none'; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
   return `<!doctype html>
@@ -2144,7 +2218,7 @@ export function renderGanttHtml(schedule, options) {
 <ul class="snapshot-meta" aria-label="快照信息">
 <li>版本 ${model.project.revision}</li>
 <li>生成于 ${bdi(display.generated)}</li>
-${timeZoneMeta}<li>只读快照</li>
+${timeZoneMeta}${calendarMeta}<li>只读快照</li>
 <li>${rootMeta}</li>
 <li>${model.summary.tasks} 个叶子任务</li>
 </ul>

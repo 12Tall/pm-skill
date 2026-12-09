@@ -28,7 +28,53 @@ import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_WORKWEEK_GENERATED_MS = Date.UTC(1973, 0, 1);
-const CALENDARS = new Set(["workweek", "continuous"]);
+const CALENDARS = new Set(["workweek", "continuous", "custom"]);
+const CALENDAR_REPORT_KEYS = [
+  "contract",
+  "version",
+  "projectId",
+  "revision",
+  "rootId",
+  "generatedAt",
+  "calendar",
+  "calendarDigest",
+  "timeZone",
+  "workers",
+  "pointsPerDay",
+  "velocitySource",
+  "finishAt",
+  "tasks",
+  "unscheduled",
+];
+const CALENDAR_TASK_KEYS = [
+  "id",
+  "title",
+  "state",
+  "owner",
+  "points",
+  "timeZone",
+  "workMinutes",
+  "start",
+  "end",
+  "waitsFor",
+];
+const CALENDAR_UNSCHEDULED_KEYS = [
+  "id",
+  "title",
+  "state",
+  "owner",
+  "points",
+  "reason",
+  "waitsFor",
+];
+const CALENDAR_UNSCHEDULED_REASONS = new Set([
+  "blocked",
+  "missing_points",
+  "no_velocity",
+  "cycle",
+  "no_available_time",
+  "waiting_unscheduled",
+]);
 const MAX_NODES = 10000;
 const POINTS = new Set([1, 2, 3, 5, 8]);
 const STATES = new Set([
@@ -482,6 +528,7 @@ function scheduleInput(value) {
     "pointsPerDay",
     "calendar",
     "timeZone",
+    "calendarSchedule",
   ];
   if (
     Object.keys(checked).some((key) => !allowed.includes(key)) ||
@@ -495,16 +542,29 @@ function scheduleInput(value) {
   const calendarMode = calendarExplicit
     ? calendarValue(checked.calendar)
     : "continuous";
-  const hasTimeZone =
-    Object.hasOwn(checked, "timeZone") && checked.timeZone !== null;
+  const hasTimeZoneProperty = Object.hasOwn(checked, "timeZone");
+  const hasTimeZone = hasTimeZoneProperty && checked.timeZone !== null;
+  const hasPointsPerDay = Object.hasOwn(checked, "pointsPerDay");
+  const hasCalendarSchedule = Object.hasOwn(checked, "calendarSchedule");
   if (calendarMode === "continuous" && hasTimeZone) {
     throw invalid("timeZone cannot be used with the continuous calendar");
   }
+  if (calendarMode === "custom") {
+    if (!hasCalendarSchedule || checked.calendarSchedule === null) {
+      throw invalid("calendarSchedule is required with the custom calendar");
+    }
+    if (hasTimeZoneProperty) {
+      throw invalid("timeZone cannot be used with the custom calendar");
+    }
+    if (hasPointsPerDay) {
+      throw invalid("pointsPerDay cannot be used with the custom calendar");
+    }
+  } else if (hasCalendarSchedule) {
+    throw invalid("calendarSchedule can only be used with the custom calendar");
+  }
   return {
     ...checked,
-    pointsPerDay: Object.hasOwn(checked, "pointsPerDay")
-      ? checked.pointsPerDay
-      : null,
+    pointsPerDay: hasPointsPerDay ? checked.pointsPerDay : null,
     calendarMode,
     calendarExplicit,
     hasTimeZone,
@@ -650,9 +710,185 @@ function validateHistory(value, projectRevision, currentNodes) {
 
 function calendarValue(value) {
   if (typeof value !== "string" || !CALENDARS.has(value)) {
-    throw invalid('calendar must be "workweek" or "continuous"');
+    throw invalid('calendar must be "workweek", "continuous", or "custom"');
   }
   return value;
+}
+
+function reportInstant(value, name, { nullable = false } = {}) {
+  if (nullable && value === null) return null;
+  const source = textValue(value, name, { empty: false });
+  if (!/^\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(?:Z|[+-]\d{2}:\d{2})$/.test(source)) {
+    throw invalid(`${name} must be an ISO timestamp with an offset`);
+  }
+  const milliseconds = Date.parse(source);
+  if (!Number.isSafeInteger(milliseconds)) {
+    throw invalid(`${name} must be a valid timestamp`);
+  }
+  return milliseconds;
+}
+
+function nullableOwner(value, name) {
+  if (value === null) return null;
+  return textValue(value, name, { empty: false });
+}
+
+function compareCodePoints(left, right) {
+  const leftIterator = left[Symbol.iterator]();
+  const rightIterator = right[Symbol.iterator]();
+  while (true) {
+    const leftPart = leftIterator.next();
+    const rightPart = rightIterator.next();
+    if (leftPart.done || rightPart.done) {
+      if (leftPart.done && rightPart.done) return 0;
+      return leftPart.done ? -1 : 1;
+    }
+    const leftCodePoint = leftPart.value.codePointAt(0);
+    const rightCodePoint = rightPart.value.codePointAt(0);
+    if (leftCodePoint < rightCodePoint) return -1;
+    if (leftCodePoint > rightCodePoint) return 1;
+  }
+}
+
+function reportWaitsFor(value, name) {
+  const ids = idArray(value, name);
+  const sorted = [...ids].sort(compareCodePoints);
+  if (ids.some((id, index) => id !== sorted[index])) {
+    throw invalid(`${name} must be sorted`);
+  }
+  return ids;
+}
+
+function validateCalendarSchedule(value, snapshot, generatedAt, points) {
+  const report = dataObject(value, CALENDAR_REPORT_KEYS, "calendarSchedule");
+  if (report.contract !== "pm.calendar-schedule" || report.version !== 1) {
+    throw invalid("calendarSchedule contract is not supported");
+  }
+  if (report.projectId !== snapshot.project.id || report.revision !== snapshot.project.revision) {
+    throw invalid("calendarSchedule project or revision does not match the snapshot");
+  }
+  if (report.rootId !== null) {
+    throw invalid("calendarSchedule rootId must be null");
+  }
+  if (report.generatedAt !== new Date(generatedAt).toISOString()) {
+    throw invalid("calendarSchedule generatedAt does not match generatedAt");
+  }
+  if (report.calendar !== "custom") {
+    throw invalid("calendarSchedule calendar must be custom");
+  }
+  if (typeof report.calendarDigest !== "string" || !/^[0-9a-f]{64}$/.test(report.calendarDigest)) {
+    throw invalid("calendarSchedule calendarDigest is invalid");
+  }
+  const timeZone = createWorkCalendar(timeZoneValue(report.timeZone)).timeZone;
+  const workers = safeInteger(report.workers, "calendarSchedule.workers", { zero: false });
+  if (workers > 64) throw invalid("calendarSchedule.workers is invalid");
+  const pointsPerDay = validatePointsPerDay(report.pointsPerDay);
+  if (![null, "explicit"].includes(report.velocitySource)) {
+    throw invalid("calendarSchedule velocitySource is invalid");
+  }
+  if ((pointsPerDay === null) !== (report.velocitySource === null)) {
+    throw invalid("calendarSchedule velocity does not match its source");
+  }
+
+  const byId = new Map();
+  const tasks = dataArray(report.tasks, "calendarSchedule.tasks", MAX_NODES).map((value, index) => {
+    const name = `calendarSchedule.tasks[${index}]`;
+    const task = dataObject(value, CALENDAR_TASK_KEYS, name);
+    const id = entityId(task.id, `${name}.id`);
+    if (byId.has(id)) throw invalid("calendarSchedule contains duplicate task IDs");
+    if (!["planned", "in_progress"].includes(task.state)) {
+      throw invalid(`${name}.state is invalid`);
+    }
+    const start = reportInstant(task.start, `${name}.start`);
+    const end = reportInstant(task.end, `${name}.end`);
+    if (end < start) throw invalid(`${name} ends before it starts`);
+    const workMinutes = task.workMinutes;
+    if (typeof workMinutes !== "number" || !Number.isFinite(workMinutes) || workMinutes <= 0) {
+      throw invalid(`${name}.workMinutes is invalid`);
+    }
+    createWorkCalendar(timeZoneValue(task.timeZone));
+    const entry = {
+      id,
+      title: textValue(task.title, `${name}.title`, { empty: false }),
+      state: task.state,
+      owner: nullableOwner(task.owner, `${name}.owner`),
+      points: pointsValue(task.points, `${name}.points`),
+      timeZone: task.timeZone,
+      workMinutes,
+      start,
+      end,
+      waitsFor: reportWaitsFor(task.waitsFor, `${name}.waitsFor`),
+    };
+    byId.set(id, { kind: "task", entry });
+    return entry;
+  });
+  const unscheduled = dataArray(
+    report.unscheduled,
+    "calendarSchedule.unscheduled",
+    MAX_NODES,
+  ).map((value, index) => {
+    const name = `calendarSchedule.unscheduled[${index}]`;
+    const item = dataObject(value, CALENDAR_UNSCHEDULED_KEYS, name);
+    const id = entityId(item.id, `${name}.id`);
+    if (byId.has(id)) throw invalid("calendarSchedule contains duplicate task IDs");
+    if (!["planned", "in_progress", "blocked"].includes(item.state)) {
+      throw invalid(`${name}.state is invalid`);
+    }
+    if (!CALENDAR_UNSCHEDULED_REASONS.has(item.reason)) {
+      throw invalid(`${name}.reason is invalid`);
+    }
+    const entry = {
+      id,
+      title: textValue(item.title, `${name}.title`, { empty: false }),
+      state: item.state,
+      owner: nullableOwner(item.owner, `${name}.owner`),
+      points: pointsValue(item.points, `${name}.points`),
+      reason: item.reason,
+      waitsFor: reportWaitsFor(item.waitsFor, `${name}.waitsFor`),
+    };
+    byId.set(id, { kind: "unscheduled", entry });
+    return entry;
+  });
+
+  for (const node of snapshot.flat) {
+    if (node.children.length > 0) continue;
+    const reported = byId.get(node.id);
+    if (["done", "cancelled"].includes(node.state)) {
+      if (reported) throw invalid("calendarSchedule includes a closed task");
+      continue;
+    }
+    if (!reported) throw invalid("calendarSchedule does not cover every open leaf");
+    const entry = reported.entry;
+    if (entry.title !== node.title || entry.state !== node.state || entry.points !== points.get(node.id)) {
+      throw invalid("calendarSchedule task does not match the snapshot");
+    }
+    if (node.state === "blocked" && (reported.kind !== "unscheduled" || entry.reason !== "blocked")) {
+      throw invalid("calendarSchedule blocked task is invalid");
+    }
+  }
+  if (
+    snapshot.rootId === null &&
+    [...byId.keys()].some((id) => !snapshot.leafIds.has(id))
+  ) {
+    throw invalid("calendarSchedule contains an unknown task");
+  }
+  const finishAt = reportInstant(report.finishAt, "calendarSchedule.finishAt", { nullable: true });
+  const maximumEnd = tasks.reduce((maximum, task) => Math.max(maximum, task.end), -Infinity);
+  const expectedFinish = Number.isFinite(maximumEnd) ? maximumEnd : null;
+  if (finishAt !== expectedFinish) {
+    throw invalid("calendarSchedule finishAt does not match its tasks");
+  }
+  return {
+    calendarDigest: report.calendarDigest,
+    timeZone,
+    workers,
+    pointsPerDay,
+    velocitySource: report.velocitySource,
+    finishAt,
+    tasks,
+    unscheduled,
+    byId,
+  };
 }
 
 function timeZoneValue(value) {
@@ -885,7 +1121,11 @@ export function buildSchedule(value) {
     );
   }
   const outputTimeZone =
-    input.calendarMode === "continuous" ? "UTC" : workCalendar.timeZone;
+    input.calendarMode === "continuous"
+      ? "UTC"
+      : input.calendarMode === "workweek"
+        ? workCalendar.timeZone
+        : null;
   const history = validateHistory(
     input.history,
     snapshot.project.revision,
@@ -928,9 +1168,16 @@ export function buildSchedule(value) {
       ? null
       : automaticCalendarVelocity *
         (input.calendarMode === "workweek" ? 7 / 5 : 1);
-  const pointsPerDay = override ?? automatic;
-  const velocitySource =
-    override !== null
+  const calendarReport =
+    input.calendarMode === "custom"
+      ? validateCalendarSchedule(input.calendarSchedule, snapshot, generatedAt, points)
+      : null;
+  const pointsPerDay = calendarReport
+    ? calendarReport.pointsPerDay
+    : override ?? automatic;
+  const velocitySource = calendarReport
+    ? calendarReport.velocitySource
+    : override !== null
       ? "specified"
       : automatic === null
         ? "unavailable"
@@ -950,40 +1197,65 @@ export function buildSchedule(value) {
     ),
   ];
   const continuous = input.calendarMode === "continuous";
-  const dayMilliseconds = continuous ? DAY_MS : workCalendar.dayMilliseconds;
-  let cursor = continuous
-    ? generatedAt
-    : workCalendar.toWorkMilliseconds(generatedAt);
   let finishAt = null;
-  for (const node of schedulable) {
-    if (node.effectivePoints === null) {
-      node.unscheduledReason = "missing_points";
-      continue;
+  if (calendarReport) {
+    for (const node of model.flat) {
+      if (node.children.length > 0 || ["done", "cancelled"].includes(node.state)) continue;
+      const reported = calendarReport.byId.get(node.id);
+      if (reported.kind === "unscheduled") {
+        if (node.state !== "blocked") node.unscheduledReason = reported.entry.reason;
+        continue;
+      }
+      if (node.state === "planned") {
+        node.start = reported.entry.start;
+        node.startType = "estimated";
+      }
+      node.end = reported.entry.end;
+      node.endType = "estimated";
+      node.estimated = true;
     }
-    if (effectiveVelocity === null) {
-      node.unscheduledReason = "no_velocity";
-      continue;
-    }
-    const endCursor = addDuration(
-      cursor,
-      node.effectivePoints,
-      effectiveVelocity,
-      dayMilliseconds,
-      continuous,
+    finishAt = model.flat.reduce(
+      (maximum, node) =>
+        node.children.length === 0 && node.endType === "estimated"
+          ? Math.max(maximum ?? -Infinity, node.end)
+          : maximum,
+      null,
     );
-    if (node.state === "planned") {
-      node.start = continuous
-        ? cursor
-        : workCalendar.toEpochMilliseconds(cursor, "start");
-      node.startType = "estimated";
+  } else {
+    const dayMilliseconds = continuous ? DAY_MS : workCalendar.dayMilliseconds;
+    let cursor = continuous
+      ? generatedAt
+      : workCalendar.toWorkMilliseconds(generatedAt);
+    for (const node of schedulable) {
+      if (node.effectivePoints === null) {
+        node.unscheduledReason = "missing_points";
+        continue;
+      }
+      if (effectiveVelocity === null) {
+        node.unscheduledReason = "no_velocity";
+        continue;
+      }
+      const endCursor = addDuration(
+        cursor,
+        node.effectivePoints,
+        effectiveVelocity,
+        dayMilliseconds,
+        continuous,
+      );
+      if (node.state === "planned") {
+        node.start = continuous
+          ? cursor
+          : workCalendar.toEpochMilliseconds(cursor, "start");
+        node.startType = "estimated";
+      }
+      node.end = continuous
+        ? endCursor
+        : workCalendar.toEpochMilliseconds(endCursor, "end");
+      node.endType = "estimated";
+      node.estimated = true;
+      cursor = endCursor;
+      finishAt = node.end;
     }
-    node.end = continuous
-      ? endCursor
-      : workCalendar.toEpochMilliseconds(endCursor, "end");
-    node.endType = "estimated";
-    node.estimated = true;
-    cursor = endCursor;
-    finishAt = node.end;
   }
   aggregateParents(model.flat);
   const summary = summarize(model.flat);
@@ -998,7 +1270,13 @@ export function buildSchedule(value) {
     rootId: snapshot.rootId,
     generatedAt,
     ...(input.calendarExplicit
-      ? { calendar: input.calendarMode, timeZone: outputTimeZone }
+      ? input.calendarMode === "custom"
+        ? {
+            calendar: "custom",
+            timeZone: calendarReport.timeZone,
+            calendarDigest: calendarReport.calendarDigest,
+          }
+        : { calendar: input.calendarMode, timeZone: outputTimeZone }
       : {}),
     progress: snapshot.progress,
     velocity: {
@@ -1050,10 +1328,24 @@ export function selectScheduleRoot(schedule, options) {
     rootId,
     leafIds,
   );
+  const forecast =
+    schedule.calendar === "custom"
+      ? {
+          ...schedule.forecast,
+          finishAt: flat.reduce(
+            (maximum, node) =>
+              node.children.length === 0 && node.endType === "estimated"
+                ? Math.max(maximum ?? -Infinity, node.end)
+                : maximum,
+            null,
+          ),
+        }
+      : schedule.forecast;
   return {
     ...schedule,
     rootId,
     progress,
+    forecast,
     summary: summarize(flat),
     nodes: [root],
   };

@@ -32,6 +32,7 @@ const REPO_MARKER_BYTES = Buffer.from(REPO_MARKER, "utf8");
 const GANTT_MARKER_BYTES = Buffer.from(GANTT_MARKER, "utf8");
 const ER_MARKER_BYTES = Buffer.from(ER_MARKER, "utf8");
 const MAX_RELATIONS_BYTES = 1024 * 1024;
+const MAX_CALENDAR_BYTES = 1024 * 1024;
 
 function cliError(code, message) {
   const error = new Error(message);
@@ -46,14 +47,14 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
+      "node src/html-cli.js export --project ROOT [--out FILE] [--root ID] [--no-details]\nnode src/html-cli.js repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]\nnode src/html-cli.js gantt --project ROOT [--calendar-file FILE] [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]\nnode src/html-cli.js er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     command: {
       export:
         "export --project ROOT [--out FILE] [--root ID] [--no-details]",
       repo:
         "repo --project ROOT [--out FILE] [--ref REF] [--exclude PATH]... [--worktree]",
       gantt:
-        "gantt --project ROOT [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]",
+        "gantt --project ROOT [--calendar-file FILE] [--out FILE] [--root ID] [--points-per-day N] [--time-zone ZONE | --continuous]",
       er: "er --db FILE --out FILE [--relations FILE] [--exclude TABLE]...",
     },
   };
@@ -110,6 +111,7 @@ function parseArguments(argv) {
                 "--root",
                 "--points-per-day",
                 "--time-zone",
+                "--calendar-file",
               ]
             : ["--db", "--out", "--relations", "--exclude"];
     if (!valueOptions.includes(token)) {
@@ -191,6 +193,24 @@ function regularInputFile(value, name) {
     throw invalid(`${name} must be an existing non-symbolic regular file`);
   }
   return { path, stat };
+}
+
+function readWorkCalendar(value) {
+  let source;
+  try {
+    source = readFileSync(exactPath(value, "calendar-file"));
+  } catch {
+    throw invalid("calendar-file could not be read");
+  }
+  if (source.byteLength > MAX_CALENDAR_BYTES) {
+    throw invalid("calendar-file exceeds 1 MiB");
+  }
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(source);
+    return JSON.parse(text);
+  } catch {
+    throw invalid("calendar-file must contain valid UTF-8 JSON");
+  }
 }
 
 function readRelations(value) {
@@ -517,11 +537,25 @@ async function runGantt(options) {
     ? entityId(options.root, "root")
     : null;
   const pointsPerDay = pointsPerDayValue(options["points-per-day"]);
-  const calendar = options.continuous === true ? "continuous" : "workweek";
+  const hasCalendarFile = Object.hasOwn(options, "calendar-file");
+  const calendar = hasCalendarFile
+    ? "custom"
+    : options.continuous === true
+      ? "continuous"
+      : "workweek";
   const hasTimeZone = Object.hasOwn(options, "time-zone");
   if (calendar === "continuous" && hasTimeZone) {
     throw invalid("time-zone cannot be used with continuous");
   }
+  if (hasCalendarFile && options.continuous === true) {
+    throw invalid("calendar-file cannot be used with continuous");
+  }
+  if (hasCalendarFile && hasTimeZone) {
+    throw invalid("calendar-file cannot be used with time-zone");
+  }
+  const workCalendar = hasCalendarFile
+    ? readWorkCalendar(options["calendar-file"])
+    : null;
   const timeZone =
     calendar === "workweek"
       ? createWorkCalendar(
@@ -547,15 +581,30 @@ async function runGantt(options) {
     store?.close();
   }
   const generatedAt = new Date().toISOString();
+  let calendarSchedule = null;
+  if (calendar === "custom") {
+    const { planSchedule } = await import("./schedule.js");
+    calendarSchedule = planSchedule(projectDir, {
+      rootId: null,
+      pointsPerDay,
+      generatedAt,
+      calendar: "custom",
+      workCalendar,
+    });
+    if (calendarSchedule.revision !== inputs.snapshot.project.revision) {
+      throw cliError("BUSY", "project changed between calendar scheduling and Gantt snapshot reads");
+    }
+  }
 
   let schedule = buildSchedule({
     snapshot: inputs.snapshot,
     history: inputs.history,
     workloads: inputs.workloads,
     generatedAt,
-    pointsPerDay,
     calendar,
-    ...(timeZone === null ? {} : { timeZone }),
+    ...(calendar === "custom"
+      ? { calendarSchedule }
+      : { pointsPerDay, ...(timeZone === null ? {} : { timeZone }) }),
   });
   if (rootId !== null) {
     schedule = selectScheduleRoot(schedule, {
@@ -574,6 +623,9 @@ async function runGantt(options) {
     pointsPerDay: schedule.velocity.pointsPerDay,
     calendar: schedule.calendar,
     timeZone: schedule.timeZone,
+    ...(schedule.calendar === "custom"
+      ? { calendarDigest: schedule.calendarDigest }
+      : {}),
     bytes: Buffer.byteLength(html, "utf8"),
     gitIgnored: gitIgnored(out),
   };
