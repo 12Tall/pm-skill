@@ -5,25 +5,20 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 232 |  |  |  |  |
+| 计划版本 | 234 |  |  |  |  |
 | UTC 日期 | 2026-12-09 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | 173 | 173 | 100% |  |
-| 根节点 | pm\-skill 项目管理技能 | 123 | 125 | 98.4% |  |
+| 根节点 | pm\-skill 项目管理技能 | 125 | 125 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
 | 节点状态 | 计划中 |  |  |  | 0 |
-| 节点状态 | 进行中 |  |  |  | 4 |
+| 节点状态 | 进行中 |  |  |  | 0 |
 | 节点状态 | 受阻 |  |  |  | 0 |
-| 节点状态 | 已完成 |  |  |  | 136 |
+| 节点状态 | 已完成 |  |  |  | 140 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
 
-| 任务 | 状态 | 点数 |
-| --- | --- | ---: |
-| pm\-skill 项目管理技能 | 进行中 |  |
-| └─&nbsp;跨智能体工具集成 | 进行中 |  |
-| &nbsp;&nbsp;&nbsp;├─&nbsp;pi、Claude Code与Antigravity的真实跨宿主验证 | 进行中 | 2 |
-| &nbsp;&nbsp;&nbsp;└─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 进行中 |  |
+无
 
 ## 全部任务
 
@@ -100,7 +95,7 @@
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
 | &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
-| pm\-skill 项目管理技能 | 进行中 |  |
+| pm\-skill 项目管理技能 | 已完成 |  |
 | ├─&nbsp;已验收历史切片补录（不重复现有核心任务） | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;只读HTML文字设计（历史文档切片） | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;合成静态HTML样稿（历史限定验收） | 已完成 | 2 |
@@ -143,8 +138,8 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;纠正把in\_progress误判为进度百分比的测试断言 | 已完成 | 1 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;每项目数据库基础实现、示例与自测 | 已完成 | 5 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;每项目数据库基础独立验收与集成复核 | 已完成 | 3 |
-| ├─&nbsp;跨智能体工具集成 | 进行中 |  |
-| │&nbsp;&nbsp;├─&nbsp;pi、Claude Code与Antigravity的真实跨宿主验证 | 进行中 | 2 |
+| ├─&nbsp;跨智能体工具集成 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;pi、Claude Code与Antigravity的真实跨宿主验证 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;模型调度和子智能体交接 | 已完成 |  |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;通用无头命令、时间与任务循环；自进化限本仓库 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;新增任务的执行连续性与冲突处理 | 已完成 |  |
@@ -155,7 +150,7 @@
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;有余量时自动并行无冲突任务 | 已完成 | 3 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;模型调度与交接执行契约 | 已完成 | 2 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;调度与交接独立验收 | 已完成 | 3 |
-| │&nbsp;&nbsp;├─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 进行中 |  |
+| │&nbsp;&nbsp;├─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 已完成 |  |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Antigravity CLI压缩次数上限与现场 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Claude Code压缩次数上限与现场 | 已完成 | 5 |
 | │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;另一宿主的压缩次数上限与现场 | 已取消 | — |
