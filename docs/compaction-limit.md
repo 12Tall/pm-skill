@@ -14,8 +14,8 @@ flowchart LR
 
 | 项 | pi | Antigravity CLI | Claude Code |
 | --- | --- | --- | --- |
-| 实现 | `hosts/pi/compaction-guard.js`扩展 | `hosts/antigravity/compaction-guard.js`命令钩子 | `hosts/claude-code/compaction-guard.js`命令钩子 |
-| 70%触发 | pi项目设置 | 启动时环境变量`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
+| 实现 | `hosts/pi/compaction-settings.js`设置命令 + `compaction-guard.js`扩展 | `hosts/antigravity/compaction-guard.js`命令钩子 | `hosts/claude-code/compaction-guard.js`命令钩子 |
+| 70%触发 | 按每个模型的上下文窗口写入pi项目设置 | 启动时环境变量`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
 | 检查时机 | 压缩开始前 | 每次模型调用前的`PreInvocation` | 压缩开始前的`PreCompact` |
 | 第5次之后 | 第6次压缩被取消 | 第5次压缩所在调用完成；下一次调用前停止，因此不会发生第6次 | 第6次压缩被取消；对话继续，`Stop`再提醒 |
 | 计数来源 | pi session里的`compaction`记录 | 当前`conversationId`的JSONL中`CHECKPOINT`且`status:DONE`或无`status` | 当前记录JSONL中`type:"system"`且`subtype:"compact_boundary"` |
@@ -27,7 +27,42 @@ flowchart LR
 | --- | --- |
 | 本仓库 | 已有`.pi/extensions/compaction-guard.js`；信任项目后自动加载，已打开的session用`/reload` |
 | 其它项目（由你决定） | 在该项目`.pi/settings.json`加入`"extensions": ["/绝对路径/pm-skill/hosts/pi/compaction-guard.js"]` |
-| 70%触发点 | 由pi设置决定，见[运行配置](runtime-onboarding.md#70压缩适配)；扩展只管次数 |
+| 70%触发点 | 用下方命令按模型写`compaction.modelOverrides`；扩展只管次数 |
+
+先预览，再确认是否写入项目设置；可重复使用`--model PROVIDER/ID`只处理指定模型：
+
+```sh
+node /绝对路径/pm-skill/hosts/pi/compaction-settings.js [--pi COMMAND] [--model PROVIDER/ID]...
+node /绝对路径/pm-skill/hosts/pi/compaction-settings.js --write --project /绝对路径/项目 [--pi COMMAND] [--model PROVIDER/ID]...
+```
+
+命令只向`pi --mode rpc`发送一次模型列表请求，不发提示词、不调用模型。写入时保留其它设置、其它模型和同一模型的`keepRecentTokens`，不设置`compaction.enabled`。已打开的session在设置变更后运行`/reload`。
+
+$$H=\left\lceil\frac{7W}{10}\right\rceil,\qquad reserveTokens=W-H+1$$
+
+pi在`用量 > W - reserveTokens`时压缩，因此用量达到`H`时触发，`H-1`时不触发。
+
+| 模型窗口`W` | 70%触发点`H` | `reserveTokens` |
+| --- | --- | --- |
+| 272000 | 190400 | 81601 |
+| 500000 | 350000 | 150001 |
+| 1000000 | 700000 | 300001 |
+
+| 窗口来源 | 命令处理 |
+| --- | --- |
+| pi报告正的安全整数 | 按报告值计算，`source:"provider"` |
+| 字段缺失、`null`或0 | 暂按1000000计算，`source:"default"`，并列入`needsWindow` |
+| 负数、小数、字符串等 | 拒绝整个结果，`INVALID_MODEL_LIST` |
+
+### 默认100万的限制
+
+| 情形 | pi 1.8.0的实际行为 |
+| --- | --- |
+| `needsWindow`里的模型 | pi对窗口为0的模型不做阈值压缩；还要在pi的`models.json`里给它写`contextWindow: 1000000`，`reserveTokens`才会生效。本命令不改该文件 |
+| `models.json`里自定义模型没写窗口 | pi自己按128000处理并这样报告；本命令无法分辨，按128000计算；真实窗口更大时请写明 |
+| 真实窗口小于100万却用了默认值 | 压缩过晚，可能先超出上下文 |
+| 全局设置 | 项目与全局设置合并；项目里写明的同一模型优先 |
+| 以后新增的模型或窗口变化 | 重新运行；已打开的session用`/reload` |
 
 扩展以你的用户权限在pi内运行。`--no-extensions`启动的pi不受此限制，包括自进化的子智能体。
 
@@ -117,6 +152,8 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | 现象 | 说明 |
 | --- | --- |
 | pi满5次后继续使用同一session | 不再压缩，可能超出上下文并报错；新开session |
+| pi替换已有`settings.json` | 写好同目录临时文件并完成最终复核后，用一次改名替换；不先移走原文件。改名失败时原文件不变，临时文件会清理 |
+| pi设置并发保存 | 最终复核前发现文件变化会拒绝写入；若别的程序恰好在最终复核与改名之间保存，其修改可能被覆盖。运行`--write`时不要同时编辑该文件 |
 | Antigravity满5次后继续使用同一session | 每次调用模型前都会停止；新开session |
 | Claude Code满5次后继续使用同一session | 压缩会被取消但对话继续；上下文用完会报错；新开session |
 | “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略，或路径是符号链接 |
@@ -127,14 +164,15 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；宿主本身如何处理其它钩子失败不在本工具控制内 |
 | Windows | Antigravity与Claude Code的POSIX shell引号未核验，`hooks`返回`UNSUPPORTED_PLATFORM` |
 | macOS | 三个宿主均未核验 |
-| 交互界面 | Antigravity手动压缩、Claude Code交互界面未核验 |
+| 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验；Claude Code 2.1.340在Linux交互界面手工核验过：手动压缩5次、提醒并保存现场、新session提示恢复、第6次`/compact`被拦截并显示原因 |
 | Antigravity的70% | `60K`与`6%`实测会触发真实压缩；`70%`本身未实测 |
 | Antigravity新session继续 | `restore`读回现场已实测；新session里由模型使用现场继续工作未实测 |
 | 其它宿主 | 未实现 |
 
-契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)。测试：
+契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)、[T-072](tasks/072-pi-window.md)。测试：
 
 ```sh
+node --test test/pi-window.test.js test/pi-window-acceptance.test.js
 node --test test/claude-compaction.test.js test/claude-compaction-acceptance.test.js test/antigravity.test.js test/antigravity-acceptance.test.js test/compaction-guard.test.js test/compaction-policy-acceptance.test.js test/compaction-guard-acceptance.test.js
 ```
 

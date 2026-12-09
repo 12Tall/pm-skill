@@ -38,6 +38,7 @@ flowchart LR
 | [宿主协议测试](host-protocol.md)、[UX协议测试](expert-use.md) | 纯函数契约、畸形输入 | `test/host-protocol*.test.js`、`test/expert-use*.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
+| [pi窗口设置测试](compaction-limit.md#启用pi) | 公式、RPC模型列表、筛选、设置合并与安全写入；模拟pi | `test/pi-window.test.js`、`test/pi-window-acceptance.test.js` |
 | [压缩上限测试](compaction-limit.md#限制) | pi、Antigravity CLI与Claude Code的次数、现场；真实pi | 七个文件 |
 
 | 改了什么 | 至少运行 |
@@ -55,7 +56,8 @@ flowchart LR
 | `src/advisor*.js`、`src/headless.js` | 再加Claude顾问测试 |
 | `scripts/nightly.js`、`.github/workflows/nightly.yml` | 再加nightly测试，推送后先`dry_run` |
 | `scripts/install.js`、`src/repo-snapshot.js` | 再加安装测试 |
-| `src/compaction-policy.js`、`src/session-checkpoint.js`、`hosts/`、`.pi/` | 再加压缩上限测试 |
+| `hosts/pi/compaction-settings.js` | 再加`node --test test/pi-window.test.js test/pi-window-acceptance.test.js` |
+| `src/compaction-policy.js`、`src/session-checkpoint.js`、其它`hosts/`、`.pi/` | 再加压缩上限测试 |
 
 三个npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减；旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。
 

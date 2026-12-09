@@ -36,7 +36,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
 | [无头子智能体](docs/headless.md) | `src/headless-cli.js` |
 | [Claude只读顾问](docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
-| [pi、Antigravity CLI与Claude Code压缩次数上限、现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-guard.js`（pi扩展）、`hosts/antigravity/compaction-guard.js`与`hosts/claude-code/compaction-guard.js`（命令钩子）；用户决定是否启用 |
+| [pi按模型窗口设置70%压缩点；三宿主压缩次数上限与现场恢复](docs/compaction-limit.md) | `hosts/pi/compaction-settings.js`写pi项目设置，`hosts/pi/compaction-guard.js`限制次数；Antigravity与Claude Code使用命令钩子；用户决定是否启用 |
 | [剩余天数预测](docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [需求追踪](docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [收件处置](docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
@@ -301,7 +301,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | --- | --- |
 | 由谁触发 | 宿主；提示词或SQLite记录不能保证 |
 | 技能记录的阈值 | 0.7（运行配置的声明值，不触发压缩） |
-| pi | 70%触发、每session ≤ 5次，见[压缩次数上限](docs/compaction-limit.md) |
+| pi | 用`compaction-settings.js`按每个模型窗口计算70%触发点；每session ≤ 5次，见[压缩次数上限](docs/compaction-limit.md#启用pi) |
 | Antigravity CLI | 启动环境变量设70%；命令钩子按真实`CHECKPOINT`限制每session ≤ 5次，见同上 |
 | Claude Code | 项目设置设70%；命令钩子按真实`compact_boundary`限制每session ≤ 5次，见同上 |
 | 宿主无用量/压缩接口 | 报告“不支持/未验证” |

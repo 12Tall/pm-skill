@@ -48,7 +48,7 @@ flowchart LR
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
 | 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行、限定队列任务暂停/恢复 | [使用说明](docs/headless.md) | 运行中暂停仅支持Linux上已启动的`pi + bwrap`队列任务；`via: agent`无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
-| pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
+| pi按模型窗口设置70%压缩点；pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用设置命令与扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 仅API，只检查给定的声明；不派工、不调用专家或模型 |
 | UX任务：按请求装配提示、检查专家的回复 | [UX任务](docs/ux-task.md) | 不调用模型；须有用户决定；结果只是建议 |
 | 证据清单声明预检 | [清单API](docs/evidence-inventory.md) | 仅API；不读真实文件，不批准执行 |
@@ -67,11 +67,11 @@ flowchart LR
 
 | 压缩需求（宿主适配） | 已确认的值 |
 | --- | --- |
-| 触发阈值 | 70% |
+| 触发阈值 | 70%；pi按每个模型的上下文窗口计算，未知窗口会单独标记 |
 | 每个session上限 | 自动 + 手动 ≤ 5次 |
 | 计数 | 普通对话不清零；新session归零 |
 | 达到上限 | 提醒新开session，保存恢复现场 |
-| 现状 | pi：本仓库已启用，历史真实pi进程 + 假模型验证190400自动触发、第6次取消；Antigravity：需按说明合并钩子并用70%环境变量启动；Claude Code：需按说明合并项目钩子；2.1.339在Linux非交互模式实测第6次取消与新session恢复 |
+| 现状 | pi：提供`hosts/pi/compaction-settings.js`写项目设置；本仓库历史真实pi进程 + 假模型验证272000窗口在190400自动触发、第6次取消；Antigravity：需按说明合并钩子并用70%环境变量启动；Claude Code：需按说明合并项目钩子；2.1.339在Linux非交互模式实测第6次取消与新session恢复；2.1.340在Linux交互界面手工核验手动压缩第6次取消与新session恢复提示 |
 
 ## 开始使用
 
@@ -160,7 +160,7 @@ sequenceDiagram
 | `npm run test:entrypoints` | 测试入口 | 同上 |
 | `npm run test:journey` | 使用流程 | 另需显式包路径与全新合成根 |
 | [无头与自进化测试](docs/evolution.md#测试) | 六个文件 | 沙箱用例需bubblewrap |
-| [压缩上限测试](docs/compaction-limit.md#限制) | 三个文件 | 真实pi用例需已安装pi及它支持的Node版本 |
+| [pi窗口设置与压缩上限测试](docs/compaction-limit.md#限制) | 窗口设置两个文件；上限测试七个文件 | 窗口设置只用模拟pi；上限套件含需本地pi的真实用例 |
 
 详见[测试入口指南](docs/testing.md)。
 

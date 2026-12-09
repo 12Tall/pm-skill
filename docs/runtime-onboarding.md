@@ -161,9 +161,9 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 
 | 项 | pi | Antigravity CLI | Claude Code |
 | --- | --- | --- | --- |
-| 阈值 | 本仓库开发设置为70% | 启动时使用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置使用`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
+| 阈值 | 按每个模型的上下文窗口计算70%触发点 | 启动时使用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置使用`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
 | 同一session上限 | 自动 + 手动 ≤ 5次 | 只数真实`CHECKPOINT`，≤ 5次 | 只数真实`compact_boundary`，自动 + 手动 ≤ 5次 |
-| 实现 | 扩展 | 项目`PreInvocation`命令钩子 | 项目`PreCompact`、`Stop`、`SessionStart`命令钩子 |
-| 启用 | 见[压缩次数上限](compaction-limit.md) | 同左；v3配置不会自动安装钩子 | 同左；要求Claude Code ≥ 2.1.295 |
+| 实现 | `compaction-settings.js`写项目设置；扩展限制次数 | 项目`PreInvocation`命令钩子 | 项目`PreCompact`、`Stop`、`SessionStart`命令钩子 |
+| 启用 | 运行`node hosts/pi/compaction-settings.js --write --project DIR`，并按[压缩次数上限](compaction-limit.md#启用pi)启用扩展 | 见[压缩次数上限](compaction-limit.md)；v3配置不会自动安装钩子 | 同左；要求Claude Code ≥ 2.1.295 |
 
-其它宿主未实现，不因v3配置而自动获得。
+pi使用$H=\lceil 7W/10\rceil$、`reserveTokens = W - H + 1`。窗口未知时命令会标记`needsWindow`并暂按100万计算；生效条件与风险见[默认100万的限制](compaction-limit.md#默认100万的限制)。其它宿主未实现，不因v3配置而自动获得。
