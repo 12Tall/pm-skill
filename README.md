@@ -26,6 +26,7 @@ flowchart LR
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
 | 计划树生成Markdown或终端树形表格 | [树形表格](docs/tree-table.md) | 只读文字；Markdown不能折叠 |
+| 生成并检查可随仓库提交的进度快照 | [仓库进度快照](docs/progress-file.md) | `PROGRESS.md`不是备份；计划库仍是唯一真源 |
 | 依赖持久化/编辑：可开始、在等谁、影响谁 | [保存依赖](docs/project-database.md#保存依赖) | 来源须明确；不自动派工或排期 |
 | 负责人：每人的任务与点数、谁都没领的任务 | [负责人](docs/project-database.md#负责人) | 文字标签；不是账号、权限或派工 |
 | 给计划叶子建议任务类型、登记类型、预览任务说明并派工 | [按计划任务派工](docs/node-dispatch.md) | `kind-suggest`只做关键词对照；建议不是登记，仍须用户确认并用`kind.set`登记 |
@@ -176,6 +177,7 @@ flowchart LR
 | --- | --- |
 | 改进计划 | 子树`IMPR-ROOT`；不另建Markdown待办 |
 | `.pm/` | 隐藏、Git忽略；不随克隆或技能包分发；`ls -la .pm`查看 |
+| `PROGRESS.md` | 由计划库生成、可随交付提交的快照；不是备份或任务真源，每次交付提交前刷新 |
 | `SKILL_HOME` | 已审查的干净技能目录，不用开发树里的候选代码 |
 | 没有本库的克隆 | 按[上手指南](docs/getting-started.md)确认建档；不复制开发库，不重放旧批次 |
 | 进度 | 状态数量 ≠ 工作量百分比 |

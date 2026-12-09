@@ -20,6 +20,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | 建档、来源、澄清、计划树、门禁、审计、简报 | `src/project-cli.js` |
 | [计划树形表格](docs/tree-table.md)（只读Markdown或终端文字） | `src/tree-table-cli.js plan` / `json` |
+| [可提交的进度快照](docs/progress-file.md)（计划库仍是唯一真源，不是备份） | `src/progress-cli.js write` / `check` |
 | 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |

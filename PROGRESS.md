@@ -1,0 +1,167 @@
+<!-- pm-skill progress v1: generated, do not edit -->
+# 进度
+
+此文件是由计划库生成的快照，不是备份，不要手改。
+
+| 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 计划版本 | 223 |  |  |  |  |
+| UTC 日期 | 2026-12-09 |  |  |  |  |
+| 根节点 | 技能可用性与后续改进计划 | 163 | 165 | 98.79% |  |
+| 根节点 | pm\-skill 项目管理技能 | 122 | 122 | 100% |  |
+| 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
+| 节点状态 | 计划中 |  |  |  | 0 |
+| 节点状态 | 进行中 |  |  |  | 4 |
+| 节点状态 | 受阻 |  |  |  | 0 |
+| 节点状态 | 已完成 |  |  |  | 131 |
+| 节点状态 | 已取消 |  |  |  | 1 |
+
+## 未完成
+
+| 任务 | 状态 | 点数 |
+| --- | --- | ---: |
+| 技能可用性与后续改进计划 | 进行中 |  |
+| └─&nbsp;能力扩展 | 进行中 |  |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;生成并随仓库提交进度快照PROGRESS\.md | 进行中 | 2 |
+| pm\-skill 项目管理技能 | 进行中 |  |
+
+## 全部任务
+
+| 任务 | 状态 | 点数 |
+| --- | --- | ---: |
+| 技能可用性与后续改进计划 | 进行中 |  |
+| ├─&nbsp;核心验证与开发体验 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |
+| │&nbsp;&nbsp;└─&nbsp;验证运行配置上手链路 | 已完成 | 2 |
+| ├─&nbsp;成果交付与分发 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;整理历史文档与合成HTML样稿 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;安装/更新/回滚与发布验收 | 已完成 | 5 |
+| │&nbsp;&nbsp;└─&nbsp;改进前后对比预览与条件式nightly交付 | 已完成 |  |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;nightly权限/包范围/幂等与核验契约 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;受控打包与Actions/nightly自动化 | 已完成 | 5 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;nightly独立验收与授权实测 | 已完成 | 3 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;改进预览离线JSON到Markdown切片（历史验收） | 已完成 | 3 |
+| ├─&nbsp;能力扩展 | 进行中 |  |
+| │&nbsp;&nbsp;├─&nbsp;项目CLI的依赖与影响查询命令 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;登记的智能体回答为空时报告失败 | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;任务模型适用于任意智能体 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;本地证据核验 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;需求收件处置 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;生成并随仓库提交进度快照PROGRESS\.md | 进行中 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;按依赖、负责人与并行排期 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;排期使用本地时区、工时与休息日 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;按任务类型配置模型 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;树形表格命令 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;只读真实数据展示/导出 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;四类HTML数据与展示契约 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;数据库ER HTML视图 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;HTML统一筛选与可理解交互 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;甘特HTML视图 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;仓库结构HTML视图 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;只读快照与安全HTML导出 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;任务结构HTML视图 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;HTML四视图独立验收 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;版本、迁移与备份恢复 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;计划数据库备份与恢复命令 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;结构版本升级与失败回滚 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;变更影响、团队、依赖与预测 | 已完成 | 8 |
+| │&nbsp;&nbsp;└─&nbsp;UX完整角色渐进接入 | 已完成 |  |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;经确认的UX最小真实用途验证 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;UX对HTML演示的职责与体验审查 | 已完成 | 1 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;UX路由及PM/开发/QA交接 | 已完成 | 3 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;UX全职责/模式/模块契约 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;UX角色路由与交接独立测试 | 已完成 | 3 |
+| ├─&nbsp;自进化单次循环 | 已完成 | 5 |
+| ├─&nbsp;宿主使用与控制 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;建议任务类型 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;暂停与恢复运行中的队列任务 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;pi真实技能加载验证 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;Claude Code同流程验证 | 已完成 | 3 |
+| │&nbsp;&nbsp;└─&nbsp;调度、冲突保持与压缩 | 已完成 |  |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Claude CLI只读顾问适配 | 已完成 | 3 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Claude可选规划/只读复核契约 | 已完成 | 1 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Claude当前版本与受限实际调用核验 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Claude顾问独立fake\-CLI测试 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;按计划任务派工 | 已完成 | 5 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;宿主控制与可选顾问集成验收 | 已完成 | 3 |
+| ├─&nbsp;既有候选收尾 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;T005构造器独立复核 | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;HP001修复与独立回归 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;T012/U045交接收尾 | 已完成 | 2 |
+| │&nbsp;&nbsp;└─&nbsp;T016交接声明候选处置 | 已完成 | 1 |
+| └─&nbsp;项目自管理 | 已完成 |  |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;分批核对历史记录与工作量缺口 | 已完成 |  |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;增强指南未采纳建议评审 | 已完成 | 2 |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
+| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
+| pm\-skill 项目管理技能 | 进行中 |  |
+| ├─&nbsp;已验收历史切片补录（不重复现有核心任务） | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;只读HTML文字设计（历史文档切片） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;合成静态HTML样稿（历史限定验收） | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;宿主集成方案（历史文档设计） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;UX需求整理及指定temp清理（历史切片） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;UX按需使用与确认契约（历史文档设计） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;证据清单纯数据一致性模块（历史验收） | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;能力状态清单（历史文档交付） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;交接声明v1契约（历史文档冻结） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;技能入口与上手指南（历史文档交付） | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;8b47fe6固定离线技能包（历史静态核对） | 已完成 | 1 |
+| │&nbsp;&nbsp;└─&nbsp;固定技能包核心CLI旅程（历史窄范围） | 已完成 | 2 |
+| ├─&nbsp;需求治理与基础信息 | 已完成 |  |
+| │&nbsp;&nbsp;└─&nbsp;建立私有仓库与需求基线 | 已完成 | 2 |
+| ├─&nbsp;确定性项目管理核心 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;进度计算与工作量口径 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;工作量提案确认与加权进度计算 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;修复工作量扩展前缀LIKE通配误判 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;修复百分比半分位浮点舍入错误 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;工作量与进度核心实现、自测及接口文档 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;工作量与进度独立验收和集成复跑 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;问题与风险闭环 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;最低Node版本尚未实测 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;最低Node版本兼容性验收与必要修复 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;修复Node22原生SQLite提示污染CLI输出 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;双Node版本独立兼容性矩阵与主控复验 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;问题/风险专门台账与处理任务关联 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;台账SQLite大整数边界错误分类 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;台账存储关联数量上限复检 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;台账SQLite文本CHECK与JS合法文本不一致 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;台账文本解码保真与SQLite编码兼容 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Node22台账存储标识符截断导致误接受 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;恢复台账schema版本的正数CHECK约束 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;构造器完整性检查使用一致读取快照 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;独立台账核心、CLI与自测说明 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;台账独立契约验收 | 已完成 | 3 |
+| │&nbsp;&nbsp;└─&nbsp;每项目SQLite、来源、澄清与计划树 | 已完成 |  |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;修复稀疏数组产生虚假成功和审计 | 已完成 | 1 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;修复简报与树的读取快照不一致 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;纠正把in\_progress误判为进度百分比的测试断言 | 已完成 | 1 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;每项目数据库基础实现、示例与自测 | 已完成 | 5 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;每项目数据库基础独立验收与集成复核 | 已完成 | 3 |
+| ├─&nbsp;跨智能体工具集成 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;模型调度和子智能体交接 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;通用无头命令、时间与任务循环；自进化限本仓库 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;新增任务的执行连续性与冲突处理 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;冲突隔离与安全保持适配 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;新增任务冲突及安全保持契约 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;任务插入及保持恢复独立验收 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;受控调度及交接适配实现 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;有余量时自动并行无冲突任务 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;模型调度与交接执行契约 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;调度与交接独立验收 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;70%压缩、连续次数上限与新会话恢复适配 | 已完成 |  |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Antigravity CLI压缩次数上限与现场 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;Claude Code压缩次数上限与现场 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;另一宿主的压缩次数上限与现场 | 已取消 | — |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;70%/最多5次及恢复契约 | 已完成 | 1 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;宿主压缩触发、上限提醒与现场保存 | 已完成 | 5 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;pi按每个模型的上下文窗口计算70%压缩点 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;压缩策略与检查点数据逻辑 | 已完成 | 2 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;├─&nbsp;压缩与恢复独立验收 | 已完成 | 3 |
+| │&nbsp;&nbsp;│&nbsp;&nbsp;└─&nbsp;其他智能体宿主及自动压缩触发未端到端核验 | 已完成 | 1 |
+| │&nbsp;&nbsp;└─&nbsp;首次运行配置与用户确认 | 已完成 | 5 |
+| └─&nbsp;自管理演示与验收 | 已完成 |  |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;必要的HTML演示 | 已完成 | 1 |
+| 提交推送C1/C3已验收增量 | 已完成 | 1 |
