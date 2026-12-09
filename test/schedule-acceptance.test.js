@@ -27,7 +27,15 @@ let scheduleModulePromise;
 
 async function scheduleApi() {
   scheduleModulePromise ??= import(scheduleModuleUrl);
-  return scheduleModulePromise;
+  const module = await scheduleModulePromise;
+  return {
+    planSchedule(projectDir, options) {
+      return module.planSchedule(projectDir, {
+        ...options,
+        calendar: "continuous",
+      });
+    },
+  };
 }
 
 function temporaryDirectory(t, prefix = "pm-schedule-acceptance-") {
@@ -356,6 +364,8 @@ function assertScheduleShape(value) {
       "revision",
       "rootId",
       "generatedAt",
+      "calendar",
+      "timeZone",
       "workers",
       "pointsPerDay",
       "velocitySource",
@@ -370,6 +380,8 @@ function assertScheduleShape(value) {
   assert.ok(Number.isSafeInteger(value.revision) && value.revision > 0);
   assert.ok(value.rootId === null || typeof value.rootId === "string");
   assertIsoMilliseconds(value.generatedAt, "schedule.generatedAt");
+  assert.equal(value.calendar, "continuous");
+  assert.equal(value.timeZone, "UTC");
   assert.ok(Number.isSafeInteger(value.workers));
   assert.ok(value.workers >= 1 && value.workers <= 64);
   assert.ok(
@@ -472,6 +484,8 @@ test("the published module exports only planSchedule and CLI help advertises the
     "--root",
     "--workers",
     "--points-per-day",
+    "--time-zone",
+    "--continuous",
   ]) {
     assert.ok(helpText.includes(fragment), `help is missing ${fragment}`);
   }
@@ -966,6 +980,7 @@ test("root selection filters only output, preserves whole-project dates, recompu
         "1",
         "--points-per-day",
         "24",
+        "--continuous",
       ],
       { clock: fixture.clock(generatedAt) },
     ),
@@ -1001,6 +1016,7 @@ test("root selection filters only output, preserves whole-project dates, recompu
         "1",
         "--points-per-day",
         "24",
+        "--continuous",
       ],
       { clock: fixture.clock(generatedAt) },
     ),
@@ -1127,6 +1143,7 @@ test("API and CLI reject out-of-contract arguments with forecast-compatible JSON
         "64",
         "--points-per-day",
         "1000.000",
+        "--continuous",
       ],
       { clock: fixture.clock(generatedAt) },
     ),

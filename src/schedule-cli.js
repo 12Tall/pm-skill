@@ -4,7 +4,14 @@ import { prepareSqliteCli } from "./sqlite-cli.js";
 const COMMANDS = {
   plan: {
     required: ["project"],
-    values: new Set(["project", "root", "workers", "points-per-day"]),
+    values: new Set([
+      "project",
+      "root",
+      "workers",
+      "points-per-day",
+      "time-zone",
+    ]),
+    flags: new Set(["continuous"]),
   },
 };
 
@@ -23,7 +30,7 @@ function helpPayload() {
     usage: "node src/schedule-cli.js <command> [options]",
     commands: {
       plan:
-        "plan --project ROOT [--root ID] [--workers N] [--points-per-day X]",
+        "plan --project ROOT [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
     },
   };
 }
@@ -47,6 +54,11 @@ function parseArguments(argv) {
       throw invalid("unexpected positional argument");
     }
     const name = token.slice(2);
+    if (definition.flags.has(name)) {
+      if (Object.hasOwn(options, name)) throw invalid("duplicate option");
+      options[name] = true;
+      continue;
+    }
     if (!definition.values.has(name)) throw invalid("unknown option");
     if (Object.hasOwn(options, name)) throw invalid("duplicate option");
     const value = argv[index + 1];
@@ -113,6 +125,11 @@ export async function run(argv) {
   const pointsPerDay = Object.hasOwn(parsed.options, "points-per-day")
     ? pointsPerDayValue(parsed.options["points-per-day"])
     : null;
+  const continuous = parsed.options.continuous === true;
+  const hasTimeZone = Object.hasOwn(parsed.options, "time-zone");
+  if (continuous && hasTimeZone) {
+    throw invalid("time-zone cannot be used with continuous");
+  }
 
   prepareSqliteCli();
   const { planSchedule } = await import("./schedule.js");
@@ -121,6 +138,8 @@ export async function run(argv) {
     workers,
     pointsPerDay,
     generatedAt: new Date().toISOString(),
+    calendar: continuous ? "continuous" : "workweek",
+    timeZone: hasTimeZone ? parsed.options["time-zone"] : null,
   });
 }
 

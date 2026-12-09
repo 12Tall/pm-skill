@@ -222,12 +222,15 @@ test("planSchedule applies dependencies to parent leaves, inherits owners, limit
   const result = planSchedule(project, {
     generatedAt,
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(Object.keys(result), [
     "projectId",
     "revision",
     "rootId",
     "generatedAt",
+    "calendar",
+    "timeZone",
     "workers",
     "pointsPerDay",
     "velocitySource",
@@ -235,6 +238,8 @@ test("planSchedule applies dependencies to parent leaves, inherits owners, limit
     "tasks",
     "unscheduled",
   ]);
+  assert.equal(result.calendar, "continuous");
+  assert.equal(result.timeZone, "UTC");
   assert.equal(result.workers, 2);
   assert.equal(result.pointsPerDay, 1);
   assert.equal(result.velocitySource, "specified");
@@ -292,6 +297,7 @@ test("planSchedule applies dependencies to parent leaves, inherits owners, limit
     generatedAt,
     workers: 2,
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.equal(branch.finishAt, iso(generatedAt, 3));
   assert.deepEqual(branch.tasks, [result.tasks.find(({ id }) => id === "B-ONE")]);
@@ -315,7 +321,10 @@ test("automatic velocity is divided by workers, while zero and unavailable veloc
       owner("B", "Bob"),
     ]);
     const generatedAt = "2025-01-11T00:00:00.000Z";
-    const result = planSchedule(project, { generatedAt });
+    const result = planSchedule(project, {
+      generatedAt,
+      calendar: "continuous",
+    });
     assert.equal(result.workers, 2);
     assert.equal(result.pointsPerDay, 0.25);
     assert.equal(result.velocitySource, "automatic");
@@ -337,6 +346,7 @@ test("automatic velocity is divided by workers, while zero and unavailable veloc
     ]);
     const result = planSchedule(project, {
       generatedAt: "2025-01-11T00:00:00.000Z",
+      calendar: "continuous",
     });
     assert.equal(result.pointsPerDay, 0);
     assert.equal(result.velocitySource, "automatic");
@@ -356,6 +366,7 @@ test("automatic velocity is divided by workers, while zero and unavailable veloc
     ]);
     const result = planSchedule(project, {
       generatedAt: "2025-01-11T00:00:00.000Z",
+      calendar: "continuous",
     });
     assert.equal(result.pointsPerDay, null);
     assert.equal(result.velocitySource, "unavailable");
@@ -405,6 +416,7 @@ test("expanded dependency cycles mark only cycle leaves and propagate waiting_un
     generatedAt,
     workers: 4,
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(result.tasks.map(({ id }) => id), ["OK"]);
   assert.equal(result.finishAt, iso(generatedAt, 1));
@@ -458,6 +470,7 @@ test("cancelled parent edges still participate in expanded dependency cycle dete
   const result = planSchedule(project, {
     generatedAt: "2025-01-11T00:00:00.000Z",
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(
     result.unscheduled.map(({ id, reason, waitsFor }) => ({
@@ -487,6 +500,7 @@ test("blocked leaves still participate in expanded dependency cycle detection", 
   const result = planSchedule(project, {
     generatedAt: "2025-01-11T00:00:00.000Z",
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(
     result.unscheduled.map(({ id, reason, waitsFor }) => ({
@@ -516,6 +530,7 @@ test("cancelled leaves still participate in expanded dependency cycle detection"
   const result = planSchedule(project, {
     generatedAt: "2025-01-11T00:00:00.000Z",
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(
     result.unscheduled.map(({ id, reason, waitsFor }) => ({
@@ -547,6 +562,7 @@ test("a non-closed prerequisite whose leaves are all done or cancelled is immedi
   const result = planSchedule(project, {
     generatedAt,
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(result.tasks, [
     {
@@ -571,7 +587,7 @@ test("CLI help, strict arguments, current-time generation, API equivalence, and 
       usage: "node src/schedule-cli.js <command> [options]",
       commands: {
         plan:
-          "plan --project ROOT [--root ID] [--workers N] [--points-per-day X]",
+          "plan --project ROOT [--root ID] [--workers N] [--points-per-day X] [--time-zone ZONE] [--continuous]",
       },
     });
   }
@@ -611,6 +627,7 @@ test("CLI help, strict arguments, current-time generation, API equivalence, and 
     workers: 1,
     pointsPerDay: 2,
     generatedAt,
+    calendar: "continuous",
   });
   const dbPath = projectDatabasePath(project);
   const before = readFileSync(dbPath);
@@ -623,6 +640,7 @@ test("CLI help, strict arguments, current-time generation, API equivalence, and 
       "1",
       "--points-per-day",
       "2",
+      "--continuous",
     ],
     { clock: frozenClockModule(t, generatedAt) },
   );
@@ -631,7 +649,14 @@ test("CLI help, strict arguments, current-time generation, API equivalence, and 
   assert.deepEqual(parseSingleLine(result.stdout), expected);
   assert.deepEqual(readFileSync(dbPath), before);
   assertCliFailure(
-    runCli(["plan", "--project", project, "--root", "NO-SUCH-ROOT"]),
+    runCli([
+      "plan",
+      "--project",
+      project,
+      "--root",
+      "NO-SUCH-ROOT",
+      "--continuous",
+    ]),
     "NOT_FOUND",
   );
 });
@@ -669,6 +694,7 @@ test("planSchedule rejects positive specified velocity below the three-decimal m
       planSchedule(project, {
         generatedAt: "2025-01-11T00:00:00.000Z",
         pointsPerDay: 1e-16,
+        calendar: "continuous",
       }),
     expectCode("INVALID_ARGUMENT"),
   );
@@ -707,6 +733,7 @@ test("a 10000-node chain is handled iteratively", { timeout: 30_000 }, (t) => {
     rootId: "N00000",
     generatedAt: "2025-01-11T00:00:00.000Z",
     pointsPerDay: 1,
+    calendar: "continuous",
   });
   assert.deepEqual(result.tasks, []);
   assert.deepEqual(result.unscheduled.map(({ id, reason }) => ({ id, reason })), [

@@ -1,20 +1,20 @@
-# 依赖、负责人和并行排期
+# 本地工作周排期
 
 只读估算计划叶子的开始、结束和等待对象；不写计划库、不派工，也不是交付承诺。
 
 ```mermaid
 flowchart LR
-  D[(计划库)] --> L[叶子、点数、依赖、负责人]
-  L --> S[全项目排期]
-  S --> F{--root?}
-  F -->|否| A[全部结果]
-  F -->|是| B[只筛选输出；日期不重算]
+  D[(计划库)] --> W[换成本地工作时间轴]
+  W --> S[依赖、负责人、并行位置排期]
+  S --> L[换回带偏移的本地时间]
 ```
 
 ## 用法
 
 ```sh
-node src/schedule-cli.js plan --project ROOT [--root ID] [--workers N] [--points-per-day X]
+node src/schedule-cli.js plan --project ROOT \
+  [--root ID] [--workers N] [--points-per-day X] \
+  [--time-zone ZONE] [--continuous]
 node src/schedule-cli.js --help
 ```
 
@@ -27,29 +27,58 @@ const report = planSchedule(projectDir, {
   rootId: null,
   workers: 2,
   pointsPerDay: 3,
-  generatedAt: "2025-01-15T00:00:00.000Z",
+  generatedAt: "2026-12-12T00:00:00.000Z",
+  calendar: "workweek",
+  timeZone: "Asia/Tokyo",
 });
 ```
 
 | 选项 | 规则 |
 | --- | --- |
-| `--root ID` | 排期仍按整个项目计算，只筛选结果；不存在时报`NOT_FOUND` |
-| `--workers N` | 并行位置数，整数`1–64`；默认是待排叶子上不同负责人的数量，最少为1 |
-| `--points-per-day X` | 每个并行位置每天的点数；正数、最多3位小数、最大1000 |
-| 未指定速度 | 甘特网页的全项目自动速度除以`workers`；自动速度为0或不可用时不给日期 |
+| `--root ID` / `rootId` | 排期仍按整个项目计算，只筛选输出；不存在时报`NOT_FOUND` |
+| `--workers N` / `workers` | 并行位置数，整数`1–64`；默认是待排叶子上不同负责人的数量，最少为1 |
+| `--points-per-day X` / `pointsPerDay` | 每个并行位置每个工作日的点数；正数、最多3位小数、最大1000 |
+| `--time-zone ZONE` / `timeZone` | IANA时区名；默认本机时区；无效时报`INVALID_ARGUMENT` |
+| `--continuous` / `calendar: "continuous"` | 使用旧的UTC连续时间；不能同时指定时区 |
+| `calendar: "workweek"` | 默认；使用下述本地工作周 |
+| `generatedAt` | API必填的UTC `Z`时间；CLI使用当前时刻；`workweek`不得早于`1973-01-01T00:00:00.000Z`，`continuous`不受此限 |
 
-## 公式
+## 两种日历
 
-$$v_{all}=\frac{\text{已完成叶子的有效点数}}{\max(1,\ \text{建档到生成时刻的天数})}$$
+| 日历 | 时间 | 速度含义 | 输出 |
+| --- | --- | --- | --- |
+| `workweek`（默认） | 周一至周五，每天本地09:00–17:00 | 每位置每工作日点数 | 带本地偏移，如`+09:00`；零偏移写`+00:00` |
+| `continuous` | UTC连续时间，一天24小时 | 与旧排期相同 | UTC `Z`格式 |
+
+`workweek`不扣午休、不含节假日，所有负责人使用相同日历。
+
+## 工作时间轴与公式
+
+夜间和周末在工作时间轴`w`上的长度为0。依赖、负责人占用、并行位置和排序都在`w`上计算。
 
 $$v_{slot}=\begin{cases}
-\text{指定速度}, & \text{给了 --points-per-day}\\
-v_{all}/\text{workers}, & \text{否则}
-\end{cases}
-\qquad
-\text{工期}_i=\frac{\text{点数}_i}{v_{slot}}$$
+\text{指定速度}, & \text{给了 pointsPerDay}\\
+\dfrac{v_{all}}{\text{workers}}\times\dfrac{7}{5}, & \text{自动速度}
+\end{cases}$$
 
-这样自动模式下的总产能仍为`v_all`。进行中的任务也按全部点数估算剩余工期。
+$$\text{工期}_i=\max\left(1,\ \mathrm{round}\left(\dfrac{\text{点数}_i}{v_{slot}}\times8\text{小时}\right)\right)\text{毫秒}$$
+
+`v_all`仍是“已完成叶子的有效点数 ÷ 项目建档到生成时刻的日历天数”。乘`7/5`后，每周自动总产能与连续模式相同。进行中的任务仍按全部点数估算。
+
+## 时间规则
+
+| 情形 | 结果 |
+| --- | --- |
+| 工作日09:00前生成 | 当天09:00开始 |
+| 工作日09:00–17:00生成 | 从该本地时刻开始 |
+| 恰为17:00或之后生成 | 下一个工作日09:00开始 |
+| 周末生成 | 下周一09:00开始 |
+| `w`位于两个工作日边界，作为`start` | 后一个工作日09:00 |
+| 同一边界作为`end`或`finishAt` | 前一个工作日17:00 |
+| 夏令时 | 每个工作日仍算8小时墙上时间；不存在的本地时刻取跳变后的第一个时刻，重复时取较早一次 |
+| 结果本地年份超过9999 | `INVALID_ARGUMENT` |
+
+工作日换算按整周直接计算，不逐日遍历。
 
 ## 排期规则
 
@@ -64,67 +93,56 @@ v_{all}/\text{workers}, & \text{否则}
 | 已关闭叶子 | 上游的叶子都为`done`或`cancelled`时，即使父节点未关闭也立即满足 |
 | 不能满足 | 上游自身`cancelled`，或其范围含`blocked`、缺点数、无速度、依赖环或其它未排期叶子 |
 | 同一时刻 | 先释放已结束任务和负责人，再按优先级启动可开始任务 |
-| 时间 | UTC连续时间；不考虑工时、休息日、节假日或已完成的部分 |
 
-未排期原因按下表从上到下取第一个：
+未排期原因依次为：`blocked`、`missing_points`、`no_velocity`、`cycle`、`waiting_unscheduled`。
 
-| 原因 | 条件 |
-| --- | --- |
-| `blocked` | 叶子状态是`blocked` |
-| `missing_points` | 没有有效的已确认点数 |
-| `no_velocity` | 自动或指定速度不可用 |
-| `cycle` | 展开父级依赖后，该待排叶子位于依赖环中 |
-| `waiting_unscheduled` | 至少一个上游不能满足 |
+## 例子
 
-## 小例子
+Asia/Tokyo、一个并行位置、`1点/工作日`：
 
-生成时刻为`2025-01-01T00:00:00.000Z`，`workers=2`，每位置速度为`1点/天`：
-
-```mermaid
-flowchart LR
-  A["A · 甲 · 2点"] --> C["C · 乙 · 1点"]
-  B["B · 甲 · 1点"]
-```
-
-| 任务 | 约束 | 开始 | 结束 |
-| --- | --- | --- | --- |
-| A | 最高优先级 | 01-01 | 01-03 |
-| B | 与A同为负责人甲 | 01-03 | 01-04 |
-| C | 等A；负责人乙 | 01-03 | 01-04 |
-
-A结束时先释放负责人甲和并行位置，因此B与C可在同一时刻开始。
+| 生成与任务 | 开始 | 结束 |
+| --- | --- | --- |
+| 周五13:00生成；A为1点 | 周五13:00 | 下周一13:00 |
+| 周六生成；A为1点 | 周一09:00 | 周一17:00 |
+| B为2点且排在A后 | 周二09:00 | 周三17:00 |
 
 ## 输出
 
 ```text
-projectId · revision · rootId · generatedAt
+projectId · revision · rootId · generatedAt · calendar · timeZone
 workers · pointsPerDay · velocitySource · finishAt
 tasks[]        id · title · state · owner · points · start · end · waitsFor[]
 unscheduled[]  id · title · state · owner · points · reason · waitsFor[]
 ```
 
-| 排序 | 规则 |
+| 字段 | 规则 |
 | --- | --- |
-| `tasks` | 先按`start`，相同开始时间再按排期优先级 |
+| `generatedAt` | 始终是UTC `Z`格式 |
+| `calendar` / `timeZone` | 紧跟`generatedAt`；连续模式固定为`"continuous"` / `"UTC"` |
+| `start`、`end`、`finishAt` | 工作周模式为含毫秒与偏移的本地ISO时间；连续模式为原有UTC `Z`时间 |
+| `tasks` | 先按工作时间轴上的开始位置，再按排期优先级 |
 | `unscheduled` | 计划树顺序 |
-| `waitsFor` | 对该叶子生效且状态不是`done`的上游节点ID；去重后按码点排序 |
-| `velocitySource` | `specified`、`automatic`或`unavailable`；`pointsPerDay`不可用时为`null` |
+| `waitsFor` | 对该叶子生效且状态不是`done`的上游ID；去重后按码点排序 |
 
-`start`、`end`、`generatedAt`和`finishAt`都是UTC ISO时间，含毫秒。所选范围没有任务时返回空数组和`finishAt:null`。
+所选范围没有任务时返回空数组和`finishAt:null`。
 
 ## 限制
 
 | 项 | 边界 |
 | --- | --- |
 | 数据 | 节点、工作量、依赖和负责人来自同一个只读事务 |
-| 规模 | 支持计划库现有节点规模与最多5000条、涉及1000个节点的依赖；树与依赖环分析不用递归 |
+| 日历 | 固定周一至周五09:00–17:00；无节假日、自定义午休或个人日历 |
+| 规模 | 支持计划库现有节点规模与依赖上限；树、依赖环和工作周换算不用递归或逐日循环 |
 | 确定性 | 不使用随机数、网络或模型；相同数据库、选项与`generatedAt`得到相同输出 |
-| 不包含 | 工时、费用、休息日、关键路径承诺、自动派工、状态修改 |
+| 甘特网页 | `src/html-cli.js gantt`仍按原有连续串行规则估算，因此它与本命令的日期可能不同 |
+| 不包含 | 费用、关键路径承诺、自动派工、状态修改 |
 
 ## 测试
 
 ```sh
 node --test --test-reporter=tap \
-  test/schedule.test.js test/schedule-acceptance.test.js
+  test/schedule.test.js \
+  test/schedule-acceptance.test.js \
+  test/schedule-calendar.test.js
 npm test
 ```

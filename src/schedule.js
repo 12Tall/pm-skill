@@ -7,8 +7,11 @@ import { ensureLedgerExtension } from "./ledger.js";
 import { ensureOwnerExtension } from "./owner-store.js";
 import { projectDatabasePath } from "./project-store.js";
 import { ensureWorkloadExtension } from "./workload.js";
+import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const MIN_WORKWEEK_GENERATED_MS = Date.UTC(1973, 0, 1);
+const CALENDARS = new Set(["workweek", "continuous"]);
 const POINTS = new Set([1, 2, 3, 5, 8]);
 const STATES = new Set([
   "planned",
@@ -98,6 +101,20 @@ function pointsPerDayValue(value) {
     Number.EPSILON * Math.max(1, Math.abs(value)) * 4
   ) {
     throw invalid("pointsPerDay must have at most three decimal places");
+  }
+  return value;
+}
+
+function calendarValue(value) {
+  if (typeof value !== "string" || !CALENDARS.has(value)) {
+    throw invalid('calendar must be "workweek" or "continuous"');
+  }
+  return value;
+}
+
+function timeZoneValue(value) {
+  if (typeof value !== "string") {
+    throw invalid("timeZone must be a valid IANA time zone name");
   }
   return value;
 }
@@ -556,10 +573,17 @@ function expandedCycleIds(pendingLeaves, pendingOrders, edges, byId) {
   return result;
 }
 
-function addDuration(cursor, points, pointsPerDay) {
-  const duration = Math.max(1, Math.round((points / pointsPerDay) * DAY_MS));
+function addDuration(cursor, points, pointsPerDay, dayMilliseconds, continuous) {
+  const duration = Math.max(
+    1,
+    Math.round((points / pointsPerDay) * dayMilliseconds),
+  );
   const end = cursor + duration;
-  if (!Number.isSafeInteger(end) || !Number.isFinite(new Date(end).getTime())) {
+  if (
+    !Number.isSafeInteger(duration) ||
+    !Number.isSafeInteger(end) ||
+    (continuous && !Number.isFinite(new Date(end).getTime()))
+  ) {
     throw invalid("estimated schedule exceeds the supported date range");
   }
   return end;
@@ -622,6 +646,8 @@ function scheduleTasks({
   overridePointsPerDay,
   rootId,
   createdMilliseconds,
+  calendarMode,
+  workCalendar,
 }) {
   const leaves = tree.flat.filter((node) => node.children.length === 0);
   const pendingLeaves = leaves.filter(
@@ -668,9 +694,12 @@ function scheduleTasks({
       : completedPoints === 0
         ? null
         : completedPoints / elapsedDays;
-  const pointsPerDay =
-    overridePointsPerDay ??
-    (automaticVelocity === null ? null : automaticVelocity / workers);
+  const automaticPointsPerDay =
+    automaticVelocity === null
+      ? null
+      : (automaticVelocity / workers) *
+        (calendarMode === "workweek" ? 7 / 5 : 1);
+  const pointsPerDay = overridePointsPerDay ?? automaticPointsPerDay;
   const velocitySource =
     overridePointsPerDay !== null
       ? "specified"
@@ -788,9 +817,14 @@ function scheduleTasks({
 
   const running = [];
   const occupiedOwners = new Set();
-  let current = generatedMilliseconds;
+  const continuous = calendarMode === "continuous";
+  const dayMilliseconds = continuous ? DAY_MS : workCalendar.dayMilliseconds;
   let unstarted = priority.filter((node) => taskById.get(node.id).reason === null)
     .length;
+  let current = generatedMilliseconds;
+  if (!continuous && unstarted > 0) {
+    current = workCalendar.toWorkMilliseconds(generatedMilliseconds);
+  }
 
   while (unstarted > 0) {
     for (let index = running.length - 1; index >= 0; index -= 1) {
@@ -826,7 +860,13 @@ function scheduleTasks({
       if (!ready) continue;
 
       task.start = current;
-      task.end = addDuration(current, task.points, effectiveVelocity);
+      task.end = addDuration(
+        current,
+        task.points,
+        effectiveVelocity,
+        dayMilliseconds,
+        continuous,
+      );
       task.started = true;
       running.push(task);
       if (task.owner !== null) occupiedOwners.add(task.owner);
@@ -858,23 +898,29 @@ function scheduleTasks({
     selectedRoot === null ||
     (selectedRoot.order <= node.order && node.order < selectedRoot.subtreeEnd);
 
-  const tasks = [...taskById.values()]
+  const selectedTasks = [...taskById.values()]
     .filter((task) => task.start !== null && selected(task.node))
     .sort(
       (left, right) =>
         left.start - right.start ||
         priorityIndex.get(left.node.id) - priorityIndex.get(right.node.id),
-    )
-    .map((task) => ({
-      id: task.node.id,
-      title: task.node.title,
-      state: task.node.state,
-      owner: task.owner,
-      points: task.points,
-      start: new Date(task.start).toISOString(),
-      end: new Date(task.end).toISOString(),
-      waitsFor: [...task.waitsFor],
-    }));
+    );
+  const formatStart = continuous
+    ? (value) => new Date(value).toISOString()
+    : (value) => workCalendar.formatWorkMilliseconds(value, "start");
+  const formatEnd = continuous
+    ? (value) => new Date(value).toISOString()
+    : (value) => workCalendar.formatWorkMilliseconds(value, "end");
+  const tasks = selectedTasks.map((task) => ({
+    id: task.node.id,
+    title: task.node.title,
+    state: task.node.state,
+    owner: task.owner,
+    points: task.points,
+    start: formatStart(task.start),
+    end: formatEnd(task.end),
+    waitsFor: [...task.waitsFor],
+  }));
 
   const unscheduled = tree.flat
     .filter(
@@ -898,10 +944,9 @@ function scheduleTasks({
     });
 
   let finishMilliseconds = null;
-  for (const task of tasks) {
-    const end = Date.parse(task.end);
-    if (finishMilliseconds === null || end > finishMilliseconds) {
-      finishMilliseconds = end;
+  for (const task of selectedTasks) {
+    if (finishMilliseconds === null || task.end > finishMilliseconds) {
+      finishMilliseconds = task.end;
     }
   }
 
@@ -910,9 +955,7 @@ function scheduleTasks({
     pointsPerDay,
     velocitySource,
     finishAt:
-      finishMilliseconds === null
-        ? null
-        : new Date(finishMilliseconds).toISOString(),
+      finishMilliseconds === null ? null : formatEnd(finishMilliseconds),
     tasks,
     unscheduled,
   };
@@ -922,7 +965,14 @@ export function planSchedule(projectDir, options) {
   const project = exactPath(projectDir, "projectDir");
   const checked = closedObject(
     options,
-    ["rootId", "workers", "pointsPerDay", "generatedAt"],
+    [
+      "rootId",
+      "workers",
+      "pointsPerDay",
+      "generatedAt",
+      "calendar",
+      "timeZone",
+    ],
     ["generatedAt"],
     "schedule options",
   );
@@ -938,10 +988,34 @@ export function planSchedule(projectDir, options) {
     !Object.hasOwn(checked, "pointsPerDay") || checked.pointsPerDay === null
       ? null
       : pointsPerDayValue(checked.pointsPerDay);
+  const calendarMode = !Object.hasOwn(checked, "calendar")
+    ? "workweek"
+    : calendarValue(checked.calendar);
+  const hasTimeZone =
+    Object.hasOwn(checked, "timeZone") && checked.timeZone !== null;
+  if (calendarMode === "continuous" && hasTimeZone) {
+    throw invalid("timeZone cannot be used with the continuous calendar");
+  }
+  const workCalendar =
+    calendarMode === "workweek"
+      ? createWorkCalendar(
+          hasTimeZone ? timeZoneValue(checked.timeZone) : systemTimeZone(),
+        )
+      : null;
+  const outputTimeZone =
+    calendarMode === "continuous" ? "UTC" : workCalendar.timeZone;
   const generatedMilliseconds = timestampMilliseconds(
     checked.generatedAt,
     "generatedAt",
   );
+  if (
+    calendarMode === "workweek" &&
+    generatedMilliseconds < MIN_WORKWEEK_GENERATED_MS
+  ) {
+    throw invalid(
+      "generatedAt must be on or after 1973-01-01T00:00:00.000Z for workweek",
+    );
+  }
   const generatedAt = new Date(generatedMilliseconds).toISOString();
 
   const data = readProjectData(project);
@@ -964,6 +1038,8 @@ export function planSchedule(projectDir, options) {
     overridePointsPerDay: pointsPerDay,
     rootId,
     createdMilliseconds,
+    calendarMode,
+    workCalendar,
   });
 
   return {
@@ -971,6 +1047,8 @@ export function planSchedule(projectDir, options) {
     revision: data.meta.revision,
     rootId,
     generatedAt,
+    calendar: calendarMode,
+    timeZone: outputTimeZone,
     workers: schedule.workers,
     pointsPerDay: schedule.pointsPerDay,
     velocitySource: schedule.velocitySource,
