@@ -13,7 +13,7 @@ import {
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { EFFORT_LEVELS } from "./task-models.js";
@@ -23,6 +23,16 @@ import {
   resumeProcessTree,
   signalProcessTree,
 } from "./process-freeze.js";
+import {
+  assertCgroupRoot,
+  createTaskCgroup,
+  enrollProcessInCgroup,
+  freezeTaskCgroup,
+  removeTaskCgroup,
+  sanitizedControlEnv,
+  terminateTaskCgroup,
+  unfreezeTaskCgroup,
+} from "./cgroup-freeze.js";
 
 const MODEL_PATTERN =
   /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -53,6 +63,8 @@ const OPTION_KEYS = [
   "gitDir",
   "signal",
   "onControl",
+  "cgroupRoot",
+  "onCgroup",
 ];
 const READ_TOOLS = "read,grep,find,ls";
 const WRITE_TOOLS = "read,grep,find,ls,bash,edit,write";
@@ -751,6 +763,12 @@ function validateRunOptions(value) {
   if (signal !== null && !isAbortSignal(signal)) {
     throw invalid("worker signal is invalid");
   }
+  const cgroupRoot = options.cgroupRoot ?? null;
+  if (cgroupRoot !== null && (typeof cgroupRoot !== "string" || cgroupRoot.trim() === "" || cgroupRoot.includes("\0"))) {
+    throw invalid("worker cgroupRoot is invalid");
+  }
+  const onCgroup = options.onCgroup ?? null;
+  if (onCgroup !== null && typeof onCgroup !== "function") throw invalid("worker onCgroup is invalid");
   const onControl = Object.hasOwn(options, "onControl")
     ? options.onControl
     : null;
@@ -764,6 +782,8 @@ function validateRunOptions(value) {
     gitDir,
     signal,
     onControl,
+    cgroupRoot,
+    onCgroup,
   };
 }
 
@@ -845,6 +865,84 @@ function validateInvocation(value) {
   };
 }
 
+const CGROUP_GATE_SOURCE = `
+import { spawn } from "node:child_process";
+import { closeSync, createReadStream, readFileSync, writeSync } from "node:fs";
+import { posix } from "node:path";
+const safeWrite = (text) => { try { writeSync(4, text); } catch {} };
+const safeClose = (fd) => { try { closeSync(fd); } catch {} };
+safeWrite("READY\\n");
+let command = "";
+const input = createReadStream(null, { fd: 3, autoClose: false, encoding: "utf8" });
+input.on("error", () => { safeClose(4); process.exit(125); });
+input.on("data", (chunk) => { command += chunk; });
+input.once("end", () => {
+  safeClose(3);
+  if (!command.startsWith("GO\\n")) {
+    safeClose(4);
+    process.exit(125);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(command.slice(3));
+  } catch {
+    safeClose(4);
+    process.exit(125);
+  }
+  let coord = "";
+  try {
+    const line = readFileSync("/proc/self/cgroup", "utf8").split("\\n").find((value) => value.startsWith("0::"));
+    if (line) {
+      const raw = line.slice(3).trim();
+      coord = posix.normalize(raw.startsWith("/") ? raw : "/" + raw);
+    }
+  } catch {}
+  if (!(coord === payload.coord || coord.startsWith(payload.coord + "/"))) {
+    safeWrite("CGROUP_ERROR\\n");
+    safeClose(4);
+    process.exit(125);
+  }
+  let target;
+  try {
+    target = spawn(payload.command, payload.args, {
+      cwd: payload.cwd,
+      env: payload.env,
+      shell: false,
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+  } catch {
+    safeWrite("SPAWN_ERROR\\n");
+    safeClose(4);
+    process.exit(127);
+  }
+  let settled = false;
+  target.once("spawn", () => {
+    if (settled) return;
+    settled = true;
+    process.on("SIGTERM", () => {});
+    process.on("SIGINT", () => {});
+    safeWrite("SPAWNED\\n");
+    safeClose(4);
+  });
+  target.once("error", () => {
+    if (settled) return;
+    settled = true;
+    safeWrite("SPAWN_ERROR\\n");
+    safeClose(4);
+    process.exit(127);
+  });
+  target.once("exit", (code, signal) => {
+    safeClose(4);
+    if (signal) {
+      process.removeAllListeners(signal);
+      try { process.kill(process.pid, signal); } catch { process.exit(128); }
+    } else {
+      process.exit(code ?? 1);
+    }
+  });
+});
+`;
+
 function killProcessGroup(child, signal) {
   if (!child || child.pid === undefined) return;
   try {
@@ -914,6 +1012,11 @@ export async function runWorker(taskValue, optionsValue = {}) {
   let childIdentityInspectionFailed = false;
   let frozenHandle = null;
   let rollbackHandle = null;
+  let taskCgroup = null;
+  let cgroupRootInfo = null;
+  let gateReleased = false;
+  let gateSpawned = false;
+  let cgroupFailure = null;
   const terminationTrees = [];
   let terminationRequested = false;
   let terminationPromise = null;
@@ -1024,6 +1127,10 @@ export async function runWorker(taskValue, optionsValue = {}) {
 
   function signalTermination() {
     if (!child || finished) return;
+    if (taskCgroup !== null) {
+      void terminateTaskCgroup(taskCgroup, { killGraceMs: options.killGraceMs });
+      return;
+    }
     signalTerminationTrees("SIGTERM");
     signalRunningGroup("SIGTERM");
     if (options.killGraceMs === 0) {
@@ -1065,24 +1172,46 @@ export async function runWorker(taskValue, optionsValue = {}) {
     if (terminationPromise !== null) return terminationPromise;
     terminationRequested = true;
     disarmTimeout();
+    if (taskCgroup !== null && !gateReleased && child?.stdio?.[3]) {
+      try {
+        child.stdio[3].destroy();
+      } catch {}
+    }
     terminationPromise = serializeControl(async () => {
       if (frozenHandle !== null) {
         try {
-          resumeProcessTree(frozenHandle);
+          if (frozenHandle.kind === "cgroup") {
+            await unfreezeTaskCgroup(frozenHandle);
+          } else {
+            resumeProcessTree(frozenHandle);
+          }
         } catch {
-          // SIGKILL below remains the final bound if a process cannot be resumed.
+          // SIGKILL / cgroup.kill below remains the final bound if a process cannot be resumed.
         } finally {
           frozenHandle = null;
         }
       }
       if (rollbackHandle !== null) {
         try {
-          resumeProcessTree(rollbackHandle);
+          if (rollbackHandle.kind === "cgroup") {
+            await unfreezeTaskCgroup(rollbackHandle);
+          } else {
+            resumeProcessTree(rollbackHandle);
+          }
         } catch {
-          // SIGKILL below remains the final bound if a process cannot be resumed.
+          // SIGKILL / cgroup.kill below remains the final bound if a process cannot be resumed.
         } finally {
           rollbackHandle = null;
         }
+      }
+      if (taskCgroup !== null) {
+        try {
+          await terminateTaskCgroup(taskCgroup, { killGraceMs: options.killGraceMs });
+        } catch {}
+        if (!gateReleased && child && !finished) {
+          signalRunningGroup("SIGKILL");
+        }
+        return;
       }
       signalTermination();
     });
@@ -1090,6 +1219,31 @@ export async function runWorker(taskValue, optionsValue = {}) {
   }
 
   async function pauseTask() {
+    if (taskCgroup !== null) {
+      if (!child || !gateSpawned || finished || terminationRequested) {
+        throw codedError("CANNOT_PAUSE", "task process has not started or is ending");
+      }
+      if (frozenHandle !== null) {
+        throw codedError("INVALID_STATE", "task process is already paused");
+      }
+      try {
+        await freezeTaskCgroup(taskCgroup);
+      } catch (error) {
+        if (error?.unresumedHandle) rollbackHandle = error.unresumedHandle;
+        throw error;
+      }
+      if (finished || terminationRequested) {
+        try {
+          await unfreezeTaskCgroup(taskCgroup);
+        } catch (error) {
+          rollbackHandle = error?.unresumedHandle ?? taskCgroup;
+        }
+        throw codedError("CANNOT_PAUSE", "task process is ending");
+      }
+      frozenHandle = taskCgroup;
+      disarmTimeout();
+      return;
+    }
     if (process.platform !== "linux") {
       throw codedError("CANNOT_PAUSE", "process freezing is only supported on Linux");
     }
@@ -1137,6 +1291,23 @@ export async function runWorker(taskValue, optionsValue = {}) {
   }
 
   async function resumeTask() {
+    if (taskCgroup !== null) {
+      const wasFrozen = frozenHandle !== null;
+      const handle = frozenHandle ?? rollbackHandle;
+      if (handle !== null) {
+        try {
+          await unfreezeTaskCgroup(handle);
+        } catch (error) {
+          if (wasFrozen) frozenHandle = error?.unresumedHandle ?? handle;
+          else rollbackHandle = error?.unresumedHandle ?? handle;
+          throw error;
+        }
+      }
+      frozenHandle = null;
+      rollbackHandle = null;
+      if (wasFrozen) armTimeout();
+      return;
+    }
     if (frozenHandle !== null) {
       try {
         resumeProcessTree(frozenHandle);
@@ -1192,6 +1363,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
 
   try {
     if (!stopped) {
+      if (options.cgroupRoot !== null) cgroupRootInfo = await assertCgroupRoot(options.cgroupRoot, [task.cwd, options.logFile].filter(Boolean));
       logFd = openLog(options.logFile);
       let invocation;
       try {
@@ -1210,6 +1382,10 @@ export async function runWorker(taskValue, optionsValue = {}) {
       }
 
       if (!spawnFailed) {
+        if (cgroupRootInfo !== null) {
+          taskCgroup = createTaskCgroup(cgroupRootInfo, basename(task.cwd));
+          options.onCgroup?.(taskCgroup);
+        }
         await new Promise((resolve) => {
           function finish() {
             if (finished) return;
@@ -1218,25 +1394,104 @@ export async function runWorker(taskValue, optionsValue = {}) {
           }
 
           try {
-            child = spawn(invocation.command, invocation.args, {
-              cwd: task.cwd,
-              env: invocation.env,
-              shell: false,
-              detached: true,
-              stdio: [stdinText === null ? "ignore" : "pipe", "pipe", "pipe"],
-            });
+            const gated = taskCgroup !== null;
+            child = spawn(
+              gated ? process.execPath : invocation.command,
+              gated ? ["--input-type=module", "--eval", CGROUP_GATE_SOURCE] : invocation.args,
+              {
+                cwd: task.cwd,
+                env: gated
+                  ? sanitizedControlEnv(process.env)
+                  : invocation.env,
+                shell: false,
+                detached: true,
+                stdio: gated
+                  ? [stdinText === null ? "ignore" : "pipe", "pipe", "pipe", "pipe", "pipe"]
+                  : [stdinText === null ? "ignore" : "pipe", "pipe", "pipe"],
+              },
+            );
           } catch {
             spawnFailed = true;
             finish();
             return;
           }
 
-          if (process.platform === "linux") {
-            try {
-              childIdentity = readProcessIdentity(child.pid);
-            } catch {
-              childIdentityInspectionFailed = true;
-            }
+          if (taskCgroup !== null) {
+            let status = "";
+            let gateReady = false;
+            child.stdio[3].on("error", () => {});
+            child.stdio[4].on("error", () => {});
+            child.stdio[4].setEncoding("utf8");
+            child.stdio[4].on("data", (chunk) => {
+              status += chunk;
+              if (status.includes("CGROUP_ERROR\n")) {
+                if (!stopped && !terminationRequested) {
+                  cgroupFailure = codedError(
+                    "CGROUP_UNAVAILABLE",
+                    "cgroup gate verification failed",
+                  );
+                }
+                return;
+              }
+              if (status.includes("SPAWN_ERROR\n")) {
+                spawnFailed = true;
+                return;
+              }
+              if (status.includes("SPAWNED\n")) {
+                gateSpawned = true;
+                return;
+              }
+              if (gateReleased || !status.includes("READY\n")) return;
+              gateReady = true;
+              if (stopped || terminationRequested) {
+                try {
+                  child.stdio[3].destroy();
+                } catch {}
+                return;
+              }
+              gateReleased = true;
+              try {
+                enrollProcessInCgroup(taskCgroup, child.pid);
+                child.stdio[3].end(
+                  `GO\n${JSON.stringify({
+                    command: invocation.command,
+                    args: invocation.args,
+                    cwd: task.cwd,
+                    env: invocation.env,
+                    coord: taskCgroup.coord,
+                  })}\n`,
+                );
+              } catch (error) {
+                if (!stopped && !terminationRequested) {
+                  cgroupFailure =
+                    error?.code === "CGROUP_UNAVAILABLE"
+                      ? error
+                      : codedError("CGROUP_UNAVAILABLE", error?.message ?? "cgroup migration failed");
+                }
+                try {
+                  child.stdio[3].destroy();
+                } catch {}
+                void requestTermination();
+              }
+            });
+            child.stdio[4].once("end", () => {
+              if (stopped || terminationRequested || gateSpawned || spawnFailed || cgroupFailure !== null) {
+                return;
+              }
+              if (!gateReleased) {
+                cgroupFailure = codedError(
+                  "CGROUP_UNAVAILABLE",
+                  gateReady
+                    ? "cgroup gate exited before release"
+                    : "cgroup gate exited before ready",
+                );
+              } else {
+                spawnFailed = true;
+              }
+            });
+          } else if (process.platform === "linux") {
+            try { childIdentity = readProcessIdentity(child.pid); }
+            catch { childIdentityInspectionFailed = true; }
           }
           armTimeout();
           try {
@@ -1271,22 +1526,38 @@ export async function runWorker(taskValue, optionsValue = {}) {
           }
           if (options.signal?.aborted) abortHandler();
         });
+        if (cgroupFailure !== null && !stopped) {
+          throw cgroupFailure;
+        }
       }
     }
   } finally {
     if (terminationRequested) signalTerminationTrees("SIGKILL");
+    if (terminationPromise !== null) {
+      try {
+        await terminationPromise;
+      } catch {}
+    }
     try {
       await serializeControl(async () => {
         if (frozenHandle !== null) {
           try {
-            resumeProcessTree(frozenHandle);
+            if (frozenHandle.kind === "cgroup") {
+              await unfreezeTaskCgroup(frozenHandle);
+            } else {
+              resumeProcessTree(frozenHandle);
+            }
           } catch {} finally {
             frozenHandle = null;
           }
         }
         if (rollbackHandle !== null) {
           try {
-            resumeProcessTree(rollbackHandle);
+            if (rollbackHandle.kind === "cgroup") {
+              await unfreezeTaskCgroup(rollbackHandle);
+            } else {
+              resumeProcessTree(rollbackHandle);
+            }
           } catch {} finally {
             rollbackHandle = null;
           }
@@ -1294,6 +1565,17 @@ export async function runWorker(taskValue, optionsValue = {}) {
       });
     } catch {}
     if (terminationRequested) signalTerminationTrees("SIGKILL");
+    if (taskCgroup !== null) {
+      try {
+        await unfreezeTaskCgroup(taskCgroup);
+      } catch {}
+      try {
+        await removeTaskCgroup(taskCgroup);
+      } catch {}
+      try {
+        options.onCgroup?.(null);
+      } catch {}
+    }
     try {
       options.onControl?.(null);
     } catch {}

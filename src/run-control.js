@@ -22,6 +22,12 @@ import { missingOptionMessage } from "./cli-errors.js";
 import { agentPromptIndexOf, validateTask } from "./headless.js";
 import { invalidKeysMessage } from "./key-errors.js";
 import { canonicalProspectivePath, pathContains } from "./task-conflict.js";
+import {
+  assertCgroupRoot,
+  CGROUP_CONTROL_BUDGET_MS,
+  removeTaskCgroup,
+  terminateTaskCgroup,
+} from "./cgroup-freeze.js";
 
 const CONTRACT = "pm.run-control";
 const RUNNER_CONTRACT = "pm.run-control-runner";
@@ -50,7 +56,7 @@ const WORKER_OPTION_KEYS = [
   "signal",
   "onControl",
 ];
-const CONTROL_OPTION_KEYS = ["controlDir", "onPauseWarning", "now"];
+const CONTROL_OPTION_KEYS = ["controlDir", "cgroupRoot", "onPauseWarning", "now"];
 const CONTROLLER_OPTION_KEYS = [
   "controlDir",
   "mode",
@@ -92,13 +98,18 @@ const JOB_STATES = new Set(["waiting", "held", "running", "done", "failed", "sto
 const ZOMBIE_STATES = new Set(["Z", "X", "x"]);
 
 const HEADLESS_MODULE_URL = new URL("./headless.js", import.meta.url).href;
+const CGROUP_MODULE_URL = new URL("./cgroup-freeze.js", import.meta.url).href;
 const HOSTED_WORKER_SOURCE = `
 import { markAgentPromptIndex, runWorker } from ${JSON.stringify(HEADLESS_MODULE_URL)};
+import { DISCONNECT_UNFREEZE_RETRY_DELAYS_MS, readCgroupMembers, unfreezeTaskCgroup } from ${JSON.stringify(CGROUP_MODULE_URL)};
 let input = "";
 let control = null;
+let activeCgroup = null;
+let disconnectRecoveryNeeded = false;
 let disconnected = !process.connected;
 let controlChain = Promise.resolve();
 const controller = new AbortController();
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const send = (message) => {
   if (!process.connected || typeof process.send !== "function") return;
   try { process.send(message, () => {}); } catch {}
@@ -107,7 +118,49 @@ const errorPayload = (error) => ({
   code: typeof error?.code === "string" ? error.code : "CANNOT_PAUSE",
   message: typeof error?.message === "string" ? error.message : "task process cannot be controlled",
   ...(Array.isArray(error?.unresumed) ? { unresumed: error.unresumed } : {}),
+  ...(error?.unresumedHandle || error?.unresumedNeedsRecovery ? { needsRecovery: true } : {}),
 });
+const recoverAfterDisconnect = async () => {
+  if (control === null) return;
+  let lastError = null;
+  try {
+    await control.resume();
+    disconnectRecoveryNeeded = false;
+    return;
+  } catch (error) {
+    lastError = error;
+  }
+  if (activeCgroup === null) return;
+  disconnectRecoveryNeeded = true;
+  for (const delayMs of DISCONNECT_UNFREEZE_RETRY_DELAYS_MS) {
+    await sleep(delayMs);
+    if (control === null) return;
+    try {
+      await control.resume();
+      disconnectRecoveryNeeded = false;
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  let pids = [];
+  try {
+    pids = Array.isArray(lastError?.unresumed) && lastError.unresumed.length > 0
+      ? lastError.unresumed.map((entry) => entry.pid)
+      : readCgroupMembers(activeCgroup).map((entry) => entry.pid);
+  } catch {}
+  try {
+    process.stderr.write(
+      JSON.stringify({
+        warning: "cgroup_disconnect_unfreeze_failed",
+        cgroupDir: activeCgroup.dir,
+        pids,
+        recoveryCommand: \`echo 0 > \${activeCgroup.dir}/cgroup.freeze\`,
+        message: typeof lastError?.message === "string" ? lastError.message : "cgroup could not be unfrozen after runner disconnect",
+      }) + "\\n",
+    );
+  } catch {}
+};
 const handleControl = async (message) => {
   if (
     message === null ||
@@ -147,7 +200,7 @@ const onMessage = (message) => {
 const onDisconnect = () => {
   disconnected = true;
   controlChain = controlChain
-    .then(() => control?.resume(), () => control?.resume())
+    .then(() => recoverAfterDisconnect(), () => recoverAfterDisconnect())
     .catch(() => {});
 };
 process.on("message", onMessage);
@@ -165,14 +218,19 @@ try {
     gitDir: payload.gitDir ?? null,
     logFile: payload.logFile ?? null,
     killGraceMs: payload.killGraceMs,
+    cgroupRoot: payload.cgroupRoot ?? null,
     signal: controller.signal,
+    onCgroup(handle) {
+      activeCgroup = handle ?? null;
+      send({ type: "cgroup-created", handle });
+    },
     onControl(value) {
       control = value;
       if (value === null) return;
       send({ type: "control-ready" });
       if (disconnected) {
         controlChain = controlChain
-          .then(() => value.resume(), () => value.resume())
+          .then(() => recoverAfterDisconnect(), () => recoverAfterDisconnect())
           .catch(() => {});
       }
     },
@@ -181,6 +239,9 @@ try {
 } catch (error) {
   process.stdout.write(JSON.stringify({ error: errorPayload(error) }));
 } finally {
+  if (disconnectRecoveryNeeded && activeCgroup !== null) {
+    try { await unfreezeTaskCgroup(activeCgroup); } catch {}
+  }
   process.removeListener("message", onMessage);
   process.removeListener("disconnect", onDisconnect);
   if (process.connected) process.disconnect();
@@ -1404,6 +1465,14 @@ export function createRunController(optionsValue) {
       }
     }
 
+    function needsUnresumedRecovery(error) {
+      return (
+        error?.unresumedNeedsRecovery === true ||
+        Boolean(error?.unresumedHandle) ||
+        (Array.isArray(error?.unresumed) && error.unresumed.length > 0)
+      );
+    }
+
     function formatUnresumedWarning(jobName, prefix, error) {
       if (Array.isArray(error?.unresumed) && error.unresumed.length > 0) {
         const list = error.unresumed
@@ -1439,7 +1508,7 @@ export function createRunController(optionsValue) {
         try {
           await ctrl.pause();
         } catch (error) {
-          if (Array.isArray(error?.unresumed) && error.unresumed.length > 0) {
+          if (needsUnresumedRecovery(error)) {
             unresumedJobs.add(jobName);
             const message = formatUnresumedWarning(
               jobName,
@@ -1576,10 +1645,7 @@ export function createRunController(optionsValue) {
             ) {
               throw rollbackError;
             }
-            if (
-              Array.isArray(rollbackError?.unresumed) &&
-              rollbackError.unresumed.length > 0
-            ) {
+            if (needsUnresumedRecovery(rollbackError)) {
               desyncJobs.delete(jobName);
               unresumedJobs.add(jobName);
               const message = formatUnresumedWarning(
@@ -1975,6 +2041,8 @@ export async function runHostedWorker(task, options = {}) {
     let stopped = false;
     let settled = false;
     let controlPublished = false;
+    let cgroupHandle = null;
+    let fallbackCleanup = Promise.resolve();
     let killTimer = null;
     const pendingControls = new Map();
 
@@ -1996,6 +2064,10 @@ export async function runHostedWorker(task, options = {}) {
       }
     }
 
+    const controlTimeoutMs = options.cgroupRoot
+      ? CGROUP_CONTROL_BUDGET_MS
+      : CONTROL_TIMEOUT_MS;
+
     function requestControl(action) {
       if (settled || !child?.connected || typeof child.send !== "function") {
         return Promise.reject(controlFailure());
@@ -2003,7 +2075,11 @@ export async function runHostedWorker(task, options = {}) {
       const id = randomUUID();
       return new Promise((resolveControl, rejectControl) => {
         const timer = setTimeout(() => {
-          settleControl(id, (pending) => pending.reject(controlFailure()));
+          const timeoutError = controlFailure();
+          if (action === "pause" && options.cgroupRoot) {
+            timeoutError.unresumedNeedsRecovery = true;
+          }
+          settleControl(id, (pending) => pending.reject(timeoutError));
           const rollbackAction =
             action === "pause" ? "resume" : action === "resume" ? "pause" : null;
           if (rollbackAction !== null && child?.connected) {
@@ -2015,7 +2091,7 @@ export async function runHostedWorker(task, options = {}) {
               });
             } catch {}
           }
-        }, CONTROL_TIMEOUT_MS);
+        }, controlTimeoutMs);
         timer.unref?.();
         pendingControls.set(id, {
           resolve: resolveControl,
@@ -2073,9 +2149,19 @@ export async function runHostedWorker(task, options = {}) {
       if (killTimer === null) {
         const hardKillMs =
           (Number.isSafeInteger(options.killGraceMs) ? options.killGraceMs : 5000) +
-          CONTROL_TIMEOUT_MS +
-          2000;
-        killTimer = setTimeout(() => stopChildProcess(child, "SIGKILL"), hardKillMs);
+          CGROUP_CONTROL_BUDGET_MS +
+          5000;
+        killTimer = setTimeout(() => {
+          if (cgroupHandle !== null) {
+            const handle = cgroupHandle;
+            fallbackCleanup = terminateTaskCgroup(handle, {
+              killGraceMs: options.killGraceMs ?? 5000,
+            })
+              .catch(() => {})
+              .finally(() => removeTaskCgroup(handle).catch(() => {}));
+          }
+          stopChildProcess(child, "SIGKILL");
+        }, hardKillMs);
         killTimer.unref?.();
       }
     }
@@ -2099,6 +2185,10 @@ export async function runHostedWorker(task, options = {}) {
 
     options.signal?.addEventListener("abort", abort, { once: true });
     child.on("message", (message) => {
+      if (message !== null && typeof message === "object" && message.type === "cgroup-created") {
+        cgroupHandle = message.handle ?? null;
+        return;
+      }
       if (
         message !== null &&
         typeof message === "object" &&
@@ -2138,6 +2228,9 @@ export async function runHostedWorker(task, options = {}) {
       if (Array.isArray(message.error?.unresumed)) {
         error.unresumed = message.error.unresumed;
       }
+      if (message.error?.needsRecovery === true) {
+        error.unresumedNeedsRecovery = true;
+      }
       settleControl(message.id, (pending) => pending.reject(error));
     });
     child.once("disconnect", () => rejectControls(controlFailure()));
@@ -2154,10 +2247,39 @@ export async function runHostedWorker(task, options = {}) {
       finishResult(failedResult(stopped ? "stopped" : "spawn_failed", { stderr }));
     });
     child.once("close", (code, signal) => {
-      let value;
-      try {
-        value = JSON.parse(stdout);
-      } catch {
+      void fallbackCleanup.finally(() => {
+        let value;
+        try {
+          value = JSON.parse(stdout);
+        } catch {
+          finishResult(
+            failedResult(stopped ? "stopped" : "worker_error", {
+              stderr,
+              exitCode: code,
+              signal,
+            }),
+          );
+          return;
+        }
+        if (value?.result && typeof value.result === "object") {
+          finishResult(value.result);
+          return;
+        }
+        if (value?.error && typeof value.error === "object") {
+          const error = codedError(
+            typeof value.error.code === "string"
+              ? value.error.code
+              : "WORKER_ERROR",
+            typeof value.error.message === "string"
+              ? value.error.message
+              : "worker failed",
+          );
+          if (Array.isArray(value.error.unresumed)) {
+            error.unresumed = value.error.unresumed;
+          }
+          finishError(error);
+          return;
+        }
         finishResult(
           failedResult(stopped ? "stopped" : "worker_error", {
             stderr,
@@ -2165,34 +2287,7 @@ export async function runHostedWorker(task, options = {}) {
             signal,
           }),
         );
-        return;
-      }
-      if (value?.result && typeof value.result === "object") {
-        finishResult(value.result);
-        return;
-      }
-      if (value?.error && typeof value.error === "object") {
-        const error = codedError(
-          typeof value.error.code === "string"
-            ? value.error.code
-            : "WORKER_ERROR",
-          typeof value.error.message === "string"
-            ? value.error.message
-            : "worker failed",
-        );
-        if (Array.isArray(value.error.unresumed)) {
-          error.unresumed = value.error.unresumed;
-        }
-        finishError(error);
-        return;
-      }
-      finishResult(
-        failedResult(stopped ? "stopped" : "worker_error", {
-          stderr,
-          exitCode: code,
-          signal,
-        }),
-      );
+      });
     });
     child.stdin.on("error", () => {});
     child.stdin.end(
@@ -2201,6 +2296,7 @@ export async function runHostedWorker(task, options = {}) {
         gitDir: options.gitDir ?? null,
         logFile: options.logFile ?? null,
         killGraceMs: options.killGraceMs ?? 5000,
+        cgroupRoot: options.cgroupRoot ?? null,
         ...(options.agentPromptIndex === undefined
           ? {}
           : { agentPromptIndex: options.agentPromptIndex }),
@@ -2256,6 +2352,14 @@ export async function runControlledWorker(
   if (!Object.hasOwn(controlOptions, "controlDir")) {
     throw invalid("control options.controlDir is required");
   }
+  let resolvedCgroupRoot = null;
+  if ((controlOptions.cgroupRoot ?? null) !== null) {
+    const cgroupInfo = await assertCgroupRoot(controlOptions.cgroupRoot, [
+      task.cwd,
+      controlOptions.controlDir,
+    ]);
+    resolvedCgroupRoot = cgroupInfo.rootDir;
+  }
   assertControlDirPaths(controlOptions.controlDir, [task.cwd]);
 
   const onPauseWarning = controlOptions.onPauseWarning ?? null;
@@ -2307,6 +2411,7 @@ export async function runControlledWorker(
       gitDir: workerOptions.gitDir,
       logFile: workerOptions.logFile,
       killGraceMs: workerOptions.killGraceMs,
+      ...(resolvedCgroupRoot !== null ? { cgroupRoot: resolvedCgroupRoot } : {}),
       signal: workerAbort.signal,
       ...(agentPromptIndex === undefined ? {} : { agentPromptIndex }),
       onControl(ctrl) {

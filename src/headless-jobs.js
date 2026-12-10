@@ -33,6 +33,7 @@ import {
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { appendNodePrompt } from "./node-dispatch.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
+import { assertCgroupRoot } from "./cgroup-freeze.js";
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const JOB_KEYS = [
@@ -61,6 +62,7 @@ const RUN_OPTION_KEYS = [
   "onResult",
   "signal",
   "controlDir",
+  "cgroupRoot",
   "onPauseWarning",
 ];
 const DEP_KEYS = ["runWorker", "now", "sleep"];
@@ -443,6 +445,11 @@ function validateRunOptions(value) {
   ) {
     throw invalid("jobs run options.controlDir is invalid");
   }
+  const cgroupRoot = options.cgroupRoot ?? null;
+  if (cgroupRoot !== null && (typeof cgroupRoot !== "string" || cgroupRoot.trim() === "" || cgroupRoot.includes("\0"))) {
+    throw invalid("jobs run options.cgroupRoot is invalid");
+  }
+  if (cgroupRoot !== null && controlDir === null) throw invalid("cgroupRoot requires controlDir");
   const onPauseWarning = options.onPauseWarning ?? null;
   if (onPauseWarning !== null && typeof onPauseWarning !== "function") {
     throw invalid("jobs run options.onPauseWarning is invalid");
@@ -457,6 +464,7 @@ function validateRunOptions(value) {
     onResult,
     signal,
     controlDir,
+    cgroupRoot,
     onPauseWarning,
   };
 }
@@ -729,10 +737,23 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
     ]),
   );
 
+  let resolvedCgroupRoot = null;
+  if (options.cgroupRoot !== null) {
+    const cgroupInfo = await assertCgroupRoot(options.cgroupRoot, [
+      outDir,
+      options.controlDir,
+      ...normalized.jobs.map((job) => job.cwd),
+    ]);
+    resolvedCgroupRoot = cgroupInfo.rootDir;
+  }
+  const effectiveOptions =
+    resolvedCgroupRoot !== null
+      ? { ...options, cgroupRoot: resolvedCgroupRoot }
+      : options;
   if (options.controlDir !== null) {
     return runControlledJobs(
       normalized.jobs,
-      options,
+      effectiveOptions,
       deps,
       depsValue,
       outDir,
@@ -1114,6 +1135,9 @@ async function runControlledJobs(
           result = await worker(materialized.task, {
             signal: jobAbortController.signal,
             gitDir: gitDirs.get(job.name) ?? null,
+            ...(options.cgroupRoot !== null
+              ? { cgroupRoot: options.cgroupRoot }
+              : {}),
             onControl: (ctrl) => controller.setControl(job.name, ctrl),
             ...(useHostedWorker && promptIndex !== undefined
               ? { agentPromptIndex: promptIndex }

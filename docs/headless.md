@@ -62,6 +62,7 @@ node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 | `--kind` + `--project` | 代替`--model`；任务类型由派工者明确填写 | 省略 |
 | `--node` + `--project` | 代替`--kind`；读取节点已登记类型并生成任务说明，见[按计划任务派工](node-dispatch.md) | 省略 |
 | `--control-dir` | 可选控制目录（非符号链接、不与`--cwd`/`--out`重叠）；启用`control`通道 | 省略（不建控制目录） |
+| `--cgroup-root` | 可选、仅Linux；须与`--control-dir`同用，指向用户已委派的cgroup v2严格子目录 | 省略（保持C1路径） |
 
 ## `jobs`：多任务与循环
 
@@ -97,6 +98,7 @@ flowchart LR
 | 循环，总共2小时 | `--repeat 0 --max-time 7200` |
 | 失败就停 | `--stop-on-fail` |
 | 启用运行中控制通道 | `--control-dir /tmp/ctrl1`（目录须在`--out-dir`与所有job的`cwd`之外） |
+| 强化覆盖setsid后台成员 | 追加`--cgroup-root /sys/fs/cgroup/user.slice/.../delegated`；目录须已由用户委派 |
 
 没有提前停止时的总时间（`N`任务数，`C`并发，`R`轮数，`I`间隔，`t̄`平均用时）：
 
@@ -125,23 +127,32 @@ flowchart LR
 ```sh
 node $H run  --cwd /repo --out /tmp/a.txt --control-dir /tmp/ctrl1 -- npm test
 node $H jobs --file jobs.json --out-dir /tmp/run1 --control-dir /tmp/ctrl1
+node $H run --cwd /repo --out /tmp/b.txt --control-dir /tmp/ctrl2 --cgroup-root "$CGROUP_ROOT" -- npm test
+node $H queue start --dir /tmp/q1 --cgroup-root "$CGROUP_ROOT"
 node $H control status --dir /tmp/ctrl1
 node $H control hold   --dir /tmp/ctrl1 [--job NAME]   # run 可省略 --job（等价于 "run"）；jobs 必填
 node $H control resume --dir /tmp/ctrl1 [--job NAME]
+```
+
+委派目录须由用户/管理员预先提供；工具不会调用提权命令。常见的手工准备方式是在用户终端中进入带委派的scope（具体路径由系统配置决定）：
+
+```sh
+systemd-run --user --scope -p Delegate=yes bash
+# 在该shell中选择一个可写的cgroup v2严格子目录作为 CGROUP_ROOT
 ```
 
 | 契约 / 规则 | 说明 |
 | --- | --- |
 | 不传`--control-dir` | `run`与`jobs`完全走原路径，不建控制目录，参数、文件与退出码逐字节不变 |
 | 闭合输出 | `control status`输出`pm.run-control` v1（只读，运行器死亡时返回内存视图`state:"interrupted"`且省略`pausedAt`）；`hold`/`resume`输出`pm.run-control-result` v1 |
-| 闭合错误码 | `INVALID_ARGUMENT`、`INVALID_STATE`、`NOT_FOUND`、`BUSY`（双运行器锁冲突或10秒请求超时）、`CANNOT_PAUSE`、`STALE_CONTROL`（过期`runId`） |
+| 闭合错误码 | `INVALID_ARGUMENT`、`INVALID_STATE`、`NOT_FOUND`、`BUSY`（双运行器锁冲突或10秒请求超时）、`CANNOT_PAUSE`、`STALE_CONTROL`（过期`runId`）、`CGROUP_UNAVAILABLE`（`--cgroup-root`严格校验或迁入失败，不降级） |
 | 跨平台能力 | `jobs`未启动`waiting`↔`held`在**所有平台**可用（不占并发槽、不阻塞其它任务）；**运行中**暂停仅Linux支持，非Linux返回`CANNOT_PAUSE`且任务继续运行 |
 | 并发、轮次与间隔 | 已暂停`running`任务继续占并发槽；本轮有`held`任务时不静默跳轮；`--interval`期间仍响应`control`且保持上轮终态（`hold`/`resume`报`INVALID_STATE`），进入第`r`轮时原子重置 |
 | `--stop-on-fail`与`--max-time` | `--stop-on-fail`将本轮未启动`waiting`/`held`标为`stopped`（不写`results.jsonl`）并继续接受`control resume`；`--max-time`到期恢复并终止全部运行/暂停任务，未启动项标`stopped` |
 | 两次Ctrl-C与`SIGKILL` | 含暂停任务时第1次`SIGINT`/`SIGTERM`仅警告一次、不强杀并可`resume`（`run`若`ok:true`退出`0`），无暂停任务或第2次信号终止并退出`2`；运行器被`SIGKILL`后托管子进程自动`SIGCONT`恢复，不留`T`态进程 |
 | 安全与校验顺序 | 控制目录及内部文件禁用符号链接，不得与`cwd`/`--out`/`--out-dir`重叠或含异物；路径校验与锁早于`outDir`创建和`--out`落盘 |
 
-契约：[T-086](tasks/086-shared-run-control.md)。
+契约：[T-086](tasks/086-shared-run-control.md)、[T-087](tasks/087-cgroup-v2-pause.md)。
 
 ## `queue`：运行中插入任务
 
@@ -211,8 +222,10 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 
 | 类别 | 边界 |
 | --- | --- |
-| 未实现 / 平台边界 | 未传`--control-dir`时`run`/`jobs`不开启控制通道；非Linux上运行中的`run`/`jobs`/`queue`任务均返回`CANNOT_PAUSE`且继续运行（仅`jobs`/`queue`未启动任务全平台可`hold`/`resume`）；`cgroup v2`（二期C2）未实现 |
-| 已知限制 | 既不再是任务后代、又自行切换session的后台程序无法可靠识别，会继续运行；其它任务、队列、监看与用户进程不发信号 |
+| 平台边界 | 未传`--control-dir`时`run`/`jobs`不开启控制通道；非Linux运行中任务返回`CANNOT_PAUSE`；未启动任务仍可保持 |
+| C2严格模式 | 显式`--cgroup-root`时要求Linux、cgroup2fs、可写委派、domain子树及活体迁入/冻融探测；失败报`CGROUP_UNAVAILABLE`，绝不降级或自动提权 |
+| C2范围 | 任务代码经Gate Shim在执行前迁入专属子组，故脱离父进程并`setsid()`的本机后台成员仍可冻融；控制器留在组外 |
+| 安全边界 | cgroup不是同UID恶意进程安全沙箱；任务若可迁出父组或转交远端服务，不能保证全部暂停；外部永久撤销写权限时不能保证解冻 |
 | 已知风险 / 未测 | 暂停可能断开模型或agent网络连接；只实测Claude Code 2.1.340暂停约45秒后正常完成1次，其它agent未测；pi恢复后可能重试或以`model_error`失败 |
 | 已知风险 | 运行中的命令恢复后可能重跑，也可能不重跑但任务仍显示成功；不要暂停有不可重复副作用的命令，验收须核对实际结果 |
 | 已知限制 | 暂停不释放内存；电脑重启后现场丢失 |

@@ -38,6 +38,7 @@ import {
   resumeControlledJob,
   runControlledWorker,
 } from "./run-control.js";
+import { assertCgroupRoot } from "./cgroup-freeze.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
@@ -55,6 +56,7 @@ const PI_RUN_OPTIONS = new Set([
   "sandbox",
   "timeout",
   "control-dir",
+  "cgroup-root",
 ]);
 const COMMAND_RUN_OPTIONS = new Set([
   "cwd",
@@ -62,6 +64,7 @@ const COMMAND_RUN_OPTIONS = new Set([
   "out",
   "timeout",
   "control-dir",
+  "cgroup-root",
 ]);
 const NODE_PROMPT_OPTIONS = new Set(["node", "project", "prompt-file"]);
 const JOB_OPTIONS = new Set([
@@ -72,6 +75,7 @@ const JOB_OPTIONS = new Set([
   "interval",
   "max-time",
   "control-dir",
+  "cgroup-root",
 ]);
 const JOB_FLAGS = new Set(["stop-on-fail"]);
 const CONTROL_STATUS_OPTIONS = new Set(["dir"]);
@@ -81,6 +85,7 @@ const QUEUE_START_OPTIONS = new Set([
   "file",
   "concurrency",
   "max-concurrency",
+  "cgroup-root",
 ]);
 const QUEUE_START_FLAGS = new Set(["exit-when-idle"]);
 const QUEUE_ADD_OPTIONS = new Set(["dir", "file"]);
@@ -100,15 +105,15 @@ function helpPayload() {
     usage: "node src/headless-cli.js <run|node-prompt|jobs|queue|control> [options]",
     commands: {
       run: [
-        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
-        "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
-        "run --node NODE --project ROOT --cwd DIR --mode read-only|write --out FILE [--prompt-file EXTRA] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
-        "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] [--control-dir DIR] -- COMMAND [ARGS...]",
+        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR] [--cgroup-root DIR]",
+        "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR] [--cgroup-root DIR]",
+        "run --node NODE --project ROOT --cwd DIR --mode read-only|write --out FILE [--prompt-file EXTRA] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR] [--cgroup-root DIR]",
+        "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] [--control-dir DIR] [--cgroup-root DIR] -- COMMAND [ARGS...]",
       ],
       "node-prompt": "node-prompt --node NODE --project ROOT [--prompt-file EXTRA]",
-      jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail] [--control-dir DIR]",
+      jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail] [--control-dir DIR] [--cgroup-root DIR]",
       queue: [
-        "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
+        "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle] [--cgroup-root DIR]",
         "queue add --dir DIR --file JOBS.json",
         "queue decide --dir DIR --job NAME --action after|first|drop",
         "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux queue pi bwrap/none, agent, and command tasks)",
@@ -416,6 +421,9 @@ function readJobsDocument(path) {
 
 async function runOne(parsed, deps) {
   const options = parsed.options;
+  if (Object.hasOwn(options, "cgroup-root") && !Object.hasOwn(options, "control-dir")) {
+    throw cliError("INVALID_ARGUMENT", "--cgroup-root requires --control-dir");
+  }
   let task;
   let dispatch = null;
   let gitDir = null;
@@ -495,6 +503,15 @@ async function runOne(parsed, deps) {
   const out = prevalidatedOut ?? prepareOut(options.out, task.cwd);
   let result;
   if (Object.hasOwn(options, "control-dir")) {
+    let resolvedCgroupRoot = null;
+    if (Object.hasOwn(options, "cgroup-root")) {
+      const cgroupInfo = await assertCgroupRoot(options["cgroup-root"], [
+        task.cwd,
+        out,
+        options["control-dir"],
+      ]);
+      resolvedCgroupRoot = cgroupInfo.rootDir;
+    }
     assertControlDirPaths(options["control-dir"], [task.cwd, out]);
     const warningSink = (message) => {
       if (typeof deps.writeWarning === "function") {
@@ -507,7 +524,13 @@ async function runOne(parsed, deps) {
     result = await controlled(
       task,
       { gitDir },
-      { controlDir: options["control-dir"], onPauseWarning: warningSink },
+      {
+        controlDir: options["control-dir"],
+        ...(resolvedCgroupRoot !== null
+          ? { cgroupRoot: resolvedCgroupRoot }
+          : {}),
+        onPauseWarning: warningSink,
+      },
     );
   } else {
     const worker = deps.runWorker ?? runWorker;
@@ -545,6 +568,9 @@ async function runNodePrompt(parsed) {
 
 async function runMany(parsed, deps) {
   const options = parsed.options;
+  if (Object.hasOwn(options, "cgroup-root") && !Object.hasOwn(options, "control-dir")) {
+    throw cliError("INVALID_ARGUMENT", "--cgroup-root requires --control-dir");
+  }
   const source = readJobsDocument(options.file);
   const jobs = validateJobs(source.value, { baseDir: source.baseDir });
   const runner = deps.runJobs ?? runJobs;
@@ -577,6 +603,9 @@ async function runMany(parsed, deps) {
       ...(hasControlDir
         ? {
             controlDir: options["control-dir"],
+            ...(Object.hasOwn(options, "cgroup-root")
+              ? { cgroupRoot: options["cgroup-root"] }
+              : {}),
             onPauseWarning: warningSink,
           }
         : {}),
@@ -667,6 +696,9 @@ async function runQueueCommand(parsed, deps) {
         ? (entry) => deps.writeLine(entry)
         : null,
     signal: deps.signal ?? null,
+    ...(Object.hasOwn(options, "cgroup-root")
+      ? { cgroupRoot: options["cgroup-root"] }
+      : {}),
   };
   if (deps.runQueue === undefined) {
     runOptions.onPauseWarning = (names) => {

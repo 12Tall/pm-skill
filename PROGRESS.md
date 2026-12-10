@@ -5,7 +5,7 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 286 |  |  |  |  |
+| 计划版本 | 292 |  |  |  |  |
 | UTC 日期 | 2026-12-10 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
@@ -13,7 +13,7 @@
 | 节点状态 | 计划中 |  |  |  | 0 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 0 |
-| 节点状态 | 已完成 |  |  |  | 162 |
+| 节点状态 | 已完成 |  |  |  | 166 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
@@ -46,6 +46,10 @@
 | │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | — |
 | │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | — |
 | │&nbsp;&nbsp;└─&nbsp;C1 共享运行控制器独立黑盒验收与双版本全量回归 | 已完成 | — |
+| ├─&nbsp;Linux cgroup v2 进程容器强化暂停（079 §4\.2 C2） | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;冻结 C2 Linux cgroup v2 暂停契约 docs/tasks/087\-cgroup\-v2\-pause\.md | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;实现 src/cgroup\-freeze\.js 与 run/jobs/queue \-\-cgroup\-root 及自测 | 已完成 | — |
+| │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | — |
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |

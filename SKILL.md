@@ -53,8 +53,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | 已实现 | 节假日、自定义工时、个人日历：[排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持`--calendar-file`（甘特统一按顶层时区显示）；默认模式仍固定周一至周五09:00–17:00，所有人相同 |
 | 有限 | [语义提案](docs/node-dispatch.md#语义提案)由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)不理解否定 |
-| 未实现 | 非Linux的运行中暂停；`cgroup v2`与合作式暂停；`run`/`jobs`须显式传`--control-dir`（仅Linux可冻结运行中任务，非Linux仅支持`jobs`未启动保持）；[`queue hold`](docs/headless.md#暂停限制)亦仅支持Linux |
-| 已知限制 | [队列暂停](docs/headless.md#暂停限制)不冻结既不再是任务后代、又自行切换session的后台程序；agent连接恢复未逐一实测 |
+| 已实现 | Linux cgroup v2强化暂停：`run`/`jobs --control-dir --cgroup-root DIR`及`queue start --cgroup-root DIR`使用用户已委派目录；严格失败不降级、不提权 |
+| 未实现 | 非Linux的运行中暂停；合作式暂停；非Linux仅支持`jobs`/`queue`未启动保持 |
+| 已知限制 | cgroup不是同UID恶意进程安全沙箱；远端事务不暂停；外部永久撤销权限时非特权进程不能保证解冻；未启用C2时仍受session范围限制 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
 | 未测 | Antigravity CLI 1.5.26的发现、派工、队列暂停、70%实际触发和新session使用现场继续；见[宿主](docs/runtime-onboarding.md#未测范围)与[压缩限制](docs/compaction-limit.md#限制) |
 | 未测 | Windows、macOS、Codex及三宿主以外宿主；见[README索引](README.md#还不能做什么) |
@@ -276,7 +277,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
-| 运行控制 | `run`/`jobs --control-dir DIR`与`control status\|hold\|resume --dir DIR [--job NAME]`，及Linux `queue`暂停：Linux冻结pi（`bwrap`/`none`）、agent及其它命令的进程范围并显示`pausedAt`，非Linux运行中`hold`报`CANNOT_PAUSE`（`jobs`/`queue`未启动保持全平台支持）；见[暂停限制](docs/headless.md#暂停限制) |
+| 运行控制 | `run`/`jobs --control-dir DIR [--cgroup-root DIR]`与`control status\|hold\|resume --dir DIR [--job NAME]`，以及`queue start [--cgroup-root DIR]`；C2须显式给出已委派Linux cgroup v2目录，未给时保持C1；非Linux运行中`hold`报`CANNOT_PAUSE` |
 
 | 智能体职责 | 时机 |
 | --- | --- |
