@@ -25,8 +25,8 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [计划树网页](docs/html-view.md)（只读） | `src/html-cli.js export` |
 | [仓库文件网页](docs/repo-view.md)（只读） | `src/html-cli.js repo` |
-| [甘特网页](docs/gantt-view.md)（只读；默认按本地工作周自动估算日期，不是承诺） | `src/html-cli.js gantt` |
-| [本地工作周、依赖、负责人和并行排期](docs/schedule.md)（只读估算，不是承诺） | `src/schedule-cli.js plan` |
+| [甘特网页](docs/gantt-view.md)（只读；支持本地工作周与自定义工作日历，不是承诺） | `src/html-cli.js gantt` |
+| [本地工作周或自定义工作日历、依赖、负责人和并行排期](docs/schedule.md)（只读估算，不是承诺） | `src/schedule-cli.js plan` |
 | [数据库ER网页](docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
@@ -51,7 +51,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 类别 | 限制 |
 | --- | --- |
-| 未实现 | [节假日、自定义工时、个人日历](docs/schedule.md#限制)；默认固定周一至周五09:00–17:00，所有人相同 |
+| 已实现 | 节假日、自定义工时、个人日历：[排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持`--calendar-file`（甘特统一按顶层时区显示）；默认模式仍固定周一至周五09:00–17:00，所有人相同 |
 | 有限 | [语义提案](docs/node-dispatch.md#语义提案)由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)不理解否定 |
 | 未实现 | `run`/`jobs`及非Linux任务的运行中暂停；只有Linux的[`queue hold`](docs/headless.md#暂停限制) |
 | 已知限制 | [队列暂停](docs/headless.md#暂停限制)不冻结既不再是任务后代、又自行切换session的后台程序；agent连接恢复未逐一实测 |

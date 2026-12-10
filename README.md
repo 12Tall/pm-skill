@@ -59,7 +59,7 @@ flowchart LR
 
 ## 还不能做什么
 
-[补齐设计草案](docs/designs/079-capability-completion.md)：逐项方案、验收条件与建议顺序；尚未实施，不改变下表现状。
+[补齐设计文档](docs/designs/079-capability-completion.md)：基线9行缺口的方案、验收条件与建议顺序；A（日历）、B（语义类型提案，有限交付）、F（只读预检CLI）已实施，其余尚未实施，实际现状以下表为准。
 
 | 类别 | 能力 / 范围 | 现状 |
 | --- | --- | --- |
