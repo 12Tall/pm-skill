@@ -31,6 +31,13 @@ import {
   validateKindTask,
   validateTask,
 } from "./headless.js";
+import {
+  assertControlDirPaths,
+  controlStatus,
+  holdControlledJob,
+  resumeControlledJob,
+  runControlledWorker,
+} from "./run-control.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 
@@ -47,8 +54,15 @@ const PI_RUN_OPTIONS = new Set([
   "cli",
   "sandbox",
   "timeout",
+  "control-dir",
 ]);
-const COMMAND_RUN_OPTIONS = new Set(["cwd", "prompt-file", "out", "timeout"]);
+const COMMAND_RUN_OPTIONS = new Set([
+  "cwd",
+  "prompt-file",
+  "out",
+  "timeout",
+  "control-dir",
+]);
 const NODE_PROMPT_OPTIONS = new Set(["node", "project", "prompt-file"]);
 const JOB_OPTIONS = new Set([
   "file",
@@ -57,8 +71,11 @@ const JOB_OPTIONS = new Set([
   "repeat",
   "interval",
   "max-time",
+  "control-dir",
 ]);
 const JOB_FLAGS = new Set(["stop-on-fail"]);
+const CONTROL_STATUS_OPTIONS = new Set(["dir"]);
+const CONTROL_JOB_OPTIONS = new Set(["dir", "job"]);
 const QUEUE_START_OPTIONS = new Set([
   "dir",
   "file",
@@ -80,22 +97,27 @@ function cliError(code, message) {
 
 function helpPayload() {
   return {
-    usage: "node src/headless-cli.js <run|node-prompt|jobs|queue> [options]",
+    usage: "node src/headless-cli.js <run|node-prompt|jobs|queue|control> [options]",
     commands: {
       run: [
-        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
-        "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
-        "run --node NODE --project ROOT --cwd DIR --mode read-only|write --out FILE [--prompt-file EXTRA] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS]",
-        "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] -- COMMAND [ARGS...]",
+        "run --cwd DIR --out FILE --model P/ID --mode read-only|write --prompt-file FILE [--effort low|medium|high|xhigh|max] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
+        "run --cwd DIR --out FILE --kind KIND --project ROOT --mode read-only|write --prompt-file FILE [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
+        "run --node NODE --project ROOT --cwd DIR --mode read-only|write --out FILE [--prompt-file EXTRA] [--cli pi] [--sandbox bwrap|none] [--timeout SECONDS] [--control-dir DIR]",
+        "run --cwd DIR --out FILE [--prompt-file FILE] [--timeout SECONDS] [--control-dir DIR] -- COMMAND [ARGS...]",
       ],
       "node-prompt": "node-prompt --node NODE --project ROOT [--prompt-file EXTRA]",
-      jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail]",
+      jobs: "jobs --file JOBS.json --out-dir DIR [--concurrency N] [--repeat N] [--interval SECONDS] [--max-time SECONDS] [--stop-on-fail] [--control-dir DIR]",
       queue: [
         "queue start --dir DIR [--file JOBS.json] [--concurrency N|auto] [--max-concurrency N] [--exit-when-idle]",
         "queue add --dir DIR --file JOBS.json",
         "queue decide --dir DIR --job NAME --action after|first|drop",
-        "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux queue pi bwrap/none, agent, and command tasks; not run/jobs)",
+        "queue hold|resume|retry --dir DIR --job NAME (running pause: Linux queue pi bwrap/none, agent, and command tasks)",
         "queue status --dir DIR",
+      ],
+      control: [
+        "control status --dir DIR",
+        "control hold --dir DIR [--job NAME]",
+        "control resume --dir DIR [--job NAME]",
       ],
     },
   };
@@ -229,6 +251,24 @@ function parseQueue(argv) {
   );
 }
 
+function parseControl(argv) {
+  const subcommand = argv[1];
+  if (subcommand === "status") {
+    const options = parseOptionPairs(argv.slice(2), CONTROL_STATUS_OPTIONS);
+    requireOptions(options, ["dir"]);
+    return { command: "control", subcommand, options };
+  }
+  if (subcommand === "hold" || subcommand === "resume") {
+    const options = parseOptionPairs(argv.slice(2), CONTROL_JOB_OPTIONS);
+    requireOptions(options, ["dir"]);
+    return { command: "control", subcommand, options };
+  }
+  throw cliError(
+    "INVALID_ARGUMENT",
+    unknownCommandMessage(["status", "hold", "resume"], "unknown control command"),
+  );
+}
+
 function parseArguments(argv) {
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "help")) {
     return { help: true };
@@ -248,9 +288,10 @@ function parseArguments(argv) {
     return { command: "jobs", options };
   }
   if (argv[0] === "queue") return parseQueue(argv);
+  if (argv[0] === "control") return parseControl(argv);
   throw cliError(
     "INVALID_ARGUMENT",
-    unknownCommandMessage(["run", "node-prompt", "jobs", "queue"]),
+    unknownCommandMessage(["run", "node-prompt", "jobs", "queue", "control"]),
   );
 }
 
@@ -452,8 +493,26 @@ async function runOne(parsed, deps) {
   }
 
   const out = prevalidatedOut ?? prepareOut(options.out, task.cwd);
-  const worker = deps.runWorker ?? runWorker;
-  const result = await worker(task, { gitDir });
+  let result;
+  if (Object.hasOwn(options, "control-dir")) {
+    assertControlDirPaths(options["control-dir"], [task.cwd, out]);
+    const warningSink = (message) => {
+      if (typeof deps.writeWarning === "function") {
+        deps.writeWarning(`${message}\n`);
+      } else {
+        process.stderr.write(`${message}\n`);
+      }
+    };
+    const controlled = deps.runControlledWorker ?? runControlledWorker;
+    result = await controlled(
+      task,
+      { gitDir },
+      { controlDir: options["control-dir"], onPauseWarning: warningSink },
+    );
+  } else {
+    const worker = deps.runWorker ?? runWorker;
+    result = await worker(task, { gitDir });
+  }
   if (!result.ok) {
     return { result: publicResult(result, out, dispatch), exitCode: 2 };
   }
@@ -489,6 +548,14 @@ async function runMany(parsed, deps) {
   const source = readJobsDocument(options.file);
   const jobs = validateJobs(source.value, { baseDir: source.baseDir });
   const runner = deps.runJobs ?? runJobs;
+  const hasControlDir = Object.hasOwn(options, "control-dir");
+  const warningSink = (message) => {
+    if (typeof deps.writeWarning === "function") {
+      deps.writeWarning(`${message}\n`);
+    } else {
+      process.stderr.write(`${message}\n`);
+    }
+  };
   const result = await runner(
     jobs,
     {
@@ -507,6 +574,12 @@ async function runMany(parsed, deps) {
           ? (entry) => deps.writeLine(entry)
           : null,
       signal: deps.signal ?? null,
+      ...(hasControlDir
+        ? {
+            controlDir: options["control-dir"],
+            onPauseWarning: warningSink,
+          }
+        : {}),
     },
     {
       ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
@@ -624,12 +697,34 @@ async function runQueueCommand(parsed, deps) {
   };
 }
 
+async function runControlCommand(parsed, deps) {
+  const { subcommand, options } = parsed;
+  if (subcommand === "status") {
+    const status = (deps.controlStatus ?? controlStatus)(options.dir);
+    return { result: status, exitCode: 0 };
+  }
+  const jobOptions = Object.hasOwn(options, "job") ? { job: options.job } : {};
+  if (subcommand === "hold") {
+    const result = await (deps.holdControlledJob ?? holdControlledJob)(
+      options.dir,
+      jobOptions,
+    );
+    return { result, exitCode: 0 };
+  }
+  const result = await (deps.resumeControlledJob ?? resumeControlledJob)(
+    options.dir,
+    jobOptions,
+  );
+  return { result, exitCode: 0 };
+}
+
 export async function run(argv, deps = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return { result: helpPayload(), exitCode: 0 };
   if (parsed.command === "run") return runOne(parsed, deps);
   if (parsed.command === "node-prompt") return runNodePrompt(parsed);
   if (parsed.command === "jobs") return runMany(parsed, deps);
+  if (parsed.command === "control") return runControlCommand(parsed, deps);
   return runQueueCommand(parsed, deps);
 }
 

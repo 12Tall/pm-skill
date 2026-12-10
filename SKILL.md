@@ -53,7 +53,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | 已实现 | 节假日、自定义工时、个人日历：[排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持`--calendar-file`（甘特统一按顶层时区显示）；默认模式仍固定周一至周五09:00–17:00，所有人相同 |
 | 有限 | [语义提案](docs/node-dispatch.md#语义提案)由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)不理解否定 |
-| 未实现 | `run`/`jobs`及非Linux任务的运行中暂停；只有Linux的[`queue hold`](docs/headless.md#暂停限制) |
+| 未实现 | 非Linux的运行中暂停；`cgroup v2`与合作式暂停；`run`/`jobs`须显式传`--control-dir`（仅Linux可冻结运行中任务，非Linux仅支持`jobs`未启动保持）；[`queue hold`](docs/headless.md#暂停限制)亦仅支持Linux |
 | 已知限制 | [队列暂停](docs/headless.md#暂停限制)不冻结既不再是任务后代、又自行切换session的后台程序；agent连接恢复未逐一实测 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
 | 未测 | Antigravity CLI 1.5.26的发现、派工、队列暂停、70%实际触发和新session使用现场继续；见[宿主](docs/runtime-onboarding.md#未测范围)与[压缩限制](docs/compaction-limit.md#限制) |
@@ -276,7 +276,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
-| 队列暂停 | Linux `queue`可冻结pi（`bwrap`/`none`）、agent及其它命令的任务进程范围；`state`仍为`running`并显示`pausedAt`；见[暂停限制](docs/headless.md#暂停限制) |
+| 运行控制 | `run`/`jobs --control-dir DIR`与`control status\|hold\|resume --dir DIR [--job NAME]`，及Linux `queue`暂停：Linux冻结pi（`bwrap`/`none`）、agent及其它命令的进程范围并显示`pausedAt`，非Linux运行中`hold`报`CANNOT_PAUSE`（`jobs`/`queue`未启动保持全平台支持）；见[暂停限制](docs/headless.md#暂停限制) |
 
 | 智能体职责 | 时机 |
 | --- | --- |

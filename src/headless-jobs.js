@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
+  agentPromptIndexOf,
   assertAgentModeSupported,
   assertAgentSandboxSupported,
   assertKindHeadless,
@@ -24,6 +25,11 @@ import {
   validateKindTask,
   validateTask,
 } from "./headless.js";
+import {
+  assertControlDirPaths,
+  createRunController,
+  runHostedWorker,
+} from "./run-control.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { appendNodePrompt } from "./node-dispatch.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
@@ -54,6 +60,8 @@ const RUN_OPTION_KEYS = [
   "stopOnFail",
   "onResult",
   "signal",
+  "controlDir",
+  "onPauseWarning",
 ];
 const DEP_KEYS = ["runWorker", "now", "sleep"];
 const MAX_TIMER_SECONDS = 2_147_483;
@@ -426,6 +434,19 @@ function validateRunOptions(value) {
   if (signal !== null && !isAbortSignal(signal)) {
     throw invalid("jobs run options.signal is invalid");
   }
+  const controlDir = options.controlDir ?? null;
+  if (
+    controlDir !== null &&
+    (typeof controlDir !== "string" ||
+      controlDir.trim().length === 0 ||
+      controlDir.includes("\0"))
+  ) {
+    throw invalid("jobs run options.controlDir is invalid");
+  }
+  const onPauseWarning = options.onPauseWarning ?? null;
+  if (onPauseWarning !== null && typeof onPauseWarning !== "function") {
+    throw invalid("jobs run options.onPauseWarning is invalid");
+  }
   return {
     outDir: options.outDir,
     concurrency,
@@ -435,6 +456,8 @@ function validateRunOptions(value) {
     stopOnFail,
     onResult,
     signal,
+    controlDir,
+    onPauseWarning,
   };
 }
 
@@ -705,6 +728,18 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
         : null,
     ]),
   );
+
+  if (options.controlDir !== null) {
+    return runControlledJobs(
+      normalized.jobs,
+      options,
+      deps,
+      depsValue,
+      outDir,
+      gitDirs,
+    );
+  }
+
   const startedAt = clockMilliseconds(deps.now);
   const deadline = options.maxTimeSeconds === null
     ? null
@@ -898,6 +933,367 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
     process.removeListener("SIGTERM", hostSignal);
     options.signal?.removeEventListener("abort", externalSignal);
     closeSync(resultsFd);
+  }
+
+  return { summary: { rounds, completed, failed, stoppedBy } };
+}
+
+async function runControlledJobs(
+  jobs,
+  options,
+  deps,
+  rawDeps,
+  outDir,
+  gitDirs,
+) {
+  assertControlDirPaths(options.controlDir, [
+    outDir,
+    ...jobs.map((job) => job.cwd),
+  ]);
+  const controller = createRunController({
+    controlDir: options.controlDir,
+    mode: "jobs",
+    jobNames: jobs.map((job) => job.name),
+    ...(options.onPauseWarning !== null
+      ? { onPauseWarning: options.onPauseWarning }
+      : {}),
+    now: deps.now,
+  });
+
+  const useHostedWorker = !Object.hasOwn(rawDeps, "runWorker");
+  let resultsFd = null;
+  const activeControllers = new Set();
+  let waitController = null;
+  let deadlineController = null;
+  let deadlineFinished = false;
+  let stoppedBy = null;
+  let abortingRunning = false;
+  let pauseWarned = false;
+  let signalCount = 0;
+  let completed = 0;
+  let failed = 0;
+  let rounds = 0;
+  let wakeDirty = false;
+  let wakeResolve = null;
+
+  function triggerWake() {
+    wakeDirty = true;
+    if (wakeResolve !== null) {
+      const resolveWake = wakeResolve;
+      wakeResolve = null;
+      resolveWake({ type: "wake" });
+    }
+  }
+
+  function waitForWake() {
+    if (wakeDirty) {
+      wakeDirty = false;
+      return Promise.resolve({ type: "wake" });
+    }
+    return new Promise((resolvePromise) => {
+      wakeResolve = resolvePromise;
+    });
+  }
+
+  function emitPauseWarningOnce(names) {
+    if (pauseWarned || names.length === 0) return;
+    pauseWarned = true;
+    const message = `Paused jobs: ${names.join(", ")}; run control resume or press Ctrl-C again to stop.`;
+    if (options.onPauseWarning !== null) {
+      options.onPauseWarning(message);
+    } else {
+      process.stderr.write(`${message}\n`);
+    }
+  }
+
+  function requestStop(reason, abortRunning) {
+    const firstStop = stoppedBy === null;
+    if (firstStop) stoppedBy = reason;
+    const newlyAborting = abortRunning && !abortingRunning;
+    if (newlyAborting) {
+      abortingRunning = true;
+      for (const abortCtrl of activeControllers) abortCtrl.abort();
+    }
+    if (firstStop || newlyAborting) {
+      waitController?.abort();
+      triggerWake();
+    }
+  }
+
+  const startedAt = clockMilliseconds(deps.now);
+  const deadline =
+    options.maxTimeSeconds === null
+      ? null
+      : startedAt + options.maxTimeSeconds * 1000;
+
+  function checkDeadline() {
+    if (!abortingRunning && deadline !== null && clockMilliseconds(deps.now) >= deadline) {
+      requestStop("max-time", true);
+    }
+  }
+
+  const hostSignal = () => {
+    signalCount += 1;
+    if (signalCount === 1) {
+      const paused = controller.pausedJobNames();
+      if (paused.length > 0) {
+        requestStop("signal", false);
+        emitPauseWarningOnce(paused);
+        return;
+      }
+    }
+    requestStop("signal", true);
+  };
+  const externalSignal = () => requestStop("signal", true);
+  const unsubscribeWake = controller.onWake(triggerWake);
+
+  try {
+    mkdirSync(outDir, { mode: 0o700 });
+    chmodSync(outDir, 0o700);
+    resultsFd = openResults(join(outDir, "results.jsonl"));
+
+    process.on("SIGINT", hostSignal);
+    process.on("SIGTERM", hostSignal);
+    options.signal?.addEventListener("abort", externalSignal, { once: true });
+    if (options.signal?.aborted) externalSignal();
+
+    if (deadline !== null && stoppedBy === null) {
+      const remaining = options.maxTimeSeconds * 1000;
+      if (remaining === 0) {
+        requestStop("max-time", true);
+      } else {
+        deadlineController = new AbortController();
+        Promise.resolve()
+          .then(() => deps.sleep(remaining, { signal: deadlineController.signal }))
+          .then(() => {
+            if (!deadlineFinished && !deadlineController.signal.aborted) {
+              requestStop("max-time", true);
+            }
+          })
+          .catch((error) => {
+            if (
+              !deadlineController.signal.aborted &&
+              error?.name !== "AbortError"
+            ) {
+              requestStop("max-time", true);
+            }
+          });
+      }
+    }
+
+    async function waitBetweenRounds() {
+      if (options.intervalSeconds <= 0 || stoppedBy !== null) return;
+      waitController = new AbortController();
+      try {
+        await deps.sleep(options.intervalSeconds * 1000, {
+          signal: waitController.signal,
+        });
+      } catch (error) {
+        if (!waitController.signal.aborted && error?.name !== "AbortError") {
+          throw error;
+        }
+      } finally {
+        waitController = null;
+      }
+      checkDeadline();
+    }
+
+    async function executeJob(job, round, roundDir, jobAbortController) {
+      const taskStarted = clockMilliseconds(deps.now);
+      const materialized = materializeTask(job);
+      let result;
+      if (materialized.task === null) {
+        result = failedResult(
+          materialized.reason,
+          Math.max(0, clockMilliseconds(deps.now) - taskStarted),
+        );
+      } else {
+        try {
+          const promptIndex = agentPromptIndexOf(materialized.task);
+          const worker = useHostedWorker ? runHostedWorker : deps.runWorker;
+          result = await worker(materialized.task, {
+            signal: jobAbortController.signal,
+            gitDir: gitDirs.get(job.name) ?? null,
+            onControl: (ctrl) => controller.setControl(job.name, ctrl),
+            ...(useHostedWorker && promptIndex !== undefined
+              ? { agentPromptIndex: promptIndex }
+              : {}),
+          });
+        } catch (error) {
+          result = failedResult(
+            thrownReason(error),
+            Math.max(0, clockMilliseconds(deps.now) - taskStarted),
+          );
+        } finally {
+          controller.setControl(job.name, null);
+        }
+      }
+
+      await controller.markJobFinished(job.name, result);
+
+      const out = join(roundDir, `${job.name}.txt`);
+      writeFileSync(out, typeof result.text === "string" ? result.text : "", {
+        encoding: "utf8",
+        flag: "wx",
+        mode: 0o600,
+      });
+      chmodSync(out, 0o600);
+      const stderr = typeof result.stderr === "string" ? result.stderr : "";
+      if (stderr.length > 0) {
+        const stderrOut = join(roundDir, `${job.name}.stderr.txt`);
+        writeFileSync(stderrOut, stderr.slice(-4000), {
+          encoding: "utf8",
+          flag: "wx",
+          mode: 0o600,
+        });
+        chmodSync(stderrOut, 0o600);
+      }
+      const visible = publicResult(round, job, result, out);
+      writeSync(resultsFd, `${JSON.stringify(visible)}\n`);
+      if (options.onResult !== null) await options.onResult(visible);
+      if (visible.ok) completed += 1;
+      else failed += 1;
+      if (!visible.ok && options.stopOnFail) {
+        requestStop("fail", false);
+        const paused = controller.pausedJobNames();
+        if (paused.length > 0) emitPauseWarningOnce(paused);
+      }
+      return visible;
+    }
+
+    while (stoppedBy === null) {
+      if (options.repeat !== 0 && rounds >= options.repeat) {
+        stoppedBy = "repeat";
+        break;
+      }
+      checkDeadline();
+      if (stoppedBy !== null) break;
+
+      const round = rounds + 1;
+      if (round > 1) await controller.beginRound(round);
+      const roundDir = join(outDir, `round-${round}`);
+      mkdirSync(roundDir, { mode: 0o700 });
+      chmodSync(roundDir, 0o700);
+
+      const active = new Map();
+      const launched = new Set();
+      let finishedInRound = 0;
+      let roundHadStoppedTask = false;
+
+      function launch(index) {
+        const job = jobs[index];
+        const jobAbortController = new AbortController();
+        activeControllers.add(jobAbortController);
+        const promise = executeJob(job, round, roundDir, jobAbortController)
+          .then((result) => {
+            if (result.reason === "stopped") roundHadStoppedTask = true;
+            return { type: "settled", index, result };
+          })
+          .finally(() => {
+            active.delete(index);
+            activeControllers.delete(jobAbortController);
+            finishedInRound += 1;
+            triggerWake();
+          });
+        active.set(index, promise);
+      }
+
+      async function markRemainingUnstartedStopped() {
+        const states = controller.jobStates();
+        const unstarted = [];
+        for (let index = 0; index < jobs.length; index += 1) {
+          if (launched.has(index)) continue;
+          const state = states.get(jobs[index].name);
+          if (state === "waiting" || state === "held") {
+            unstarted.push(jobs[index].name);
+          }
+        }
+        if (unstarted.length > 0) {
+          roundHadStoppedTask = true;
+          await controller.markJobsStopped(unstarted);
+        }
+      }
+
+      while (true) {
+        wakeDirty = false;
+        checkDeadline();
+
+        if (stoppedBy !== null) {
+          await markRemainingUnstartedStopped();
+          if (!abortingRunning) {
+            const paused = controller.pausedJobNames();
+            if (paused.length > 0) emitPauseWarningOnce(paused);
+          }
+          if (active.size === 0) break;
+          await Promise.race([...active.values(), waitForWake()]);
+          continue;
+        }
+
+        const states = controller.jobStates();
+        for (let index = 0; index < jobs.length; index += 1) {
+          if (stoppedBy !== null) break;
+          if (active.size >= options.concurrency) break;
+          if (launched.has(index)) continue;
+          const job = jobs[index];
+          if (states.get(job.name) !== "waiting") continue;
+          const transitioned = await controller.markJobRunning(job.name);
+          if (!transitioned) continue;
+          launched.add(index);
+          if (stoppedBy !== null) {
+            roundHadStoppedTask = true;
+            await controller.markJobsStopped([job.name]);
+            break;
+          }
+          launch(index);
+        }
+
+        if (stoppedBy !== null) continue;
+
+        const nextStates = controller.jobStates();
+        const hasWaiting = jobs.some(
+          (job, idx) => !launched.has(idx) && nextStates.get(job.name) === "waiting",
+        );
+        const hasHeld = jobs.some(
+          (job, idx) => !launched.has(idx) && nextStates.get(job.name) === "held",
+        );
+
+        if (active.size === 0 && !hasWaiting && !hasHeld) {
+          break;
+        }
+        if (hasWaiting && active.size < options.concurrency) {
+          continue;
+        }
+        if (active.size > 0) {
+          await Promise.race([...active.values(), waitForWake()]);
+        } else {
+          await waitForWake();
+        }
+      }
+
+      if (finishedInRound === jobs.length && !roundHadStoppedTask) {
+        rounds += 1;
+      }
+      if (stoppedBy !== null) break;
+      if (options.repeat !== 0 && rounds >= options.repeat) {
+        stoppedBy = "repeat";
+        break;
+      }
+      await waitBetweenRounds();
+    }
+    if (stoppedBy !== null && stoppedBy !== "repeat") {
+      await controller.markJobsStopped(jobs.map((job) => job.name));
+    }
+  } finally {
+    unsubscribeWake();
+    deadlineFinished = true;
+    deadlineController?.abort();
+    waitController?.abort();
+    for (const abortCtrl of activeControllers) abortCtrl.abort();
+    process.removeListener("SIGINT", hostSignal);
+    process.removeListener("SIGTERM", hostSignal);
+    options.signal?.removeEventListener("abort", externalSignal);
+    if (resultsFd !== null) closeSync(resultsFd);
+    await controller.finalize();
   }
 
   return { summary: { rounds, completed, failed, stoppedBy } };

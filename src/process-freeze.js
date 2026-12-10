@@ -151,13 +151,44 @@ function taskProcessScope(rootIdentity) {
 
   const ownsSession = capturedSessionId === rootIdentity.pid;
   if (ownsSession) {
+    const sessionExtras = new Map();
     for (const processInfo of processes.values()) {
       if (processInfo.sessionId !== capturedSessionId) continue;
       if (!startsAtOrAfter(processInfo.startTime, rootIdentity.startTime)) {
         throw cannotPause("task process session could not be verified");
       }
       const key = `${processInfo.pid}:${processInfo.startTime}`;
-      if (!entries.has(key)) entries.set(key, { ...processInfo, depth: 0 });
+      if (!entries.has(key)) {
+        sessionExtras.set(processInfo.pid, { ...processInfo });
+      }
+    }
+    if (sessionExtras.size > 0) {
+      const byPid = new Map();
+      for (const entry of entries.values()) byPid.set(entry.pid, entry);
+      for (const [pid, info] of sessionExtras) byPid.set(pid, info);
+      const depthOf = (pid, visiting = new Set()) => {
+        const existing = byPid.get(pid);
+        if (!existing) return -1;
+        if (typeof existing.depth === "number") return existing.depth;
+        if (visiting.has(pid)) return 0;
+        visiting.add(pid);
+        const parent =
+          existing.ppid !== pid ? byPid.get(existing.ppid) ?? null : null;
+        const parentDepth =
+          parent !== null && startsAtOrAfter(existing.startTime, parent.startTime)
+            ? depthOf(parent.pid, visiting)
+            : -1;
+        const depth = parentDepth + 1;
+        existing.depth = depth;
+        return depth;
+      };
+      for (const processInfo of sessionExtras.values()) {
+        const depth = depthOf(processInfo.pid);
+        entries.set(`${processInfo.pid}:${processInfo.startTime}`, {
+          ...processInfo,
+          depth,
+        });
+      }
     }
   }
 
@@ -212,8 +243,38 @@ function signalIdentity(entry, signal, rootIdentity = null) {
   }
 }
 
-function resumeEntries(entries, { ignoreErrors = false } = {}) {
+function unresumedList(entries) {
+  const seen = new Map();
+  for (const entry of entries) {
+    seen.set(`${entry.pid}:${entry.startTime}`, entry);
+  }
+  const deduped = [...seen.values()].sort(
+    (left, right) => left.pid - right.pid || left.startTime.localeCompare(right.startTime),
+  );
+  return {
+    entries: deduped,
+    identities: deduped.map((entry) => ({
+      pid: entry.pid,
+      startTime: entry.startTime,
+    })),
+  };
+}
+
+function attachUnresumedDiagnostics(error, unresumedEntries, root = null) {
+  if (unresumedEntries.length === 0) return error;
+  const { entries, identities } = unresumedList(unresumedEntries);
+  error.unresumed = identities;
+  error.unresumedHandle = {
+    root: root === null ? null : { ...root },
+    processes: entries.map((entry) => ({ ...entry })),
+    stoppedByUs: entries.map((entry) => ({ ...entry })),
+  };
+  return error;
+}
+
+function resumeEntries(entries, { ignoreErrors = false, root = null } = {}) {
   let firstError = null;
+  const unresumed = [];
   const ordered = [...entries].sort(
     (left, right) => right.depth - left.depth || left.pid - right.pid,
   );
@@ -222,11 +283,17 @@ function resumeEntries(entries, { ignoreErrors = false } = {}) {
       signalIdentity(entry, "SIGCONT");
     } catch (error) {
       firstError ??= error;
+      unresumed.push(entry);
     }
   }
   if (firstError !== null && !ignoreErrors) {
-    throw cannotPause("process tree could not be resumed");
+    throw attachUnresumedDiagnostics(
+      cannotPause("process tree could not be resumed"),
+      unresumed,
+      root,
+    );
   }
+  return unresumed;
 }
 
 function mergeEntries(...groups) {
@@ -361,9 +428,14 @@ export async function freezeProcessTree(
     }
     throw cannotPause("process tree could not be completely frozen within 3 seconds");
   } catch (error) {
-    resumeEntries(stoppedByUs.values(), { ignoreErrors: true });
-    if (error?.code === "CANNOT_PAUSE") throw error;
-    throw cannotPause("process tree could not be completely frozen");
+    const unresumed = resumeEntries(stoppedByUs.values(), {
+      ignoreErrors: true,
+      root: identity,
+    });
+    const thrown = error?.code === "CANNOT_PAUSE"
+      ? error
+      : cannotPause("process tree could not be completely frozen");
+    throw attachUnresumedDiagnostics(thrown, unresumed, identity);
   }
 }
 
@@ -384,7 +456,9 @@ function completeHandleEntries(handle) {
 
 export function resumeProcessTree(handle, { ownedOnly = false } = {}) {
   validateHandle(handle);
-  resumeEntries(ownedOnly ? handle.stoppedByUs : completeHandleEntries(handle));
+  resumeEntries(ownedOnly ? handle.stoppedByUs : completeHandleEntries(handle), {
+    root: handle.root ?? null,
+  });
 }
 
 export function signalProcessTree(handle, signal) {

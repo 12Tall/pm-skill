@@ -2,7 +2,7 @@
 
 - 全部可执行项目代码使用 JavaScript（ESM / Node.js）；不写 TypeScript、Python，不引入不必要依赖。
 - 先读 `README.md` 的“本项目自管理”与 `SKILL.md`，再用已审查CLI读取目标项目现有数据库的需求来源、tree/brief/next。原需求全文为本机输入 `O-REQ-SOURCE-6D2C54BAE13A`，统一映射为 `O-UNIFIED-TASK-MAP`；没有本库的克隆按上手指南确认建档，不复制开发库或重放旧批次。已确认事实、设计建议、待确认问题必须分开。
-- Google + Claude 混合开发授权（`U-RUNTIME-V3-HYBRID-20261210`、`U-RUNTIME-V3-AGY-WRITE-20261210`）：运行配置第 3 版 `revision 6` 覆盖 `antigravity-cli`、`claude-code`、`pi` 三宿主，登记 `agents.agy`（`read-only`/`write` 非交互命令，启用 `agy --sandbox`）；`write` 为 `via: agent`（`agy`、`anthropic/claude-sonnet-5-5` `high`），其余 7 类为 `via: host`（`understand`/`design`/`confirm`：`anthropic/claude-opus-5-5` `high`；`plan`/`test`：`google/gemini-4-neon` `high`；`review`：`google/gemini-4-neon` `xhigh`；`conclude`：`google/gemini-4-carbon` `medium`；`evolution: null`）；不再派 pi 的 sol/astra。这是本项目开发授权，不代替技能最终用户的首次确认。
+- 全系 Gemini 无头 CLI 开发授权（`U-RUNTIME-V3-GEMINI-AGY-20261210`）：运行配置第 3 版 `revision 9` 覆盖 `antigravity-cli`、`claude-code`、`pi` 三宿主，登记 `agents.agy`（`read-only`/`write` 非交互命令，启用 `agy --sandbox`），`evolution: null`；子任务 4 类走 `via: agent`（`agy`：`write`/`test` 用 `google/gemini-4-neon` `low`，`review` 用 `google/gemini-4-neon` `high`，`conclude` 用 `google/gemini-4-carbon` `low`），主会话 4 类走 `via: host`（`understand`/`plan`/`confirm`：`google/gemini-4-neon` `medium`；`design`：`google/gemini-4-neon` `high`）；不再派 pi 的 sol/astra。这是本项目开发授权，不代替技能最终用户的首次确认。
 - 每个子任务推送前审查；独立验收测试与审查由新的独立会话/子智能体完成（按上一条对应模型与强度，每轮新上下文，只看合同与公开接口后再看改动，只写指定测试文件），每次派出前须用户同意。已证实的bug = 有复现或违反契约的具体条目；由主智能体先写（或沿用子智能体的）失败测试再修复。审查与测试范围按风险决定，不每次全局检查（`U-REVIEW-SCOPE`）：
 
   | 改动 | 审查 | 推送前测试（精确Node 22.13.0与26.13.1） |

@@ -48,7 +48,7 @@ flowchart LR
 | 计划数据库的备份、检查、恢复 | [备份与恢复](docs/backup.md) | 手动运行；不加密、不上传；恢复不删除旧库 |
 | 计划数据库结构版本检查与升级 | [结构版本升级](docs/schema-upgrade.md) | 当前仅v1、没有升级步骤；真正升级须用户同意并先关闭其它使用者 |
 | 安装、更新、回滚技能目录 | [安装、更新与回滚](docs/install.md) | 本机操作；保留上一版；不联网、不发布 |
-| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、运行中插入任务与冲突检查、有余量时自动并行、Linux队列任务暂停/恢复 | [使用说明](docs/headless.md) | Linux `queue`可冻结任务进程范围；边界见[暂停限制](docs/headless.md#暂停限制)；`run`/`jobs`无控制通道，`via: agent`无本工具沙箱 |
+| 无头子智能体：任意命令、时限、并发、多任务、循环、按已确认`kind`或已登记计划节点解析、`run`/`jobs --control-dir`与`control status/hold/resume`、运行中插入任务与冲突检查、有余量时自动并行、Linux任务暂停/恢复 | [使用说明](docs/headless.md) | Linux `run`/`jobs --control-dir`与`queue`可冻结任务进程范围，非Linux仅支持`jobs`/`queue`未启动保持；未传`--control-dir`保持原行为；边界见[暂停限制](docs/headless.md#暂停限制)；`via: agent`无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](docs/claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
 | pi按模型窗口设置70%压缩点；pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](docs/compaction-limit.md) | pi用设置命令与扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
 | 宿主协议、UX专家使用协议 | [宿主协议](docs/host-protocol.md)、[UX协议](docs/expert-use.md) | 经[预检CLI](docs/preflight.md)或API；只检查给定的声明；不派工、不调用专家或模型 |
@@ -59,13 +59,13 @@ flowchart LR
 
 ## 还不能做什么
 
-[补齐设计文档](docs/designs/079-capability-completion.md)：基线9行缺口的方案、验收条件与建议顺序；A（日历）、B（语义类型提案，有限交付）、F（只读预检CLI）已实施，其余尚未实施，实际现状以下表为准。
+[补齐设计文档](docs/designs/079-capability-completion.md)：基线9行缺口的方案、验收条件与建议顺序；A（日历）、B（语义类型提案，有限交付）、C1（共享运行控制器，[T-086](docs/tasks/086-shared-run-control.md)）、F（只读预检CLI）已实施，其余（含C2 `cgroup v2`与C3）尚未实施，实际现状以下表为准。
 
 | 类别 | 能力 / 范围 | 现状 |
 | --- | --- | --- |
 | 已实现 | 节假日、自定义工时、个人日历 | [排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持；甘特统一按顶层时区显示 |
 | 有限 | 按语义理解任务 | 提案由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)仍不理解否定 |
-| 未实现 | `run`/`jobs`的运行中暂停；非Linux的运行中暂停 | 只有Linux的[`queue hold`](docs/headless.md#暂停限制)可冻结运行中任务 |
+| 未实现 | 非Linux的运行中暂停；`cgroup v2`（C2）与合作式暂停（C3） | `run`/`jobs`须显式传`--control-dir`（仅Linux可冻结运行中任务，非Linux仅支持`jobs`未启动保持）；[`queue hold`](docs/headless.md#暂停限制)亦仅支持Linux |
 | 已知限制 | 队列暂停 | [既不再是任务后代、又自行切换session的后台程序不冻结](docs/headless.md#暂停限制)；agent网络连接可能断开，除Claude Code一次外未逐一实测 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的压缩上限 | 使用者可按[扩展说明](docs/compaction-limit.md#扩展到其它宿主)自行适配 |
 | 未测 | Antigravity CLI 1.5.26 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测；[70%实际触发、新session使用现场继续](docs/compaction-limit.md#限制)未测 |

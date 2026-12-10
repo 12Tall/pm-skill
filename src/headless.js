@@ -428,6 +428,12 @@ export function markAgentPromptIndex(task, promptIndex) {
   return task;
 }
 
+export function agentPromptIndexOf(task) {
+  return task === null || typeof task !== "object"
+    ? undefined
+    : AGENT_PROMPT_INDICES.get(task);
+}
+
 export function materializeKindTask(task, selected) {
   if (selected.via === "pi") {
     return {
@@ -907,6 +913,7 @@ export async function runWorker(taskValue, optionsValue = {}) {
   let childIdentity = null;
   let childIdentityInspectionFailed = false;
   let frozenHandle = null;
+  let rollbackHandle = null;
   const terminationTrees = [];
   let terminationRequested = false;
   let terminationPromise = null;
@@ -1033,6 +1040,27 @@ export async function runWorker(taskValue, optionsValue = {}) {
     }
   }
 
+  function mergeControlHandles(target, source) {
+    if (!source) return target;
+    const mergedProcesses = new Map();
+    const mergedStopped = new Map();
+    for (const group of [target?.processes ?? [], source.processes ?? []]) {
+      for (const entry of group) {
+        mergedProcesses.set(`${entry.pid}:${entry.startTime}`, entry);
+      }
+    }
+    for (const group of [target?.stoppedByUs ?? [], source.stoppedByUs ?? []]) {
+      for (const entry of group) {
+        mergedStopped.set(`${entry.pid}:${entry.startTime}`, entry);
+      }
+    }
+    return {
+      root: target?.root ?? source.root ?? null,
+      processes: [...mergedProcesses.values()],
+      stoppedByUs: [...mergedStopped.values()],
+    };
+  }
+
   function requestTermination() {
     if (terminationPromise !== null) return terminationPromise;
     terminationRequested = true;
@@ -1045,6 +1073,15 @@ export async function runWorker(taskValue, optionsValue = {}) {
           // SIGKILL below remains the final bound if a process cannot be resumed.
         } finally {
           frozenHandle = null;
+        }
+      }
+      if (rollbackHandle !== null) {
+        try {
+          resumeProcessTree(rollbackHandle);
+        } catch {
+          // SIGKILL below remains the final bound if a process cannot be resumed.
+        } finally {
+          rollbackHandle = null;
         }
       }
       signalTermination();
@@ -1068,12 +1105,31 @@ export async function runWorker(taskValue, optionsValue = {}) {
     if (childIdentity === null) {
       throw codedError("CANNOT_PAUSE", "task process has not started or is ending");
     }
-    const handle = await freezeProcessTree(childIdentity);
+    let handle;
+    try {
+      handle = await freezeProcessTree(childIdentity);
+    } catch (error) {
+      if (Array.isArray(error?.unresumed) && error.unresumed.length > 0) {
+        const retained = error.unresumedHandle ?? {
+          root: childIdentity,
+          processes: error.unresumed.map((entry) => ({ ...entry, depth: 0 })),
+          stoppedByUs: error.unresumed.map((entry) => ({ ...entry, depth: 0 })),
+        };
+        rollbackHandle = mergeControlHandles(rollbackHandle, retained);
+        terminationTrees.push(retained);
+      }
+      throw error;
+    }
     terminationTrees.push(handle);
     if (finished || terminationRequested) {
       try {
         resumeProcessTree(handle);
-      } catch {}
+      } catch (error) {
+        rollbackHandle = mergeControlHandles(
+          rollbackHandle,
+          error?.unresumedHandle ?? handle,
+        );
+      }
       throw codedError("CANNOT_PAUSE", "task process is ending");
     }
     frozenHandle = handle;
@@ -1081,10 +1137,36 @@ export async function runWorker(taskValue, optionsValue = {}) {
   }
 
   async function resumeTask() {
-    if (frozenHandle === null) return;
-    resumeProcessTree(frozenHandle);
-    frozenHandle = null;
-    armTimeout();
+    if (frozenHandle !== null) {
+      try {
+        resumeProcessTree(frozenHandle);
+      } catch (error) {
+        frozenHandle = error?.unresumedHandle ?? frozenHandle;
+        throw error;
+      }
+      frozenHandle = null;
+      if (rollbackHandle !== null) {
+        try {
+          resumeProcessTree(rollbackHandle);
+          rollbackHandle = null;
+        } catch (error) {
+          rollbackHandle = error?.unresumedHandle ?? rollbackHandle;
+          armTimeout();
+          throw error;
+        }
+      }
+      armTimeout();
+      return;
+    }
+    if (rollbackHandle !== null) {
+      try {
+        resumeProcessTree(rollbackHandle);
+        rollbackHandle = null;
+      } catch (error) {
+        rollbackHandle = error?.unresumedHandle ?? rollbackHandle;
+        throw error;
+      }
+    }
   }
 
   const workerControl = Object.freeze({
@@ -1195,11 +1277,19 @@ export async function runWorker(taskValue, optionsValue = {}) {
     if (terminationRequested) signalTerminationTrees("SIGKILL");
     try {
       await serializeControl(async () => {
-        if (frozenHandle === null) return;
-        try {
-          resumeProcessTree(frozenHandle);
-        } finally {
-          frozenHandle = null;
+        if (frozenHandle !== null) {
+          try {
+            resumeProcessTree(frozenHandle);
+          } catch {} finally {
+            frozenHandle = null;
+          }
+        }
+        if (rollbackHandle !== null) {
+          try {
+            resumeProcessTree(rollbackHandle);
+          } catch {} finally {
+            rollbackHandle = null;
+          }
         }
       });
     } catch {}

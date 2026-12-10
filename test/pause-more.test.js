@@ -148,15 +148,20 @@ function writeHeartbeatLeaf(path) {
   );
 }
 
-test("queue help lists every Linux running-task class while keeping run/jobs out of scope", () => {
+test("queue help lists every Linux running-task class and control help lists shared run/jobs controls", () => {
   const result = runCli(["--help"]);
   assert.equal(result.status, 0, result.stderr);
-  const help = JSON.stringify(singleJsonLine(result.stdout).commands.queue);
+  const payload = singleJsonLine(result.stdout);
+  const help = JSON.stringify(payload.commands.queue);
   assert.match(help, /linux/i);
   assert.match(help, /bwrap\/none/i);
   assert.match(help, /agent/i);
   assert.match(help, /command/i);
-  assert.match(help, /not run\/jobs/i);
+  assert.doesNotMatch(help, /not run\/jobs/i);
+  const controlHelp = JSON.stringify(payload.commands.control);
+  assert.match(controlHelp, /control status --dir DIR/);
+  assert.match(controlHelp, /control hold --dir DIR \[--job NAME\]/);
+  assert.match(controlHelp, /control resume --dir DIR \[--job NAME\]/);
 });
 
 test(

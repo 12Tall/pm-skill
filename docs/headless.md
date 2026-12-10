@@ -14,7 +14,7 @@ flowchart LR
   C --> O
 ```
 
-接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)、[T-062](tasks/062-any-agent.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
+接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)、[T-062](tasks/062-any-agent.md)、[T-086](tasks/086-shared-run-control.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
 
 ## 选哪种
 
@@ -61,6 +61,7 @@ node $H run --cwd /repo --out /tmp/c.txt --timeout 0 -- npm test
 | `--effort` | `low` / `medium` / `high` / `xhigh` / `max`；仅显式`--model` | 省略 |
 | `--kind` + `--project` | 代替`--model`；任务类型由派工者明确填写 | 省略 |
 | `--node` + `--project` | 代替`--kind`；读取节点已登记类型并生成任务说明，见[按计划任务派工](node-dispatch.md) | 省略 |
+| `--control-dir` | 可选控制目录（非符号链接、不与`--cwd`/`--out`重叠）；启用`control`通道 | 省略（不建控制目录） |
 
 ## `jobs`：多任务与循环
 
@@ -95,6 +96,7 @@ flowchart LR
 | 一直循环，Ctrl-C停止 | `--repeat 0` |
 | 循环，总共2小时 | `--repeat 0 --max-time 7200` |
 | 失败就停 | `--stop-on-fail` |
+| 启用运行中控制通道 | `--control-dir /tmp/ctrl1`（目录须在`--out-dir`与所有job的`cwd`之外） |
 
 没有提前停止时的总时间（`N`任务数，`C`并发，`R`轮数，`I`间隔，`t̄`平均用时）：
 
@@ -109,6 +111,37 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
 ```
 
 `promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`或`node`的整份任务文件会在第一个进程启动前解析一次；任一节点或配置错误时整份都不启动。节点的计划部分只生成一次，以后各轮不变；完整规则见[按计划任务派工](node-dispatch.md)。
+
+## `control`：共享运行控制（`--control-dir`）
+
+```mermaid
+flowchart LR
+  C["control status / hold / resume --dir DIR"] -->|原子请求| D["DIR（control.json · lock · requests/ · responses/）"]
+  R["run / jobs --control-dir DIR"] <-->|串行处理 + 原子快照| D
+  R -->|detached IPC 托管子进程| W["runWorker + process-freeze.js"]
+  W -.->|父运行器 SIGKILL / IPC disconnect| F["自动 SIGCONT 恢复冻结树（不强杀）"]
+```
+
+```sh
+node $H run  --cwd /repo --out /tmp/a.txt --control-dir /tmp/ctrl1 -- npm test
+node $H jobs --file jobs.json --out-dir /tmp/run1 --control-dir /tmp/ctrl1
+node $H control status --dir /tmp/ctrl1
+node $H control hold   --dir /tmp/ctrl1 [--job NAME]   # run 可省略 --job（等价于 "run"）；jobs 必填
+node $H control resume --dir /tmp/ctrl1 [--job NAME]
+```
+
+| 契约 / 规则 | 说明 |
+| --- | --- |
+| 不传`--control-dir` | `run`与`jobs`完全走原路径，不建控制目录，参数、文件与退出码逐字节不变 |
+| 闭合输出 | `control status`输出`pm.run-control` v1（只读，运行器死亡时返回内存视图`state:"interrupted"`且省略`pausedAt`）；`hold`/`resume`输出`pm.run-control-result` v1 |
+| 闭合错误码 | `INVALID_ARGUMENT`、`INVALID_STATE`、`NOT_FOUND`、`BUSY`（双运行器锁冲突或10秒请求超时）、`CANNOT_PAUSE`、`STALE_CONTROL`（过期`runId`） |
+| 跨平台能力 | `jobs`未启动`waiting`↔`held`在**所有平台**可用（不占并发槽、不阻塞其它任务）；**运行中**暂停仅Linux支持，非Linux返回`CANNOT_PAUSE`且任务继续运行 |
+| 并发、轮次与间隔 | 已暂停`running`任务继续占并发槽；本轮有`held`任务时不静默跳轮；`--interval`期间仍响应`control`且保持上轮终态（`hold`/`resume`报`INVALID_STATE`），进入第`r`轮时原子重置 |
+| `--stop-on-fail`与`--max-time` | `--stop-on-fail`将本轮未启动`waiting`/`held`标为`stopped`（不写`results.jsonl`）并继续接受`control resume`；`--max-time`到期恢复并终止全部运行/暂停任务，未启动项标`stopped` |
+| 两次Ctrl-C与`SIGKILL` | 含暂停任务时第1次`SIGINT`/`SIGTERM`仅警告一次、不强杀并可`resume`（`run`若`ok:true`退出`0`），无暂停任务或第2次信号终止并退出`2`；运行器被`SIGKILL`后托管子进程自动`SIGCONT`恢复，不留`T`态进程 |
+| 安全与校验顺序 | 控制目录及内部文件禁用符号链接，不得与`cwd`/`--out`/`--out-dir`重叠或含异物；路径校验与锁早于`outDir`创建和`--out`落盘 |
+
+契约：[T-086](tasks/086-shared-run-control.md)。
 
 ## `queue`：运行中插入任务
 
@@ -178,7 +211,7 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 
 | 类别 | 边界 |
 | --- | --- |
-| 未实现 | `run`/`jobs`不提供运行中暂停；运行中的`queue`任务仅Linux可`hold`/`resume`，非Linux返回`CANNOT_PAUSE`；未启动任务仍可`hold` |
+| 未实现 / 平台边界 | 未传`--control-dir`时`run`/`jobs`不开启控制通道；非Linux上运行中的`run`/`jobs`/`queue`任务均返回`CANNOT_PAUSE`且继续运行（仅`jobs`/`queue`未启动任务全平台可`hold`/`resume`）；`cgroup v2`（二期C2）未实现 |
 | 已知限制 | 既不再是任务后代、又自行切换session的后台程序无法可靠识别，会继续运行；其它任务、队列、监看与用户进程不发信号 |
 | 已知风险 / 未测 | 暂停可能断开模型或agent网络连接；只实测Claude Code 2.1.340暂停约45秒后正常完成1次，其它agent未测；pi恢复后可能重试或以`model_error`失败 |
 | 已知风险 | 运行中的命令恢复后可能重跑，也可能不重跑但任务仍显示成功；不要暂停有不可重复副作用的命令，验收须核对实际结果 |
