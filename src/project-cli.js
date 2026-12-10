@@ -1,5 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { analyzeDependencyGraph } from "./dependency-graph.js";
 import { analyzeDependencyImpact } from "./dependency-impact.js";
 import {
@@ -143,7 +148,10 @@ function parseArguments(argv) {
   }
   const command = argv[0];
   if (!Object.hasOwn(COMMANDS, command)) {
-    throw cliError("INVALID_ARGUMENT", "unknown command");
+    throw cliError(
+      "INVALID_ARGUMENT",
+      unknownCommandMessage(Object.keys(COMMANDS)),
+    );
   }
   const definition = COMMANDS[command];
   const options = {};
@@ -154,7 +162,7 @@ function parseArguments(argv) {
     }
     const name = token.slice(2);
     if (!definition.allowed.includes(name)) {
-      throw cliError("INVALID_ARGUMENT", "unknown option");
+      throw cliError("INVALID_ARGUMENT", unknownOptionMessage(definition.allowed));
     }
     if (Object.hasOwn(options, name)) {
       throw cliError("INVALID_ARGUMENT", "duplicate option");
@@ -171,10 +179,11 @@ function parseArguments(argv) {
     options[name] = value;
     index += 2;
   }
-  for (const name of definition.required) {
-    if (!Object.hasOwn(options, name)) {
-      throw cliError("INVALID_ARGUMENT", "required option is missing");
-    }
+  const missing = definition.required.filter(
+    (name) => !Object.hasOwn(options, name),
+  );
+  if (missing.length > 0) {
+    throw cliError("INVALID_ARGUMENT", missingOptionMessage(missing));
   }
   return { command, options };
 }
@@ -284,7 +293,10 @@ function querySource(options) {
   const hasFile = Object.hasOwn(options, "file");
   const hasStored = options.stored === true;
   if (!hasFile && !hasStored) {
-    throw cliError("INVALID_ARGUMENT", "required option is missing");
+    throw cliError(
+      "INVALID_ARGUMENT",
+      "required option is missing; one of: --file, --stored",
+    );
   }
   if (hasFile && hasStored) {
     throw cliError("INVALID_ARGUMENT", "file and stored cannot be combined");
@@ -524,7 +536,10 @@ function prepare(command, options) {
       };
     }
     default:
-      throw cliError("INVALID_ARGUMENT", "unknown command");
+      throw cliError(
+        "INVALID_ARGUMENT",
+        unknownCommandMessage(Object.keys(COMMANDS)),
+      );
   }
 }
 

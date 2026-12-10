@@ -16,6 +16,11 @@ import {
 } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { buildSchedule, selectScheduleRoot } from "./gantt-schedule.js";
 import { renderGanttHtml } from "./gantt-view.js";
 import { renderPlanHtml } from "./html-view.js";
@@ -71,7 +76,7 @@ function parseArguments(argv) {
   }
   if (argv.length === 0) throw invalid("a command is required");
   if (!["export", "repo", "gantt", "er"].includes(argv[0])) {
-    throw invalid("unknown command");
+    throw invalid(unknownCommandMessage(["export", "repo", "gantt", "er"]));
   }
 
   const command = argv[0];
@@ -115,7 +120,20 @@ function parseArguments(argv) {
               ]
             : ["--db", "--out", "--relations", "--exclude"];
     if (!valueOptions.includes(token)) {
-      throw invalid("unknown option or positional argument");
+      const flagOption =
+        command === "export"
+          ? ["--no-details"]
+          : command === "repo"
+            ? ["--worktree"]
+            : command === "gantt"
+              ? ["--continuous"]
+              : [];
+      throw invalid(
+        unknownOptionMessage(
+          [...valueOptions, ...flagOption],
+          "unknown option or positional argument",
+        ),
+      );
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) {
@@ -131,11 +149,12 @@ function parseArguments(argv) {
     index += 1;
   }
   if (command === "er") {
-    if (!Object.hasOwn(options, "db") || !Object.hasOwn(options, "out")) {
-      throw invalid("required option is missing");
+    const missing = ["db", "out"].filter((name) => !Object.hasOwn(options, name));
+    if (missing.length > 0) {
+      throw invalid(missingOptionMessage(missing));
     }
   } else if (!Object.hasOwn(options, "project")) {
-    throw invalid("required option is missing");
+    throw invalid(missingOptionMessage(["project"]));
   }
   return { command, options };
 }

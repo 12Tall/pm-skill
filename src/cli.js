@@ -1,5 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { validateConfig } from "./runtime-config.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import {
@@ -102,7 +107,10 @@ function parseArguments(argv) {
 
   const command = argv[0];
   if (!Object.hasOwn(COMMAND_OPTIONS, command)) {
-    throw cliError("INVALID_ARGUMENT", "unknown command");
+    throw cliError(
+      "INVALID_ARGUMENT",
+      unknownCommandMessage(Object.keys(COMMAND_OPTIONS)),
+    );
   }
   const definition = COMMAND_OPTIONS[command];
 
@@ -114,7 +122,7 @@ function parseArguments(argv) {
     }
     const name = token.slice(2);
     if (!definition.allowed.includes(name)) {
-      throw cliError("INVALID_ARGUMENT", "unknown option");
+      throw cliError("INVALID_ARGUMENT", unknownOptionMessage(definition.allowed));
     }
     if (Object.hasOwn(options, name)) {
       throw cliError("INVALID_ARGUMENT", "duplicate option");
@@ -125,10 +133,11 @@ function parseArguments(argv) {
     options[name] = argv[index + 1];
   }
 
-  for (const name of definition.required) {
-    if (!Object.hasOwn(options, name)) {
-      throw cliError("INVALID_ARGUMENT", "required option is missing");
-    }
+  const missing = definition.required.filter(
+    (name) => !Object.hasOwn(options, name),
+  );
+  if (missing.length > 0) {
+    throw cliError("INVALID_ARGUMENT", missingOptionMessage(missing));
   }
   return { command, options };
 }
@@ -229,7 +238,10 @@ function prepareOperation(command, options) {
       };
     }
     default:
-      throw cliError("INVALID_ARGUMENT", "unknown command");
+      throw cliError(
+        "INVALID_ARGUMENT",
+        unknownCommandMessage(Object.keys(COMMAND_OPTIONS)),
+      );
   }
 }
 

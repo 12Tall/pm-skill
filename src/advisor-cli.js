@@ -14,6 +14,11 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
+import {
   buildClaudeArgv,
   buildRequest,
   requestDigest,
@@ -58,7 +63,7 @@ function parseOptionPairs(tokens, allowed) {
       throw invalid("unexpected positional argument");
     }
     const name = token.slice(2);
-    if (!allowed.has(name)) throw invalid("unknown option");
+    if (!allowed.has(name)) throw invalid(unknownOptionMessage(allowed));
     if (Object.hasOwn(options, name)) throw invalid("duplicate option");
     const value = tokens[index + 1];
     if (value === undefined || value.startsWith("--")) {
@@ -83,20 +88,21 @@ function parseArguments(argv) {
   if (argv[0] === "preview") {
     const options = parseOptionPairs(argv.slice(1), PREVIEW_OPTIONS);
     if (!Object.hasOwn(options, "request")) {
-      throw invalid("required option is missing");
+      throw invalid(missingOptionMessage(["request"]));
     }
     return { command: "preview", options };
   }
   if (argv[0] === "run") {
     const options = parseOptionPairs(argv.slice(1), RUN_OPTIONS);
-    for (const name of ["request", "out"]) {
-      if (!Object.hasOwn(options, name)) {
-        throw invalid("required option is missing");
-      }
+    const missing = ["request", "out"].filter(
+      (name) => !Object.hasOwn(options, name),
+    );
+    if (missing.length > 0) {
+      throw invalid(missingOptionMessage(missing));
     }
     return { command: "run", options };
   }
-  throw invalid("unknown command");
+  throw invalid(unknownCommandMessage(["preview", "run"]));
 }
 
 function pathValue(value, name) {

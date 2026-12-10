@@ -8,6 +8,11 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { runJobs, validateJobs } from "./headless-jobs.js";
 import {
   addQueueJobs,
@@ -105,7 +110,10 @@ function parseOptionPairs(tokens, allowedValues, allowedFlags = new Set()) {
     }
     const name = token.slice(2);
     if (!allowedValues.has(name) && !allowedFlags.has(name)) {
-      throw cliError("INVALID_ARGUMENT", "unknown option");
+      throw cliError(
+        "INVALID_ARGUMENT",
+        unknownOptionMessage([...allowedValues, ...allowedFlags]),
+      );
     }
     if (Object.hasOwn(options, name)) {
       throw cliError("INVALID_ARGUMENT", "duplicate option");
@@ -125,10 +133,9 @@ function parseOptionPairs(tokens, allowedValues, allowedFlags = new Set()) {
 }
 
 function requireOptions(options, names) {
-  for (const name of names) {
-    if (!Object.hasOwn(options, name)) {
-      throw cliError("INVALID_ARGUMENT", "required option is missing");
-    }
+  const missing = names.filter((name) => !Object.hasOwn(options, name));
+  if (missing.length > 0) {
+    throw cliError("INVALID_ARGUMENT", missingOptionMessage(missing));
   }
 }
 
@@ -213,7 +220,13 @@ function parseQueue(argv) {
     requireOptions(options, ["dir"]);
     return { command: "queue", subcommand, options };
   }
-  throw cliError("INVALID_ARGUMENT", "unknown queue command");
+  throw cliError(
+    "INVALID_ARGUMENT",
+    unknownCommandMessage(
+      ["start", "add", "decide", "hold", "resume", "retry", "status"],
+      "unknown queue command",
+    ),
+  );
 }
 
 function parseArguments(argv) {
@@ -235,7 +248,10 @@ function parseArguments(argv) {
     return { command: "jobs", options };
   }
   if (argv[0] === "queue") return parseQueue(argv);
-  throw cliError("INVALID_ARGUMENT", "unknown command");
+  throw cliError(
+    "INVALID_ARGUMENT",
+    unknownCommandMessage(["run", "node-prompt", "jobs", "queue"]),
+  );
 }
 
 function timeoutValue(value) {

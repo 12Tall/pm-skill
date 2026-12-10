@@ -12,6 +12,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
@@ -57,7 +62,9 @@ function parseArguments(argv) {
   }
   if (argv.length === 0) throw invalid("a command is required");
   const command = argv[0];
-  if (!Object.hasOwn(COMMANDS, command)) throw invalid("unknown command");
+  if (!Object.hasOwn(COMMANDS, command)) {
+    throw invalid(unknownCommandMessage(Object.keys(COMMANDS)));
+  }
 
   const definition = COMMANDS[command];
   const options = {};
@@ -67,7 +74,9 @@ function parseArguments(argv) {
       throw invalid("unexpected positional argument");
     }
     const name = token.slice(2);
-    if (!definition.values.has(name)) throw invalid("unknown option");
+    if (!definition.values.has(name)) {
+      throw invalid(unknownOptionMessage(definition.values));
+    }
     const value = argv[index + 1];
     if (value === undefined) {
       throw invalid("option value is missing");
@@ -81,9 +90,10 @@ function parseArguments(argv) {
     }
     index += 1;
   }
-  for (const name of definition.required) {
-    if (!Object.hasOwn(options, name)) throw invalid("required option is missing");
-  }
+  const missing = definition.required.filter(
+    (name) => !Object.hasOwn(options, name),
+  );
+  if (missing.length > 0) throw invalid(missingOptionMessage(missing));
   return { command, options };
 }
 
