@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { onCleanup } from "./cleanup.js";
 import {
   existsSync,
   mkdirSync,
@@ -35,7 +36,7 @@ import {
 
 function temporaryDirectory(t, prefix = "pm-any-agent-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
+  onCleanup(t, () => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
   return directory;
 }
 
@@ -788,7 +789,7 @@ test("recommended preset fixes strong/standard tiers and accepts any host", asyn
 
   const { dbPath } = initializeRuntimeProject(t, config);
   const store = new RuntimeStore(dbPath);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   for (const host of ["claude-code", "pi", "antigravity-cli", "unknown-agent"]) {
     assert.equal(store.assertConfirmed({ host, revision: 1 }).revision, 1);
   }
@@ -834,7 +835,7 @@ test("a literal v2 host named * is not a wildcard", (t) => {
   };
   const { dbPath } = initializeRuntimeProject(t, v2);
   const store = new RuntimeStore(dbPath);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   assert.equal(store.assertConfirmed({ host: "*", revision: 1 }).revision, 1);
   assert.throws(
     () => store.assertConfirmed({ host: "other-host", revision: 1 }),

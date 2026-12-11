@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { onCleanup } from "./cleanup.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -29,7 +30,7 @@ const projectStoreUrl = new URL("../src/project-store.js", import.meta.url).href
 
 function temporaryRoot(t, prefix) {
   const root = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  onCleanup(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   return root;
 }
 
@@ -1264,7 +1265,7 @@ test(
         ]),
       ),
     );
-    t.after(() => {
+    onCleanup(t, () => {
       for (const { child } of workers) {
         if (child.exitCode === null && child.signalCode === null) child.kill();
       }
@@ -1367,7 +1368,7 @@ test(
       env: { ...process.env, PM_PROJECT: fixture.project },
       stdio: ["ignore", "ignore", "pipe", "ipc"],
     });
-    t.after(() => {
+    onCleanup(t, () => {
       reader.close();
       if (child.exitCode === null && child.signalCode === null) child.kill();
     });

@@ -1,4 +1,5 @@
 // Independent acceptance tests for T-085 (docs/tasks/085-kind-proposal.md),
+import { onCleanup } from "./cleanup.js";
 // written only from the contract and the public CLI / ProjectStore API.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -37,7 +38,7 @@ const KIND_MEANINGS = [
 
 function freshProject(t, prefix = "pm-kind-proposal-indep-") {
   const root = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  onCleanup(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   const project = join(root, "synthetic project 中文");
   mkdirSync(project);
   ProjectStore.initialize(project, {
@@ -45,7 +46,7 @@ function freshProject(t, prefix = "pm-kind-proposal-indep-") {
     objective: "Exercise only the published T-085 contract",
   });
   const store = new ProjectStore(project);
-  t.after(() => {
+  onCleanup(t, () => {
     try { store.close(); } catch {}
   });
   return { root, project, store, dbPath: projectDatabasePath(project) };

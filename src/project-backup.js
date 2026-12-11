@@ -226,7 +226,9 @@ function syncOwnedFile(file, message) {
     const noFollow = Number.isInteger(constants.O_NOFOLLOW)
       ? constants.O_NOFOLLOW
       : 0;
-    descriptor = openSync(file.path, constants.O_RDONLY | noFollow);
+    // Windows 的 FlushFileBuffers 需要写权限；其它平台保持只读打开
+    const access = process.platform === "win32" ? constants.O_RDWR : constants.O_RDONLY;
+    descriptor = openSync(file.path, access | noFollow);
     const opened = fstatSync(descriptor, { bigint: true });
     if (!opened.isFile() || !sameIdentity(opened, file.identity)) {
       throw new Error("temporary database identity changed");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { onCleanup } from "./cleanup.js";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,10 +14,10 @@ const cliPath = fileURLToPath(new URL("../src/project-cli.js", import.meta.url))
 
 function project(t, nodes) {
   const root = mkdtempSync(join(tmpdir(), "pm-kind-proposal-"));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
+  onCleanup(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 5 }));
   ProjectStore.initialize(root, { name: "Synthetic", objective: "Kind proposals" });
   const store = new ProjectStore(root);
-  t.after(() => store.close());
+  onCleanup(t, () => store.close());
   store.apply({
     expectedRevision: 1,
     actor: "planner",
@@ -288,7 +289,7 @@ test("a failing write rolls back every kind and the revision", (t) => {
   const revision = saveUserInput(store, "U-OK");
   // Fail the second kind insert (UI comes after COND in tree order) on a fresh store connection.
   const failing = new ProjectStore(root);
-  t.after(() => failing.close());
+  onCleanup(t, () => failing.close());
   const before = store.kinds().items.map(({ nodeId, kind }) => [nodeId, kind]);
   const original = DatabaseSync.prototype.prepare;
   let armed = true;
@@ -322,7 +323,7 @@ test("a concurrent change between preview and confirm makes confirm stale and wr
   const proposal = proposalFor(store.kindProposalRequest(), ITEMS);
   store.previewKindProposal(proposal);
   const other = new ProjectStore(root);
-  t.after(() => other.close());
+  onCleanup(t, () => other.close());
   other.apply({ expectedRevision: 2, actor: "other", reason: "edit", changes: [
     { op: "node.update", id: "COND", patch: { title: "补接口测试" } },
   ] });

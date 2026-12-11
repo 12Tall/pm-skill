@@ -1,4 +1,5 @@
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,11 +15,11 @@ const KINDS = ["understand", "design", "plan", "write", "test", "review", "concl
 const role = { provider: "openai-codex", model: "gpt-5.6-sol" };
 
 function cli(args) {
-  return execFileSync(process.execPath, [CLI.pathname, ...args], { encoding: "utf8" });
+  return execFileSync(process.execPath, [fileURLToPath(CLI), ...args], { encoding: "utf8" });
 }
 
 function cliResult(args) {
-  return spawnSync(process.execPath, [CLI.pathname, ...args], { encoding: "utf8" });
+  return spawnSync(process.execPath, [fileURLToPath(CLI), ...args], { encoding: "utf8" });
 }
 
 function temporaryDatabase(t) {
