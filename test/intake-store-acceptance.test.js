@@ -1706,7 +1706,8 @@ test("intake reads expose one consistent WAL snapshot while disposition and node
   child.on("message", (message) => {
     if (message?.type === "done") completed = true;
   });
-  child.on("exit", (code, signal) => {
+  // 用 close 而不是 exit：exit 可能早于最后的 IPC 消息送达（Windows 上常见）
+  child.on("close", (code, signal) => {
     if (!completed || code !== 0 || signal !== null) {
       const error = new Error(
         `intake snapshot writer exited ${code}/${signal}: ${stderr}`,

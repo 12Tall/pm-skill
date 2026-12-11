@@ -1320,7 +1320,7 @@ test("CLI maps malformed syntax, bad relation inputs, symlink databases, invalid
   assert.equal(existsSync(output), false);
 });
 
-test("CLI waits about five seconds for an exclusive lock and returns BUSY without creating output", { timeout: 15000 }, async (t) => {
+test("CLI waits about five seconds for an exclusive lock and returns BUSY without creating output", { timeout: 30000 }, async (t) => {
   const fixture = database(t, "CREATE TABLE item(id INTEGER PRIMARY KEY);", "pm-er-cli-busy-");
   const marker = join(fixture.directory, "locked");
   const output = join(fixture.directory, "er.html");
@@ -1330,7 +1330,8 @@ test("CLI waits about five seconds for an exclusive lock and returns BUSY withou
     const db = new DatabaseSync(process.argv[1]);
     db.exec("BEGIN EXCLUSIVE");
     writeFileSync(process.argv[2], "locked");
-    setTimeout(() => { db.exec("ROLLBACK"); db.close(); }, 7000);
+    // 持锁时间须明显长于 CLI 启动 + 5 秒等待（Windows 上 node 启动较慢）；测试结束时会被终止
+    setTimeout(() => { db.exec("ROLLBACK"); db.close(); }, 20000);
   `;
   const locker = spawn(
     process.execPath,
@@ -1353,7 +1354,9 @@ test("CLI waits about five seconds for an exclusive lock and returns BUSY withou
   assert.ok(elapsed < 7500, `busy timeout returned too late: ${elapsed}ms`);
   assert.equal(existsSync(output), false);
   if (locker.exitCode === null) {
-    await new Promise((resolve) => locker.once("exit", resolve));
+    const exited = new Promise((resolve) => locker.once("exit", resolve));
+    locker.kill();
+    await exited;
   }
 });
 
