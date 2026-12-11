@@ -5,7 +5,7 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 355 |  |  |  |  |
+| 计划版本 | 357 |  |  |  |  |
 | UTC 日期 | 2026-12-11 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
@@ -13,7 +13,7 @@
 | 节点状态 | 计划中 |  |  |  | 0 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 2 |
-| 节点状态 | 已完成 |  |  |  | 188 |
+| 节点状态 | 已完成 |  |  |  | 189 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
@@ -21,8 +21,8 @@
 | 任务 | 状态 | 点数 |
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
-| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | — |
-| └─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | — |
+| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| └─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | 5 |
 
 ## 全部任务
 
@@ -30,14 +30,15 @@
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;文档漂移修复与配置收尾 | 已完成 | 1 |
-| ├─&nbsp;README首屏只讲核心流程与上手，高级功能移入链接文档 | 已完成 | — |
+| ├─&nbsp;文档中Windows/macOS由“未测”改为“只经CI” | 已完成 | — |
+| ├─&nbsp;README首屏只讲核心流程与上手，高级功能移入链接文档 | 已完成 | 3 |
 | ├─&nbsp;批次键错误指明具体键，SKILL\.md补批次字段表 | 已完成 | 2 |
-| ├─&nbsp;GitHub Actions测试矩阵：ubuntu/macos/windows × Node 22\.13\.0/26\.13\.1（仅手动触发） | 已完成 | — |
+| ├─&nbsp;GitHub Actions测试矩阵：ubuntu/macos/windows × Node 22\.13\.0/26\.13\.1（仅手动触发） | 已完成 | 3 |
 | ├─&nbsp;CI第2步：按平台修复或跳过失败测试，重跑矩阵 | 已完成 |  |
-| │&nbsp;&nbsp;├─&nbsp;CI矩阵再设计：分级tier、已知失败基线、分类脚本、超时与自检 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;macOS：run\-control等Linux暂停测试按平台跳过，消除测试进程挂起 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;macOS：EILSEQ、install/nightly/progress\-file/backup等其余失败 | 已完成 | — |
-| │&nbsp;&nbsp;└─&nbsp;Windows核心可用（纯JS）：备份fsync、文件占用、路径、POSIX夹具；Linux专有功能按平台跳过 | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;CI矩阵再设计：分级tier、已知失败基线、分类脚本、超时与自检 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;macOS：run\-control等Linux暂停测试按平台跳过，消除测试进程挂起 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;macOS：EILSEQ、install/nightly/progress\-file/backup等其余失败 | 已完成 | 3 |
+| │&nbsp;&nbsp;└─&nbsp;Windows核心可用（纯JS）：备份fsync、文件占用、路径、POSIX夹具；Linux专有功能按平台跳过 | 已完成 | 8 |
 | ├─&nbsp;15个公开CLI未知命令/选项与缺必填项错误列出代码静态允许项 | 已完成 | 2 |
 | ├─&nbsp;扩展项目与个人工作日历并统一甘特日期 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;甘特网页使用自定义日历排期 | 已完成 | 5 |
@@ -47,25 +48,25 @@
 | ├─&nbsp;各模块“has invalid keys”消息改用共用生成函数 | 已完成 | 3 |
 | ├─&nbsp;语义任务类型：宿主智能体提案、代码校验、用户确认 | 已完成 | 8 |
 | ├─&nbsp;技能加载时读取最新进度 | 已完成 | 2 |
-| ├─&nbsp;修复本机4项既有测试失败（advisor冻结回归、host\-integration孤儿命令、dependency\-impact\-cli、headless\-capacity） | 已完成 | — |
-| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | — |
-| ├─&nbsp;Claude Code真实连接MCP服务测试 | 已完成 | — |
-| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | — |
+| ├─&nbsp;修复本机4项既有测试失败（advisor冻结回归、host\-integration孤儿命令、dependency\-impact\-cli、headless\-capacity） | 已完成 | 3 |
+| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| ├─&nbsp;Claude Code真实连接MCP服务测试 | 已完成 | 2 |
+| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | 5 |
 | ├─&nbsp;pause\-more兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
-| ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 已完成 | — |
+| ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 已完成 | 3 |
 | ├─&nbsp;为纯数据协议增加只读预检CLI | 已完成 | 5 |
 | ├─&nbsp;queue\-pause兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;README开始使用加入可直接运行的命令 | 已完成 | 1 |
 | ├─&nbsp;共享运行控制器与 run/jobs 运行中暂停（079 §4 C1） | 已完成 |  |
-| │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | — |
-| │&nbsp;&nbsp;└─&nbsp;C1 共享运行控制器独立黑盒验收与双版本全量回归 | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | 8 |
+| │&nbsp;&nbsp;└─&nbsp;C1 共享运行控制器独立黑盒验收与双版本全量回归 | 已完成 | 3 |
 | ├─&nbsp;Linux cgroup v2 进程容器强化暂停（079 §4\.2 C2） | 已完成 |  |
-| │&nbsp;&nbsp;├─&nbsp;冻结 C2 Linux cgroup v2 暂停契约 docs/tasks/087\-cgroup\-v2\-pause\.md | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;实现 src/cgroup\-freeze\.js 与 run/jobs/queue \-\-cgroup\-root 及自测 | 已完成 | — |
-| │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;冻结 C2 Linux cgroup v2 暂停契约 docs/tasks/087\-cgroup\-v2\-pause\.md | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;实现 src/cgroup\-freeze\.js 与 run/jobs/queue \-\-cgroup\-root 及自测 | 已完成 | 8 |
+| │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | 3 |
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
-| ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 已完成 | — |
+| ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 已完成 | 1 |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |
@@ -132,16 +133,16 @@
 | │&nbsp;&nbsp;├─&nbsp;T012/U045交接收尾 | 已完成 | 2 |
 | │&nbsp;&nbsp;└─&nbsp;T016交接声明候选处置 | 已完成 | 1 |
 | ├─&nbsp;技能正式发布与免重配推荐档位 | 已完成 |  |
-| │&nbsp;&nbsp;├─&nbsp;规则：任务说明、报告、现场记录写入documents而非\.pm Markdown | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;documents表与文件索引（结构升级） | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;零依赖stdio MCP服务（第1期：只读\+pm\_apply） | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;本仓库\.pm文本导入数据库并删除原文件 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;用户文档62段超长文字改为表格/图，基线降到0 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;recommended预设：强/标准两档、hosts任意宿主、host只定强度 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.2\.0（MCP \+ documents） | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 已完成 | — |
-| │&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;规则：任务说明、报告、现场记录写入documents而非\.pm Markdown | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;documents表与文件索引（结构升级） | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;零依赖stdio MCP服务（第1期：只读\+pm\_apply） | 已完成 | 8 |
+| │&nbsp;&nbsp;├─&nbsp;本仓库\.pm文本导入数据库并删除原文件 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;用户文档62段超长文字改为表格/图，基线降到0 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;recommended预设：强/标准两档、hosts任意宿主、host只定强度 | 已完成 | 5 |
+| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.2\.0（MCP \+ documents） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 已完成 | 1 |
+| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 已完成 | 2 |
+| │&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 已完成 | 3 |
 | └─&nbsp;项目自管理 | 已完成 |  |
 | &nbsp;&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
 | &nbsp;&nbsp;&nbsp;└─&nbsp;分批核对历史记录与工作量缺口 | 已完成 |  |

@@ -15,7 +15,7 @@ flowchart LR
 
 | 要求 | 值 |
 | --- | --- |
-| Node.js | ≥ 22.13.0（已验证Linux x64的22.13.0、26.13.1） |
+| Node.js | ≥ 22.13.0（已验证Linux x64的22.13.0、26.13.1；Windows、macOS经CI） |
 | 依赖 | 无，不需要`npm install` |
 | 来源 | 已审查的提交，不是随意的HEAD，也不是开发工作区 |
 

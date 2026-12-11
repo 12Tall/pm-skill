@@ -71,7 +71,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
 | 未测：Antigravity CLI 1.5.26 | 发现、派工、队列暂停；见[宿主](docs/runtime-onboarding.md#未测范围) |
 | └─&nbsp;压缩 | 70%实际触发和新session使用现场继续；见[压缩限制](docs/compaction-limit.md#限制) |
-| 未测 | Windows、macOS、Codex及三宿主以外宿主；见[README索引](README.md#还不能做什么) |
+| 未测 | Codex及三宿主以外宿主；Windows、macOS只经CI，Linux专有功能除外；见[README索引](README.md#还不能做什么) |
 
 | 路径 | 含义 |
 | --- | --- |
