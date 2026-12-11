@@ -44,6 +44,16 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | pi 连接与工具 | `pi mcp list` |
 | 服务用法 | `node <abs>/src/mcp-server.js --help` |
 
+## 实测（2026-12-11，Linux x64，合成项目）
+
+| 宿主 | 方式 | 结果 |
+| --- | --- | --- |
+| pi 1.9.1 | 临时HOME + `pi mcp list` | `connected, 14 tools` |
+| Claude Code 2.1.345 | `claude -p --mcp-config <文件> --strict-mcp-config`，模型 `claude-sonnet-5-5` | `connected`，14个工具 |
+| ├─&nbsp;调用 | `pm_info` `pm_doc_write` `pm_docs` `pm_doc_read` `pm_runtime_defaults` | 全部成功；CLI回读文档一致 |
+| └─&nbsp;错误 | `pm_apply`使用过期revision | `isError`，`STALE_REVISION` |
+| Antigravity CLI | — | 未测 |
+
 ## 工具
 
 | 工具 | 必填 | 可选 | 写库 |
