@@ -826,7 +826,7 @@ test("the project-local extension entry delegates to the reviewed host implement
 });
 
 test(
-  "a real pi 1.8.0 RPC process uses a local fake provider: five compactions persist and the sixth is cancelled with a readable checkpoint",
+  "a real pi RPC process uses a local fake provider: five compactions persist and the sixth is cancelled with a readable checkpoint",
   { timeout: 120_000 },
   async (t) => {
     const piPath = findExecutable("pi");
@@ -1020,7 +1020,7 @@ test(
 );
 
 test(
-  "a real pi 1.8.0 RPC process enforces the exact automatic threshold and cancels the sixth threshold compaction",
+  "a real pi RPC process enforces the exact automatic threshold and cancels the sixth threshold compaction",
   { timeout: 120_000 },
   async (t) => {
     const piPath = findExecutable("pi");

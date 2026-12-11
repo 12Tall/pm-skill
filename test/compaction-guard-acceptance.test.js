@@ -1069,7 +1069,7 @@ async function startFakeOpenAiServer() {
   };
 }
 
-test("a real pi 1.8.0 RPC process with a local fake provider completes five compactions and cancels the sixth before any sixth provider call", { timeout: 120_000 }, async (t) => {
+test("a real pi RPC process with a local fake provider completes five compactions and cancels the sixth before any sixth provider call", { timeout: 120_000 }, async (t) => {
   const piBinary = findExecutable("pi");
   assert.ok(piBinary, "pi executable is required for the real-process acceptance test");
 

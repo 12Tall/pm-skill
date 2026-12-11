@@ -1,0 +1,78 @@
+name: CI matrix
+
+# 验证矩阵（079 设计 E 第1步）：只手动触发，不在 push 时运行。
+# 3 系统 × 2 Node；不使用任何密钥；结果以 TAP artifact 上传。
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pm-skill-ci-matrix
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+        node: [22.13.0, 26.13.1]
+    steps:
+      - name: Keep checkout bytes identical across platforms
+        shell: bash
+        run: git config --global core.autocrlf false
+      - name: Check out the triggering commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js ${{ matrix.node }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install bubblewrap (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+      - name: Install the latest pi for real-process tests (no install scripts)
+        shell: bash
+        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+      - name: Configure a synthetic git identity for tests
+        shell: bash
+        run: |
+          git config --global user.name "pm-skill ci"
+          git config --global user.email "ci@pm-skill.invalid"
+      - name: Run the full test suite
+        id: tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          node --version | tee environment.txt
+          uname -a | tee -a environment.txt
+          { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
+          head -2 pi-help.txt | tee -a environment.txt
+          node --test --test-reporter=tap --test-concurrency=4 test/*.test.js > tests.tap 2>&1
+          status=$?
+          grep -E '^# (tests|pass|fail|skipped|cancelled)' tests.tap | tee summary.txt
+          grep -E '^not ok' tests.tap | tee failures.txt || true
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Upload TAP results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tap-${{ matrix.os }}-node-${{ matrix.node }}
+          path: |
+            environment.txt
+            pi-help.txt
+            tests.tap
+            summary.txt
+            failures.txt
+          retention-days: 14
