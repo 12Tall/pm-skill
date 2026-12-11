@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -22,7 +23,13 @@ const CLI = path.join(ROOT, 'scripts', 'improvement-preview.js');
 const EXAMPLE = path.join(ROOT, 'examples', 'improvement-preview.json');
 const RUN_ROOT = mkdtempSync(path.join(os.tmpdir(), 'improvement-preview-independent-'));
 const RECEIPT_ROOT = path.join(RUN_ROOT, 'cli-receipts');
-mkdirSync(RECEIPT_ROOT);
+try {
+  mkdirSync(RECEIPT_ROOT);
+} catch (error) {
+  // The after() hook below is not registered yet; do not leak RUN_ROOT.
+  rmSync(RUN_ROOT, { recursive: true, force: true });
+  throw error;
+}
 const receipts = [];
 let childNumber = 0;
 
@@ -541,3 +548,5 @@ test.after(() => {
     count: receipts.length,
   }, null, 2)}\n`);
 });
+
+after(() => rmSync(RUN_ROOT, { recursive: true, force: true }));

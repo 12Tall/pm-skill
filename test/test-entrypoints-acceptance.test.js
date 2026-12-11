@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,8 +53,9 @@ function markerName(path) {
   return `${ALL_SENTINELS.indexOf(path).toString().padStart(2, "0")}-${basename(path)}.marker`;
 }
 
-function makeFixture(label) {
+function makeFixture(t, label) {
   const root = mkdtempSync(join(tmpdir(), `pm-entrypoints-${label}-`));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const markers = join(root, "markers");
   mkdirSync(markers);
   writeFileSync(
@@ -83,8 +84,8 @@ function cleanEnvironment(overrides) {
   return { ...env, ...overrides };
 }
 
-function runSyntheticSelection(scriptName, expectedFiles, environment = {}) {
-  const fixture = makeFixture(scriptName.replace(/[^a-z]+/gi, "-"));
+function runSyntheticSelection(t, scriptName, expectedFiles, environment = {}) {
+  const fixture = makeFixture(t, scriptName.replace(/[^a-z]+/gi, "-"));
   const argv = scriptArgv(scriptName);
   for (const path of argv.slice(3)) {
     const result = spawnSync(process.execPath, [path], {
@@ -123,20 +124,20 @@ test("package exposes only the three frozen literal Node/TAP entrypoints", () =>
   assert.deepEqual(scriptArgv("test:journey").slice(3), JOURNEY_FILES);
 });
 
-test("default runtime selection is fixed when journey variables are absent", () => {
-  runSyntheticSelection("test", DEFAULT_FILES);
+test("default runtime selection is fixed when journey variables are absent", (t) => {
+  runSyntheticSelection(t, "test", DEFAULT_FILES);
 });
 
-test("default runtime selection is unchanged when journey variables are supplied", () => {
+test("default runtime selection is unchanged when journey variables are supplied", (t) => {
   const syntheticRoot = join(tmpdir(), "synthetic-entrypoint-env-root-do-not-create");
-  runSyntheticSelection("test", DEFAULT_FILES, {
+  runSyntheticSelection(t, "test", DEFAULT_FILES, {
     PM_SKILL_BUNDLE: join(tmpdir(), "synthetic-entrypoint-env-bundle"),
     PM_JOURNEY_ROOT: syntheticRoot,
   });
   assert.equal(existsSync(syntheticRoot), false);
 });
 
-test("specialized runtime selections exclude default, journey, and extra sentinels", () => {
-  runSyntheticSelection("test:entrypoints", ENTRYPOINT_FILES);
-  runSyntheticSelection("test:journey", JOURNEY_FILES);
+test("specialized runtime selections exclude default, journey, and extra sentinels", (t) => {
+  runSyntheticSelection(t, "test:entrypoints", ENTRYPOINT_FILES);
+  runSyntheticSelection(t, "test:journey", JOURNEY_FILES);
 });

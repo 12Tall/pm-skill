@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -22,7 +23,13 @@ const TEST_ROOT = mkdtempSync(path.join(os.tmpdir(), 'improvement-preview-test-'
 const RECEIPT_ROOT = process.env.PM_IMPROVEMENT_PREVIEW_RECEIPTS
   ? path.resolve(process.env.PM_IMPROVEMENT_PREVIEW_RECEIPTS)
   : path.join(TEST_ROOT, 'child-receipts');
-mkdirSync(RECEIPT_ROOT, { recursive: true });
+try {
+  mkdirSync(RECEIPT_ROOT, { recursive: true });
+} catch (error) {
+  // The after() hook below is not registered yet; do not leak TEST_ROOT.
+  rmSync(TEST_ROOT, { recursive: true, force: true });
+  throw error;
+}
 const childReceipts = [];
 let childSequence = 0;
 
@@ -523,3 +530,5 @@ test.after(() => {
   }, null, 2)}\n`);
   chmodSync(RECEIPT_ROOT, 0o755);
 });
+
+after(() => rmSync(TEST_ROOT, { recursive: true, force: true }));
