@@ -20,6 +20,8 @@ const projectCliPath = fileURLToPath(
   new URL("../../src/project-cli.js", import.meta.url),
 );
 const readmePath = fileURLToPath(new URL("../../README.md", import.meta.url));
+// The full capability table moved from README to docs/capabilities.md (README links to it).
+const capabilitiesPath = fileURLToPath(new URL("../../docs/capabilities.md", import.meta.url));
 const projectDatabaseDocPath = fileURLToPath(
   new URL("../../docs/project-database.md", import.meta.url),
 );
@@ -928,7 +930,7 @@ test("help and documentation publish executable bounded dependency-query contrac
   );
 
   const docs = readFileSync(projectDatabaseDocPath, "utf8");
-  const readme = readFileSync(readmePath, "utf8");
+  const readme = `${readFileSync(readmePath, "utf8")}\n${readFileSync(capabilitiesPath, "utf8")}`;
   for (const command of ["dependencies", "impact"]) {
     assert.match(docs, new RegExp(`node src/project-cli\\.js ${command} --project`));
   }
