@@ -18,6 +18,7 @@ import {
   unknownOptionMessage,
 } from "./cli-errors.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { sameFileIdentity } from "./file-identity.js";
 
 const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/;
 const COMMANDS = {
@@ -199,10 +200,7 @@ function writeExclusive(path, value) {
     if (createdIdentity !== undefined && failure !== undefined) {
       try {
         const currentIdentity = lstatSync(path, { bigint: true });
-        if (
-          currentIdentity.dev === createdIdentity.dev &&
-          currentIdentity.ino === createdIdentity.ino
-        ) {
+        if (sameFileIdentity(currentIdentity, createdIdentity)) {
           rmSync(path, { force: true });
         }
       } catch {

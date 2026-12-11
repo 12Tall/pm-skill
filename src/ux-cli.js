@@ -15,6 +15,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkUxResult, prepareUxTask, uxCatalog } from './ux-task.js';
+import { sameFileIdentity } from "./file-identity.js";
 
 const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 const COMMANDS = Object.freeze({
@@ -116,8 +117,7 @@ function readJsonFile(value, {fenced = false} = {}) {
     if (
       !openedStat.isFile() ||
       !pathStat.isFile() ||
-      openedStat.dev !== pathStat.dev ||
-      openedStat.ino !== pathStat.ino ||
+      !sameFileIdentity(openedStat, pathStat) ||
       openedStat.size > MAX_INPUT_BYTES
     ) {
       throw invalid();

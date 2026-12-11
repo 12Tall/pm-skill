@@ -4,6 +4,7 @@ import { constants as fsConstants } from 'node:fs';
 import { open, lstat } from 'node:fs/promises';
 import path from 'node:path';
 import { createImprovementPreview } from '../src/improvement-preview.js';
+import { sameFileIdentity } from '../src/file-identity.js';
 
 const MAXIMUM_BYTES = 262144;
 const HELP = `Usage:
@@ -66,7 +67,7 @@ async function readBoundedRegularFile(filePath) {
     const noFollow = fsConstants.O_NOFOLLOW ?? 0;
     handle = await open(filePath, fsConstants.O_RDONLY | noFollow);
     const opened = await handle.stat();
-    if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== initial.dev || opened.ino !== initial.ino) {
+    if (!opened.isFile() || opened.nlink !== 1 || !sameFileIdentity(opened, initial)) {
       invalid('The input file changed or is not an allowed regular file.');
     }
     const buffer = Buffer.alloc(MAXIMUM_BYTES + 1);
@@ -78,7 +79,7 @@ async function readBoundedRegularFile(filePath) {
     }
     if (offset > MAXIMUM_BYTES) invalid('The input file exceeds 262144 bytes.');
     const final = await handle.stat();
-    if (!final.isFile() || final.nlink !== 1 || final.dev !== opened.dev || final.ino !== opened.ino || final.size !== offset) {
+    if (!final.isFile() || final.nlink !== 1 || !sameFileIdentity(final, opened) || final.size !== offset) {
       invalid('The input file changed while it was being read.');
     }
     return buffer.subarray(0, offset);

@@ -561,8 +561,13 @@ function identity(stat) {
   return { dev: stat.dev, ino: stat.ino };
 }
 
+// 与 src/file-identity.js 同一规则；安装器只依赖 src/repo-snapshot.js，故内联。
+// Windows 上 Node 22 的 lstat 把 dev 报成 0：此时只比较 ino。
 function sameIdentity(stat, expected) {
-  return stat.dev === expected.dev && stat.ino === expected.ino;
+  if (stat.ino !== expected.ino) return false;
+  if (stat.dev === expected.dev) return true;
+  const zero = (value) => value === 0 || value === 0n;
+  return process.platform === "win32" && (zero(stat.dev) || zero(expected.dev));
 }
 
 function modeOf(stat) {

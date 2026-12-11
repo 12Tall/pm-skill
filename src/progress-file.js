@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { dirname, join, parse, resolve, sep } from "node:path";
 import { renderTreeTable } from "./tree-table.js";
+import { sameFileIdentity } from "./file-identity.js";
 
 export const PROGRESS_MARKER =
   "<!-- pm-skill progress v1: generated, do not edit -->";
@@ -400,7 +401,7 @@ function inspectOutputPath(path) {
 }
 
 function sameIdentity(left, right) {
-  return left.dev === right.dev && left.ino === right.ino;
+  return sameFileIdentity(left, right);
 }
 
 function readStableFile(path, state) {

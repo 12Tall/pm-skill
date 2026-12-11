@@ -29,6 +29,7 @@ import { ensureKindExtension } from "./kind-store.js";
 import { ensureDocumentExtension } from "./document-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
 import { ensureLedgerExtension } from "./ledger.js";
+import { sameFileIdentity } from "./file-identity.js";
 
 const PROJECT_SCHEMA_VERSION = 1;
 const RUNTIME_SCHEMA_VERSION = 1;
@@ -188,7 +189,7 @@ function bigintLstatOrNull(path) {
 }
 
 function sameIdentity(left, right) {
-  return left.dev === right.dev && left.ino === right.ino;
+  return sameFileIdentity(left, right);
 }
 
 function ownedFile(path) {
