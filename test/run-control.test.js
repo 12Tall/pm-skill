@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { onCleanup } from "./cleanup.js";
 import { spawn, spawnSync } from "node:child_process";
 import fs, {
   chmodSync,
@@ -104,7 +105,7 @@ async function waitUntil(predicate, timeout = 8000) {
 
 function temporaryDirectory(t, prefix = "pm-run-control-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
+  onCleanup(t, () => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
   return directory;
 }
 
@@ -119,7 +120,7 @@ function stopProcess(pid) {
 }
 
 function trackPid(t, getPid) {
-  t.after(() => {
+  onCleanup(t, () => {
     const pid = typeof getPid === "function" ? getPid() : getPid;
     stopProcess(pid);
   });
@@ -208,7 +209,7 @@ function spawnCli(t, args, options = {}) {
       resolve({ status, signal, stdout, stderr });
     });
   });
-  t.after(async () => {
+  onCleanup(t, async () => {
     stopProcess(child.pid);
     try {
       await result;
@@ -1177,7 +1178,7 @@ test(
     ]);
     let pids = null;
     let pgidChildPid = null;
-    t.after(() => {
+    onCleanup(t, () => {
       for (const rel of [reparentRelease, pgidRelease, daemonRelease]) {
         try {
           writeFileSync(rel, "done");
@@ -1281,7 +1282,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(relA, "done"); } catch {}
       try { writeFileSync(relB, "done"); } catch {}
     });
@@ -1385,7 +1386,7 @@ test(
       },
     );
     trackPid(t, () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null));
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(release, "done"); } catch {}
     });
 
@@ -1457,7 +1458,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(rel1, "done"); } catch {}
     });
 
@@ -1529,7 +1530,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(rel1, "done"); } catch {}
     });
 
@@ -1582,7 +1583,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(rel1, "done"); } catch {}
     });
 
@@ -1654,7 +1655,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { rmSync(release, { force: true }); } catch {}
     });
 
@@ -1741,7 +1742,7 @@ test(
       "--control-dir",
       controlDir,
     ]);
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(relPause, "done"); } catch {}
       try { writeFileSync(relFail, "done"); } catch {}
     });
@@ -1822,7 +1823,7 @@ test(
       controlDir,
     ]);
     trackPid(t, () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null));
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(rel, "done"); } catch {}
     });
 
@@ -2094,7 +2095,7 @@ test(
       pidFile,
     ]);
     trackPid(t, () => (existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : null));
-    t.after(() => {
+    onCleanup(t, () => {
       try { writeFileSync(rel, "done"); } catch {}
     });
 
@@ -2410,7 +2411,7 @@ test(
         },
       },
     );
-    t.after(async () => {
+    onCleanup(t, async () => {
       for (const rel of releases.values()) rel();
       await running.catch(() => {});
     });
@@ -2493,7 +2494,7 @@ test(
         },
       },
     );
-    t.after(async () => {
+    onCleanup(t, async () => {
       fs.readFileSync = saved.readFileSync;
       fs.readdirSync = saved.readdirSync;
       process.kill = saved.kill;
@@ -2616,7 +2617,7 @@ test(
       },
     );
 
-    t.after(async () => {
+    onCleanup(t, async () => {
       fs.renameSync = savedRenameSync;
       syncBuiltinESMExports();
       releaseWorker?.();
@@ -2727,7 +2728,7 @@ test("non-Linux process.platform rejects running hold with CANNOT_PAUSE while ke
     ],
     { env },
   );
-  t.after(() => {
+  onCleanup(t, () => {
     try { writeFileSync(rel, "done"); } catch {}
   });
 
@@ -2891,7 +2892,7 @@ test("RC-02: markJobRunning returns transition boolean and jobs never launches a
     mode: "jobs",
     jobNames: ["a", "b"],
   });
-  t.after(() => ctrl.finalize());
+  onCleanup(t, () => ctrl.finalize());
   assert.equal(await ctrl.markJobRunning("a"), true);
   assert.equal(await ctrl.markJobRunning("a"), false);
   const held = await holdControlledJob(ctrlDir1, { job: "b" });
@@ -2948,7 +2949,7 @@ test("RC-02: markJobRunning returns transition boolean and jobs never launches a
       },
     },
   );
-  t.after(async () => {
+  onCleanup(t, async () => {
     finishA?.();
     finishB?.();
     ac.abort();
@@ -3051,7 +3052,7 @@ test("RC-04: valid .tmp files do not mask BUSY on active lock and are cleaned on
     mode: "run",
     jobNames: ["run"],
   });
-  t.after(() => reused.finalize());
+  onCleanup(t, () => reused.finalize());
   assert.equal(existsSync(join(ctrlDir, tmpName)), false);
 });
 
@@ -3063,7 +3064,7 @@ test("RC-05: desyncJobs clears when rollback pause succeeds, and unresumedJobs r
     mode: "run",
     jobNames: ["run"],
   });
-  t.after(() => ctrl.finalize());
+  onCleanup(t, () => ctrl.finalize());
 
   let pauseShouldFail = false;
   let resumeShouldFail = false;
@@ -3097,7 +3098,7 @@ test("RC-05: desyncJobs clears when rollback pause succeeds, and unresumedJobs r
     return origRename(...args);
   };
   syncBuiltinESMExports();
-  t.after(() => {
+  onCleanup(t, () => {
     fs.renameSync = origRename;
     syncBuiltinESMExports();
   });
@@ -3127,7 +3128,7 @@ test("RC-05: desyncJobs clears when rollback pause succeeds, and unresumedJobs r
     mode: "run",
     jobNames: ["run"],
   });
-  t.after(() => ctrl2.finalize());
+  onCleanup(t, () => ctrl2.finalize());
   ctrl2.setControl("run", {
     async pause() {
       const err = new Error("freeze + rollback failed");
@@ -3291,7 +3292,7 @@ test("RC-09: runWorker finally still resumes rollbackHandle if resuming frozenHa
     true,
   );
   const pids = JSON.parse(readFileSync(pidsFile, "utf8"));
-  t.after(() => {
+  onCleanup(t, () => {
     for (const f of [rel1, rel2, relP]) {
       try { writeFileSync(f, "done"); } catch {}
     }
@@ -3326,7 +3327,7 @@ test("RC-09: runWorker finally still resumes rollbackHandle if resuming frozenHa
     }
     return origKill.call(process, pid, sig);
   };
-  t.after(() => {
+  onCleanup(t, () => {
     process.kill = origKill;
   });
 
@@ -3389,7 +3390,7 @@ test("R2-01: clearStaleTempFiles does not unlink a live competing process's .loc
     mode: "run",
     jobNames: ["run"],
   });
-  t.after(() => ctrl.finalize());
+  onCleanup(t, () => ctrl.finalize());
   assert.equal(existsSync(liveTmp), true, "live peer's .tmp lock file was deleted");
   assert.equal(existsSync(deadTmp), false, "dead peer's stale .tmp file was not cleaned");
 });
@@ -3423,7 +3424,7 @@ test("R2-02: jobs launch loop breaks immediately on stoppedBy instead of transie
     return res;
   };
   syncBuiltinESMExports();
-  t.after(() => {
+  onCleanup(t, () => {
     fs.renameSync = origRename;
     syncBuiltinESMExports();
   });
@@ -3463,7 +3464,7 @@ test("R2-03: desyncJobs retry with null control and snapshot write failure prese
     jobNames: ["run"],
     onPauseWarning: (msg) => warnings.push(msg),
   });
-  t.after(() => ctrl.finalize());
+  onCleanup(t, () => ctrl.finalize());
 
   let failControlRename = false;
   ctrl.setControl("run", {
@@ -3488,7 +3489,7 @@ test("R2-03: desyncJobs retry with null control and snapshot write failure prese
     return origRename(...args);
   };
   syncBuiltinESMExports();
-  t.after(() => {
+  onCleanup(t, () => {
     fs.renameSync = origRename;
     syncBuiltinESMExports();
   });
@@ -3546,7 +3547,7 @@ test("R3-01: jobs launch loop breaks on stoppedBy even when previous markJobRunn
     return res;
   };
   syncBuiltinESMExports();
-  t.after(() => {
+  onCleanup(t, () => {
     fs.renameSync = origRename;
     syncBuiltinESMExports();
   });
@@ -3602,7 +3603,7 @@ test("R3-01: jobs launch loop breaks on stoppedBy even when previous markJobRunn
       },
     },
   );
-  t.after(async () => {
+  onCleanup(t, async () => {
     finishA?.();
     finishB?.();
     ac.abort();

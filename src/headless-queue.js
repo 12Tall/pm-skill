@@ -651,8 +651,9 @@ function writeJsonAtomic(path, value, mode = 0o600) {
   );
   try {
     writeExclusive(temporary, JSON.stringify(value), mode);
+    // 临时文件已按 mode 设好权限，rename 保留权限；rename 后不再 chmod：
+    // 读取方可能已取走并删除目标文件（ENOENT 竞争）
     renameSync(temporary, path);
-    chmodSync(path, mode);
   } catch (error) {
     try {
       unlinkSync(temporary);
