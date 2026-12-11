@@ -26,6 +26,7 @@ import { ensureWorkloadExtension } from "./workload.js";
 import { ensureDependencyExtension } from "./dependency-store.js";
 import { ensureOwnerExtension } from "./owner-store.js";
 import { ensureKindExtension } from "./kind-store.js";
+import { ensureDocumentExtension } from "./document-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
 import { ensureLedgerExtension } from "./ledger.js";
 
@@ -576,6 +577,19 @@ function validateKindSchema(db, names) {
   }
 }
 
+function validateDocumentSchema(db, names) {
+  const present = names.some((name) =>
+    sqliteIdentifierKey(name).startsWith("pm_project_document"),
+  );
+  if (!present) return;
+  try {
+    ensureDocumentExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("document schema is invalid");
+  }
+}
+
 function validateIntakeSchema(db, names) {
   const present = names.some((name) =>
     sqliteIdentifierKey(name).startsWith("pm_project_intake"),
@@ -751,6 +765,7 @@ function inspectBackup(path) {
     validateDependencySchema(db, names);
     validateOwnerSchema(db, names);
     validateKindSchema(db, names);
+    validateDocumentSchema(db, names);
     validateIntakeSchema(db, names);
     validateLedgerSchema(db);
     validateRuntimeSchema(db, names);

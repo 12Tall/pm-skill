@@ -15,6 +15,16 @@ const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
 const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
 const LEDGER_KINDS = new Set(["issue", "risk"]);
 const TASK_KIND_SET = new Set(TASK_KINDS);
+const DOCUMENT_KINDS = new Set([
+  "task",
+  "review",
+  "checkpoint",
+  "report",
+  "note",
+  "file",
+]);
+const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const FORBIDDEN_OWNER_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -91,6 +101,9 @@ const CHANGE_OPS = Object.freeze([
   "kind.clear",
   "dependency.add",
   "dependency.remove",
+  "doc.add",
+  "doc.update",
+  "doc.remove",
 ]);
 
 function invalidOp(name) {
@@ -168,6 +181,103 @@ function entityId(value, name) {
 
 function nullableId(value, name) {
   return value === null ? null : entityId(value, name);
+}
+
+function documentId(value, name) {
+  if (typeof value !== "string" || !DOCUMENT_ID_PATTERN.test(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function documentTitle(value, name) {
+  if (typeof value !== "string" || hasUnpairedSurrogate(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  const normalized = value.trim();
+  const length = Array.from(normalized).length;
+  if (length < 1 || length > 300) throw invalid(`${name} has invalid length`);
+  return normalized;
+}
+
+function documentBody(value, name) {
+  if (
+    typeof value !== "string" ||
+    hasUnpairedSurrogate(value) ||
+    Buffer.byteLength(value, "utf8") > 1_000_000
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function documentPath(value, name) {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.length > 1024 ||
+    value.includes("\0") ||
+    value.includes("\\") ||
+    value.startsWith("/") ||
+    value.split("/").some((segment) => segment.length === 0 || segment === "..")
+  ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function sha256(value, name) {
+  if (typeof value !== "string" || !SHA256_PATTERN.test(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function nonNegativeSafeInteger(value, name) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw invalid(`${name} must be a non-negative safe integer`);
+  }
+  return value;
+}
+
+function validateDocumentPatch(value, name) {
+  plainObject(value, name);
+  exactKeys(
+    value,
+    [],
+    ["title", "body", "nodeId", "inputId", "sha256", "bytes"],
+    name,
+  );
+  if (Reflect.ownKeys(value).length === 0) {
+    throw invalid(`${name} must not be empty`);
+  }
+  if (Object.hasOwn(value, "sha256") !== Object.hasOwn(value, "bytes")) {
+    throw invalid(`${name}.sha256 and ${name}.bytes must appear together`);
+  }
+  if (
+    Object.hasOwn(value, "body") &&
+    (Object.hasOwn(value, "sha256") || Object.hasOwn(value, "bytes"))
+  ) {
+    throw invalid(`${name} has invalid document fields`);
+  }
+  const result = {};
+  if (Object.hasOwn(value, "title")) {
+    result.title = documentTitle(value.title, `${name}.title`);
+  }
+  if (Object.hasOwn(value, "body")) {
+    result.body = documentBody(value.body, `${name}.body`);
+  }
+  if (Object.hasOwn(value, "nodeId")) {
+    result.nodeId = nullableId(value.nodeId, `${name}.nodeId`);
+  }
+  if (Object.hasOwn(value, "inputId")) {
+    result.inputId = nullableId(value.inputId, `${name}.inputId`);
+  }
+  if (Object.hasOwn(value, "sha256")) {
+    result.sha256 = sha256(value.sha256, `${name}.sha256`);
+    result.bytes = nonNegativeSafeInteger(value.bytes, `${name}.bytes`);
+  }
+  return result;
 }
 
 function positiveSafeInteger(value, name) {
@@ -649,6 +759,64 @@ function validateChange(value, index) {
         inputId: entityId(value.inputId, `${name}.inputId`),
         reason: normalizedText(value.reason, `${name}.reason`, 4000),
       };
+    case "doc.add": {
+      exactKeys(
+        value,
+        ["op", "id", "kind", "title"],
+        ["body", "path", "sha256", "bytes", "nodeId", "inputId"],
+        name,
+      );
+      const kind = enumValue(value.kind, DOCUMENT_KINDS, `${name}.kind`);
+      const result = {
+        op: value.op,
+        id: documentId(value.id, `${name}.id`),
+        kind,
+        title: documentTitle(value.title, `${name}.title`),
+        nodeId: Object.hasOwn(value, "nodeId")
+          ? nullableId(value.nodeId, `${name}.nodeId`)
+          : null,
+        inputId: Object.hasOwn(value, "inputId")
+          ? nullableId(value.inputId, `${name}.inputId`)
+          : null,
+      };
+      if (kind === "file") {
+        if (
+          Object.hasOwn(value, "body") ||
+          !Object.hasOwn(value, "path") ||
+          !Object.hasOwn(value, "sha256") ||
+          !Object.hasOwn(value, "bytes")
+        ) {
+          throw invalid(`${name} has invalid file fields`);
+        }
+        return {
+          ...result,
+          path: documentPath(value.path, `${name}.path`),
+          sha256: sha256(value.sha256, `${name}.sha256`),
+          bytes: nonNegativeSafeInteger(value.bytes, `${name}.bytes`),
+        };
+      }
+      if (
+        Object.hasOwn(value, "path") ||
+        Object.hasOwn(value, "sha256") ||
+        Object.hasOwn(value, "bytes")
+      ) {
+        throw invalid(`${name} has invalid text document fields`);
+      }
+      const body = Object.hasOwn(value, "body")
+        ? documentBody(value.body, `${name}.body`)
+        : "";
+      return { ...result, body };
+    }
+    case "doc.update":
+      exactKeys(value, ["op", "id", "patch"], [], name);
+      return {
+        op: value.op,
+        id: documentId(value.id, `${name}.id`),
+        patch: validateDocumentPatch(value.patch, `${name}.patch`),
+      };
+    case "doc.remove":
+      exactKeys(value, ["op", "id"], [], name);
+      return { op: value.op, id: documentId(value.id, `${name}.id`) };
     default:
       throw invalidOp(name);
   }

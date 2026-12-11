@@ -134,10 +134,10 @@ test("key errors name missing, required and optional keys without echoing input"
 
   const opMessage = message(batch(1, [{ op: secretValue }]));
   assert.match(opMessage, /^batch\.changes\[0\]\.op is invalid; allowed: input\.add, fact\.set, /);
-  assert.match(opMessage, /dependency\.remove$/);
+  assert.match(opMessage, /doc\.remove$/);
   assert.equal(opMessage.includes(secretValue), false);
   const listed = opMessage.replace(/^.*allowed: /, "").split(", ");
-  assert.equal(listed.length, 20);
+  assert.equal(listed.length, 23);
   for (const op of listed) {
     assert.match(message(batch(1, [{ op }])), /^batch\.changes\[0\] has invalid keys; missing: /, op);
   }

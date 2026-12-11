@@ -49,6 +49,9 @@ flowchart LR
 | 未登记叶子的任务类型建议 | `node src/project-cli.js kind-suggest --project /path/to/project [--root ID]` |
 | 一次登记全部唯一建议 | `node src/project-cli.js kind-apply --project /path/to/project --input ID --expected-revision N --actor NAME [--root ID]` |
 | 已登记任务类型 | `node src/project-cli.js kinds --project /path/to/project [--root ID] [--kind KIND]` |
+| 文档索引 | `node src/project-cli.js docs --project /path/to/project [--kind K] [--node ID]` |
+| 单条文档 | `node src/project-cli.js doc --project /path/to/project --id DOC-ID` |
+| 文件索引核对 | `node src/project-cli.js doc-check --project /path/to/project` |
 | 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
 | 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk] [--state open\|closed] [--after ID] [--limit 1..50]` |
 | 依赖顺序 | `node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json` |
@@ -225,6 +228,44 @@ flowchart LR
 | 兼容 | 没有唯一建议时不增加revision、不建类型扩展表；现有查询不增加字段 |
 | 派工 | 唯一建议可在用户同意后用`kind-apply`登记；多个、零个或需改正的节点用`kind.set`指定；叶子节点才可通过[`headless-cli.js --node`](node-dispatch.md)生成任务说明并派工 |
 
+## 文档与文件索引
+
+```text
+apply：doc.add / doc.update / doc.remove
+                 │
+                 ▼
+pm_project_documents ──► docs / doc ──► doc-check（只读项目文件）
+```
+
+| 命令 | 输出 |
+| --- | --- |
+| `docs --project ROOT [--kind K] [--node ID]` | 按ID列元数据，不返回正文 |
+| `doc --project ROOT --id ID` | 单条元数据与正文 |
+| `doc-check --project ROOT` | 文件缺失与SHA-256变化清单 |
+
+| 类型 | 写入规则 |
+| --- | --- |
+| `task` `review` `checkpoint` `report` `note` | 保存`body`；存储计算UTF-8字节数与SHA-256 |
+| `file` | 保存项目根相对`path`、调用方给出的SHA-256与字节数；不读取文件 |
+
+| 项 | 规则 |
+| --- | --- |
+| ID | `[A-Za-z0-9][A-Za-z0-9._:-]{0,119}` |
+| 标题 | 去首尾空白后1–300码点 |
+| 正文 | 文本类最多1000000个UTF-8字节；文件类固定为空 |
+| 路径 | `/`分隔、项目根相对、无`..`段；同一路径只登记一次 |
+| 关联 | `nodeId`、`inputId`须存在；更新时传`null`可清除 |
+| revision | 新增同时写创建与更新revision；修改只改更新revision |
+| 惰性表 | 第一次成功的`doc.*`写入才创建；只读空查询不建表 |
+| 文件检查 | `realpath`后仍须在项目根内；越界或不可读计入`missing` |
+
+```json
+{"op":"doc.add","id":"REPORT-1","kind":"report","title":"验收报告","body":"通过","nodeId":"TEST"}
+{"op":"doc.add","id":"FILE-1","kind":"file","title":"构建产物","path":"dist/app.js","sha256":"<64位小写hex>","bytes":123}
+{"op":"doc.update","id":"REPORT-1","patch":{"body":"补充证据"}}
+{"op":"doc.remove","id":"FILE-1"}
+```
+
 ## 原话 → 澄清 → 事实 → 计划
 
 ```mermaid
@@ -286,6 +327,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 | `owner.set` `owner.clear` | [负责人](#负责人) |
 | `kind.set` `kind.clear` | [计划节点的任务类型](#计划节点的任务类型) |
+| `doc.add` `doc.update` `doc.remove` | [文档与文件索引](#文档与文件索引) |
 | `ledger.add` `ledger.update` `ledger.close` | [问题/风险台账](ledger.md) |
 
 | 项 | 规则 |
@@ -351,7 +393,7 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | 离线搬迁 | 停止写入 → 关闭连接 → 复制`.pm/`；UUID保留 |
 | 在线备份、恢复 | [备份与恢复](backup.md)；不直接复制活跃WAL库 |
 | 链接检查 | 防误用，不防恶意本地进程；不是沙箱 |
-| schema | 基础v1；工作量、负责人、任务类型等可选扩展按首次成功写入创建；台账扩展v1在首次成功`ledger.add`时创建；未来/残缺扩展拒绝 |
+| schema | 基础v1；工作量、负责人、任务类型、文档等可选扩展按首次成功写入创建；台账扩展v1在首次成功`ledger.add`时创建；未来/残缺扩展拒绝 |
 | 旧程序 | 不保证维护工作量或台账约束；保存过台账的库不要与不认识台账的旧版本混用 |
 
 | 不支持 |

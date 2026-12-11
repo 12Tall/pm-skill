@@ -41,6 +41,15 @@ import {
   finalizeKindChanges,
   readKinds,
 } from "./kind-store.js";
+import {
+  applyDocumentChange,
+  DOCUMENT_ID_REGEXP,
+  DOCUMENT_KIND_VALUES,
+  ensureDocumentExtension,
+  finalizeDocumentChanges,
+  listDocuments as readDocuments,
+  readDocument as readStoredDocument,
+} from "./document-store.js";
 import { readNodeDispatch } from "./node-dispatch.js";
 import { suggestKind } from "./kind-suggest.js";
 import {
@@ -111,6 +120,13 @@ function entityId(value, name) {
     typeof value !== "string" ||
     !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(value)
   ) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function documentId(value, name) {
+  if (typeof value !== "string" || !DOCUMENT_ID_REGEXP.test(value)) {
     throw invalid(`${name} is invalid`);
   }
   return value;
@@ -1070,6 +1086,7 @@ export class ProjectStore {
         ensureDependencyExtension(db);
         ensureOwnerExtension(db);
         ensureKindExtension(db);
+        ensureDocumentExtension(db);
         ensureIntakeExtension(db);
         ensureLedgerExtension(db);
         const initialized = db
@@ -1134,6 +1151,7 @@ export class ProjectStore {
         ensureDependencyExtension(this.#db);
         ensureOwnerExtension(this.#db);
         ensureKindExtension(this.#db);
+        ensureDocumentExtension(this.#db);
         ensureIntakeExtension(this.#db);
         ensureLedgerExtension(this.#db);
       });
@@ -1165,6 +1183,7 @@ export class ProjectStore {
       let dependencyExtensionPresent = ensureDependencyExtension(this.#db);
       let ownerExtensionPresent = ensureOwnerExtension(this.#db);
       let kindExtensionPresent = ensureKindExtension(this.#db);
+      let documentExtensionPresent = ensureDocumentExtension(this.#db);
       let intakeExtensionPresent = ensureIntakeExtension(this.#db);
       let ledgerExtensionPresent = ensureLedgerExtension(this.#db);
       const current = this.#db
@@ -1207,6 +1226,13 @@ export class ProjectStore {
             revision,
             kindExtensionPresent,
           );
+        } else if (change.op.startsWith("doc.")) {
+          documentExtensionPresent = applyDocumentChange(
+            this.#db,
+            change,
+            revision,
+            documentExtensionPresent,
+          );
         } else if (change.op.startsWith("intake.")) {
           intakeExtensionPresent = applyIntakeChange(
             this.#db,
@@ -1234,6 +1260,7 @@ export class ProjectStore {
       );
       finalizeOwnerChanges(this.#db, revision, ownerExtensionPresent);
       finalizeKindChanges(this.#db, revision, kindExtensionPresent);
+      finalizeDocumentChanges(this.#db, revision, documentExtensionPresent);
       finalizeIntakeChanges(this.#db, revision, intakeExtensionPresent);
       const now = new Date().toISOString();
       this.#db
@@ -1516,6 +1543,32 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureKindExtension(this.#db);
       return readKinds(this.#db, rootId, kind, extensionPresent);
+    });
+  }
+
+  listDocuments(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["kind", "nodeId"], "document options");
+    const kind = Object.hasOwn(checked, "kind") ? checked.kind : null;
+    if (kind !== null && !DOCUMENT_KIND_VALUES.includes(kind)) {
+      throw invalid("kind is invalid");
+    }
+    const nodeId = Object.hasOwn(checked, "nodeId") ? checked.nodeId : null;
+    if (nodeId !== null) entityId(nodeId, "nodeId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureDocumentExtension(this.#db);
+      return readDocuments(this.#db, { kind, nodeId }, extensionPresent);
+    });
+  }
+
+  readDocument(id) {
+    this.#ensureOpen();
+    const checkedId = documentId(id, "id");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureDocumentExtension(this.#db);
+      return readStoredDocument(this.#db, checkedId, extensionPresent);
     });
   }
 

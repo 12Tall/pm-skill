@@ -14,6 +14,11 @@ import {
   validateProject,
 } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import {
+  checkDocumentFiles,
+  DOCUMENT_ID_REGEXP,
+  DOCUMENT_KIND_VALUES,
+} from "./document-store.js";
 import { TASK_KINDS } from "./task-models.js";
 
 const COMMANDS = {
@@ -93,6 +98,18 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "kind", "state", "after", "limit"],
   },
+  docs: {
+    required: ["project"],
+    allowed: ["project", "kind", "node"],
+  },
+  doc: {
+    required: ["project", "id"],
+    allowed: ["project", "id"],
+  },
+  "doc-check": {
+    required: ["project"],
+    allowed: ["project"],
+  },
 };
 
 function cliError(code, message) {
@@ -129,6 +146,9 @@ function helpPayload() {
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
       records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
+      docs: "--project ROOT [--kind KIND] [--node ID]",
+      doc: "--project ROOT --id ID",
+      "doc-check": "--project ROOT",
     },
     examples: {
       dependencies:
@@ -204,6 +224,13 @@ function actorValue(value) {
 
 function idValue(value, name) {
   if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/.test(value)) {
+    throw cliError("INVALID_ARGUMENT", `${name} is invalid`);
+  }
+  return value;
+}
+
+function documentIdValue(value, name) {
+  if (typeof value !== "string" || !DOCUMENT_ID_REGEXP.test(value)) {
     throw cliError("INVALID_ARGUMENT", `${name} is invalid`);
   }
   return value;
@@ -535,6 +562,25 @@ function prepare(command, options) {
         execute: ({ store }) => store.records({ kind, state, afterId, limit }),
       };
     }
+    case "docs": {
+      const query = {};
+      if (Object.hasOwn(options, "kind")) {
+        query.kind = enumValue(options.kind, DOCUMENT_KIND_VALUES, "kind");
+      }
+      if (Object.hasOwn(options, "node")) {
+        query.nodeId = idValue(options.node, "node");
+      }
+      return { execute: ({ store }) => store.listDocuments(query) };
+    }
+    case "doc": {
+      const id = documentIdValue(options.id, "id");
+      return { execute: ({ store }) => store.readDocument(id) };
+    }
+    case "doc-check":
+      return {
+        execute: ({ store }) =>
+          checkDocumentFiles(projectDir, store.listDocuments({ kind: "file" })),
+      };
     default:
       throw cliError(
         "INVALID_ARGUMENT",
