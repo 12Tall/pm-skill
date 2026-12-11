@@ -51,7 +51,7 @@
 flowchart TD
   S[show] --> Q{已有已确认配置?}
   Q -->|v2/v3且无变化| K[check]
-  Q -->|没有 / v1 / 有变化| P{用户选 team 还是 current?}
+  Q -->|没有 / v1 / 有变化| P{推荐 recommended；用户选 recommended / team / current}
   P --> D[defaults v3]
   D --> E[逐类展示8项]
   E --> A{使用agents?}
@@ -62,7 +62,7 @@ flowchart TD
   U -->|明确同意| R[propose → confirm → check]
 ```
 
-首次使用先问`team`还是`current`。默认值不是批准；若使用`agents`，每条argv命令都须原样展示。多个宿主写进`hosts`；以后新增宿主也要重新提案并确认。
+首次使用先推荐`recommended`，由用户在`recommended`、`team`、`current`中选。默认值不是批准；若使用`agents`，每条argv命令都须原样展示。多个宿主写进`hosts`；以后新增宿主也要重新提案并确认。
 
 ## 状态机
 
@@ -95,6 +95,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 步骤 | 命令（在技能目录运行） |
 | --- | --- |
 | 帮助 | `node src/cli.js --help` |
+| 生成recommended候选（推荐） | `node src/cli.js defaults --host <实际宿主> --preset recommended` |
 | 生成team候选 | `node src/cli.js defaults --host <实际宿主> --preset team` |
 | 生成current候选 | `node src/cli.js defaults --host <实际宿主> --preset current` |
 | 提案 | `node src/cli.js propose --db /project/.pm/project.sqlite --config runtime-v3.json` |
@@ -124,7 +125,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 字段 | 规则 |
 | --- | --- |
 | `schemaVersion` | 固定`3` |
-| `hosts` | 1–16个宿主；去空白后不重复；保持顺序 |
+| `hosts` | 1–16个宿主；去空白后不重复；保持顺序；`"*"`表示任意宿主，只能单独出现 |
 | `compaction` | `{threshold:0.7, capability}`；声明不会自动启用压缩 |
 | `agents` | 0–16个命令智能体；可登记但暂时不使用 |
 | `taskModels` | 8个固定类型；`via`为`pi`、`host`、`advisor`或`agent` |
@@ -132,10 +133,11 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 
 第3版没有`host`、`dispatchMode`或根级`scheduler/implementer/tester`。完整命令规则见[任务模型](task-models.md)。
 
-### `team`与`current`
+### `recommended`、`team`与`current`
 
 | preset | 约束 |
 | --- | --- |
+| `recommended` | [推荐两档](task-models.md#recommended推荐两档)；`hosts:["*"]`，任何宿主`check`都通过，换宿主不用重新提案；`evolution:null` |
 | `team` | 使用分角色默认候选；用户可逐项修改 |
 | `current` | 8类均使用当前主会话，模型/强度为`null`；`evolution:null` |
 

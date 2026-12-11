@@ -161,6 +161,8 @@ function validateCompaction(value, schemaVersion, allowLegacyThreshold) {
   return { threshold, capability: value.capability };
 }
 
+export const ANY_HOST = "*";
+
 function validateHosts(value) {
   if (!Array.isArray(value) || value.length < 1 || value.length > 16) {
     throw invalid("hosts must contain between 1 and 16 entries");
@@ -181,6 +183,9 @@ function validateHosts(value) {
       80,
     );
     if (seen.has(host)) throw invalid("hosts must not contain duplicates");
+    if (host === ANY_HOST && length !== 1) {
+      throw invalid('hosts "*" must be the only entry');
+    }
     seen.add(host);
     result.push(host);
   }
@@ -322,6 +327,17 @@ function validateTaskModels(value, schemaVersion, agents = null) {
       entry.effort === null
     ) {
       result[kind] = { via, provider: null, model: null, effort: null };
+      continue;
+    }
+
+    if (
+      schemaVersion === 3 &&
+      via === "host" &&
+      entry.provider === null &&
+      entry.model === null &&
+      EFFORT_LEVEL_SET.has(entry.effort)
+    ) {
+      result[kind] = { via, provider: null, model: null, effort: entry.effort };
       continue;
     }
 

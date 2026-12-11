@@ -98,6 +98,21 @@ export function defaultTaskModels(hostValue) {
   };
 }
 
+export function recommendedTaskModels() {
+  const strong = () => ({ via: "host", provider: null, model: null, effort: "high" });
+  const standard = (name) => model("pi", "openai-codex", name, "medium");
+  return {
+    understand: strong(),
+    design: strong(),
+    plan: strong(),
+    write: standard("gpt-5.6-sol"),
+    test: standard("gpt-5.6-sol"),
+    review: standard("gpt-6-astra"),
+    conclude: standard("gpt-5.6-sol"),
+    confirm: strong(),
+  };
+}
+
 function checkedProfile(value) {
   const profile = plainObject(value, "profile");
   exactKeys(profile, PROFILE_KEYS, "profile");

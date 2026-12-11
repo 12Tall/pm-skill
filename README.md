@@ -22,7 +22,7 @@ flowchart LR
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
 | 运行配置：提案、确认、撤销、检查 | [运行配置](docs/runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
-| 按8种任务类型选择模型、强度或登记命令 | [任务模型](docs/task-models.md) | 首次先选`team/current`并逐类确认；agent命令无本工具沙箱 |
+| 按8种任务类型选择模型、强度或登记命令 | [任务模型](docs/task-models.md) | 首次推荐`recommended`（任意宿主免重配），也可选`team/current`，逐类确认；agent命令无本工具沙箱 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
 | 计划树生成Markdown或终端树形表格 | [树形表格](docs/tree-table.md) | 只读文字；Markdown不能折叠 |
@@ -125,7 +125,7 @@ sequenceDiagram
   participant A as 智能体
   participant D as 项目数据库
   A->>D: 读取现有项目（不覆盖）
-  A->>U: 先问team/current，再逐类展示8项
+  A->>U: 先推荐recommended（可选team/current），再逐类展示8项
   A->>U: 使用agents时逐条原样展示命令
   U->>A: 明确确认
   loop 每轮

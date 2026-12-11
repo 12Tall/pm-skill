@@ -1,6 +1,6 @@
 ---
 name: pm-skill
-description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用先选team/current并确认8类模型或登记命令。可用pi或任意CLI命令派无头子智能体，自选时限、并发、多任务与循环。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
+description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用推荐recommended两档（任意宿主免重配），也可选team/current，确认8类模型或登记命令。可用pi或任意CLI命令派无头子智能体，自选时限、并发、多任务与循环。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
 compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验收报告）；宿主须能读取文件、运行命令并与用户交互。子智能体与自动压缩需要宿主适配。
 ---
 
@@ -110,7 +110,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 ```
 info ─┬─ 成功 ───────────────► dbPath ─► show ─┬─ confirmed v2/v3且无变化 ─► check ─► 进度摘要
-      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► 先问team/current ─► defaults
+      ├─ NOT_INITIALIZED ─► 用户同意 ─► init    └─ 无/v1/有变化 ─► 先推荐recommended（可选team/current） ─► defaults
       └─ 其它错误 ─► 停止核对，不init                                  └─ 逐类展示8项/命令 ─► 明确同意 ─► propose/confirm/check ─► 进度摘要
 ```
 
@@ -119,7 +119,7 @@ info ─┬─ 成功 ───────────────► dbPath �
 | 1 | `project-cli.js info --project <根目录>` | 先核实是用户要管理的项目 |
 | 2 | `project-cli.js init --project <根目录> --name <名称> --objective <目标>` | 仅未建档且获同意；用真实名称和目标；不覆盖 |
 | 3 | `cli.js show --db <dbPath>` | dbPath取自`info` |
-| 4 | `cli.js defaults --host <实际宿主> --preset team\|current` | 先问用户选哪种；生成第3版候选，不打开数据库 |
+| 4 | `cli.js defaults --host <实际宿主> --preset recommended\|team\|current` | 先推荐`recommended`（[两档固定值](docs/task-models.md#recommended推荐两档)，任意宿主免重配），由用户选；生成第3版候选，不打开数据库 |
 | 5 | `cli.js propose --db <dbPath> --config <候选JSON>` | 逐类展示8项；使用`agents`时每条命令原样展示；用户可修改 |
 | 6 | `cli.js confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` | **只有用户明确同意当前8项和命令**；默认值不是批准 |
 | 7 | `cli.js check --db <dbPath> --host <实际宿主> --revision <运行版本>` | 每次调用模型前；拒绝则停止 |
@@ -131,10 +131,10 @@ info ─┬─ 成功 ───────────────► dbPath �
 | --- | --- |
 | 配置根对象 | 以下字段共同组成第3版候选 |
 | ├─&nbsp;`schemaVersion` | 固定`3` |
-| ├─&nbsp;`hosts` | 列出全部宿主；新增宿主须重新提案并确认 |
+| ├─&nbsp;`hosts` | 列出全部宿主，或唯一的`"*"`表示任意宿主；列名单时新增宿主须重新提案并确认 |
 | ├─&nbsp;`taskModels` | 见[任务模型](docs/task-models.md)；默认值可改，须逐项确认 |
 | ├─&nbsp;`agents` | 可登记任意argv命令；无本工具沙箱；命令须原样展示，不能含密钥 |
-| ├─&nbsp;`evolution` | `team`提供本仓库自进化模型；`current`为`null` |
+| ├─&nbsp;`evolution` | `team`提供本仓库自进化模型；`recommended`、`current`为`null` |
 | └─&nbsp;`compaction` | 阈值固定0.7（仅第1版已存的0.5仍有效）；未核验填`unknown` |
 | `config/runtime.example.json` | 第1版开发快照，不是默认批准，也不含任务类型配置 |
 

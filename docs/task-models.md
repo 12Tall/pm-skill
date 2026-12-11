@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart LR
-  A[先问 team / current] --> D[defaults v3]
+  A[推荐 recommended；可选 team / current] --> D[defaults v3]
   D --> S[逐类展示8项]
   S --> X{用了agents?}
   X -->|是| V[逐条原样展示命令]
@@ -13,21 +13,38 @@ flowchart LR
   P --> R[model / run / jobs / queue]
 ```
 
-默认值只是候选。首次使用须先问用户选`team`还是`current`，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，或用`kind.set`登记到计划节点；`kind-suggest`只做关键词建议，不会登记类型，也不会被派工入口自动采用。
+默认值只是候选。首次使用先推荐`recommended`，由用户在`recommended`、`team`、`current`中选，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，或用`kind.set`登记到计划节点；`kind-suggest`只做关键词建议，不会登记类型，也不会被派工入口自动采用。
 
-## 两种第3版候选
+## 三种第3版候选
 
 | preset | `taskModels` | `evolution` | 适用 |
 | --- | --- | --- | --- |
+| `recommended`（推荐） | [两档固定值](#recommended推荐两档)；`hosts:["*"]` | `null` | 任意智能体到项目都不用重新配置 |
 | `team`（默认） | 下表默认值 | 本仓库自进化的3个模型 | 分角色工作 |
 | `current` | 8类均为`via: host`且模型/强度为`null` | `null` | 全部使用当前主会话 |
 
 ```sh
+node src/cli.js defaults --host claude-code --preset recommended > runtime-recommended-v3.json
 node src/cli.js defaults --host claude-code --preset team > runtime-v3.json
 node src/cli.js defaults --host claude-code --preset current > runtime-current-v3.json
 ```
 
 `current`不表示技能知道当前模型：技能既不知道，也不能切换主会话模型或强度。即使选择`current`，`write`与`test`仍用不同的新会话，`confirm`仍用全新会话。
+
+## `recommended`推荐两档
+
+| 档 | `kind` | `via` | 固定值 | 同等水平对照（宿主自己的模型） |
+| --- | --- | --- | --- | --- |
+| 强 | `understand` `design` `plan` `confirm` | `host` | `provider/model=null`，`effort=high` | Claude：`claude-opus-5-5` `high`；OpenAI：`gpt-6-astra` `max`；Gemini等：自身模型`high` |
+| 标准 | `write` `test` `conclude` | `pi` | `openai-codex/gpt-5.6-sol` `medium` | — |
+| 标准 | `review` | `pi` | `openai-codex/gpt-6-astra` `medium` | — |
+
+| 规则 | 说明 |
+| --- | --- |
+| 免重配 | `hosts:["*"]`：Claude Code、pi、Antigravity CLI或其它宿主`check`都通过；换宿主不重新`propose` |
+| 强档模型 | 配置只固定强度；模型就是到场宿主自己的。对照表是推荐，技能不切换、不核验 |
+| `"*"` | 只能是`hosts`的唯一元素 |
+| 修改 | 任何一格可改；改后仍须重新`propose`+`confirm` |
 
 ## `team`的8类默认值
 

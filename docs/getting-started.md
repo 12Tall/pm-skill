@@ -103,12 +103,12 @@ stateDiagram-v2
   revoked --> pending: propose
 ```
 
-前缀`node "$SKILL_HOME/src/cli.js"`；`<dbPath>`取自上一步`info`。首次先问用户选择`team`还是`current`，再生成第3版候选：
+前缀`node "$SKILL_HOME/src/cli.js"`；`<dbPath>`取自上一步`info`。首次先推荐`recommended`（也可选`team`或`current`），由用户选，再生成第3版候选：
 
 | 步骤 | 命令 |
 | --- | --- |
 | 读取 | `show --db <dbPath>` |
-| 生成候选 | `defaults --host <当前宿主> --preset team\|current`（不打开数据库） |
+| 生成候选 | `defaults --host <当前宿主> --preset recommended\|team\|current`（不打开数据库） |
 | 展示确认 | 逐类展示8项；若有`agents`，每条命令原样展示 |
 | 提案 | `propose --db <dbPath> --config <候选JSON>` |
 | 用户同意后 | `confirm --db <dbPath> --revision <运行版本> --by <用户标识> --evidence <真实答复>` |

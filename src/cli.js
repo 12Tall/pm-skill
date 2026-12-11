@@ -10,6 +10,7 @@ import { prepareSqliteCli } from "./sqlite-cli.js";
 import {
   TASK_KINDS,
   defaultTaskModels,
+  recommendedTaskModels,
   selectTaskModel,
 } from "./task-models.js";
 
@@ -49,7 +50,7 @@ function helpPayload() {
       revoke: "--db PATH --reason TEXT",
       check: "--db PATH --host HOST --revision N",
       history: "--db PATH",
-      defaults: "--host HOST [--preset team|current]",
+      defaults: "--host HOST [--preset team|current|recommended]",
       model: "--db PATH --host HOST --revision N --kind KIND",
     },
   };
@@ -177,17 +178,21 @@ function prepareOperation(command, options) {
   if (command === "defaults") {
     const host = normalizedHost(options.host);
     const preset = options.preset ?? "team";
-    if (preset !== "team" && preset !== "current") {
+    if (!["team", "current", "recommended"].includes(preset)) {
       throw cliError("INVALID_ARGUMENT", "preset is invalid");
     }
+    const taskModels = {
+      team: () => defaultTaskModels(host),
+      current: () => currentTaskModels(),
+      recommended: () => recommendedTaskModels(),
+    }[preset]();
     return {
       direct: validateConfig({
         schemaVersion: 3,
-        hosts: [host],
+        hosts: preset === "recommended" ? ["*"] : [host],
         compaction: { threshold: 0.7, capability: "unknown" },
         agents: {},
-        taskModels:
-          preset === "team" ? defaultTaskModels(host) : currentTaskModels(),
+        taskModels,
         evolution: preset === "team" ? teamEvolution() : null,
       }),
     };

@@ -29,6 +29,7 @@ import { RuntimeStore } from "../src/store.js";
 import {
   TASK_KINDS,
   defaultTaskModels,
+  recommendedTaskModels,
   selectTaskModel,
 } from "../src/task-models.js";
 
@@ -194,7 +195,7 @@ test("v3 validation is closed and enforces hosts, agents, placeholders, and evol
     taskModels: agentTaskModels({ model: "bad?" }),
   }));
   const partialCurrent = agentTaskModels();
-  partialCurrent.write = { via: "host", provider: null, model: null, effort: "high" };
+  partialCurrent.write = { via: "host", provider: null, model: "m", effort: null };
   invalid.push(runtimeV3({ taskModels: partialCurrent }));
   invalid.push(runtimeV3({ evolution: { scheduler: { provider: "p", model: "m" } } }));
 
@@ -762,4 +763,81 @@ test("self-evolution uses v3 evolution models without inspecting hosts", () => {
     implementer: "old/implementer",
     tester: "old/tester",
   });
+});
+
+test("recommended preset fixes strong/standard tiers and accepts any host", async (t) => {
+  const config = await runRuntimeCli([
+    "defaults", "--host", "claude-code", "--preset", "recommended",
+  ]);
+  assert.deepEqual(config.hosts, ["*"]);
+  assert.equal(config.evolution, null);
+  assert.deepEqual(config.agents, {});
+  const strong = { via: "host", provider: null, model: null, effort: "high" };
+  const sol = { via: "pi", provider: "openai-codex", model: "gpt-5.6-sol", effort: "medium" };
+  assert.deepEqual(config.taskModels, {
+    understand: strong,
+    design: strong,
+    plan: strong,
+    write: sol,
+    test: sol,
+    review: { ...sol, model: "gpt-6-astra" },
+    conclude: sol,
+    confirm: strong,
+  });
+  assert.deepEqual(config.taskModels, recommendedTaskModels());
+
+  const { dbPath } = initializeRuntimeProject(t, config);
+  const store = new RuntimeStore(dbPath);
+  t.after(() => store.close());
+  for (const host of ["claude-code", "pi", "antigravity-cli", "unknown-agent"]) {
+    assert.equal(store.assertConfirmed({ host, revision: 1 }).revision, 1);
+  }
+  assert.deepEqual(
+    selectTaskModel(store.assertConfirmed({ host: "x", revision: 1 }), "design"),
+    { kind: "design", ...strong, revision: 1 },
+  );
+});
+
+test("hosts wildcard must stand alone and host entries may fix effort only", () => {
+  assert.throws(
+    () => validateConfig(runtimeV3({ hosts: ["*", "pi"] })),
+    expectCode("INVALID_CONFIG"),
+  );
+  assert.throws(
+    () => validateConfig(runtimeV3({ hosts: ["pi", " * "] })),
+    expectCode("INVALID_CONFIG"),
+  );
+  const models = recommendedTaskModels();
+  const bad = [
+    { via: "host", provider: null, model: null, effort: "huge" },
+    { via: "host", provider: "anthropic", model: null, effort: "high" },
+    { via: "host", provider: null, model: "m", effort: "high" },
+  ];
+  for (const entry of bad) {
+    assert.throws(
+      () => validateConfig(runtimeV3({ agents: {}, taskModels: { ...models, design: entry } })),
+      expectCode("INVALID_CONFIG"),
+    );
+  }
+});
+
+test("a literal v2 host named * is not a wildcard", (t) => {
+  const v2 = {
+    schemaVersion: 2,
+    host: "*",
+    dispatchMode: "host",
+    scheduler: { provider: "p", model: "s" },
+    implementer: { provider: "p", model: "i" },
+    tester: { provider: "p", model: "t" },
+    compaction: { threshold: 0.7, capability: "unknown" },
+    taskModels: defaultTaskModels("pi"),
+  };
+  const { dbPath } = initializeRuntimeProject(t, v2);
+  const store = new RuntimeStore(dbPath);
+  t.after(() => store.close());
+  assert.equal(store.assertConfirmed({ host: "*", revision: 1 }).revision, 1);
+  assert.throws(
+    () => store.assertConfirmed({ host: "other-host", revision: 1 }),
+    expectCode("HOST_MISMATCH"),
+  );
 });

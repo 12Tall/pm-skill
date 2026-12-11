@@ -351,7 +351,9 @@ export class RuntimeStore {
       profile.config.schemaVersion === 3
         ? profile.config.hosts
         : [profile.config.host];
-    if (!hosts.includes(checkedHost)) {
+    const anyHost =
+      profile.config.schemaVersion === 3 && hosts.includes("*");
+    if (!anyHost && !hosts.includes(checkedHost)) {
       throw codedError("HOST_MISMATCH", "runtime host does not match");
     }
     return profile;
