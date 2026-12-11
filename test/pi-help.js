@@ -15,12 +15,18 @@ export function declaredOptions(helpText) {
   return declared;
 }
 
-export function missingPiOptions(piPath, options) {
+// 返回 null 表示可运行；否则返回跳过原因。
+export function piHelpProblem(piPath, options) {
   const help = spawnSync(piPath, ["--help"], {
     encoding: "utf8",
     timeout: 15_000,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  if (help.error || help.status !== 0) {
+    const detail = help.error?.message ?? `${help.stderr ?? ""}`.trim().split(/\r?\n/u)[0] ?? "";
+    return `pi --help failed (exit ${help.status ?? "none"}): ${detail}`;
+  }
   const declared = declaredOptions(`${help.stdout ?? ""}\n${help.stderr ?? ""}`);
-  return options.filter((option) => !declared.has(option));
+  const missing = options.filter((option) => !declared.has(option));
+  return missing.length === 0 ? null : `installed pi --help lacks options: ${missing.join(", ")}`;
 }

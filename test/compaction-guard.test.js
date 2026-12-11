@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { missingPiOptions } from "./pi-help.js";
+import { piHelpProblem } from "./pi-help.js";
 import compactionGuard from "../hosts/pi/compaction-guard.js";
 import {
   MAX_COMPACTIONS,
@@ -835,9 +835,9 @@ test(
       t.skip("pi executable is unavailable");
       return;
     }
-    const missingOptions = missingPiOptions(piPath, ["--agent-dir", "--api-key", "--extension", "--mode", "--model", "--no-approve", "--no-context-files", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-skills", "--no-tools", "--offline", "--session-dir", "--session-id"]);
-    if (missingOptions.length > 0) {
-      t.skip(`installed pi --help lacks options: ${missingOptions.join(", ")}`);
+    const piProblem = piHelpProblem(piPath, ["--agent-dir", "--api-key", "--extension", "--mode", "--model", "--no-approve", "--no-context-files", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-skills", "--no-tools", "--offline", "--session-dir", "--session-id"]);
+    if (piProblem !== null) {
+      t.skip(piProblem);
       return;
     }
 
@@ -1031,9 +1031,9 @@ test(
   async (t) => {
     const piPath = findExecutable("pi");
     assert.ok(piPath, "pi executable is required for the real automatic-threshold test");
-    const missingOptions = missingPiOptions(piPath, ["--agent-dir", "--api-key", "--extension", "--mode", "--model", "--no-approve", "--no-context-files", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-skills", "--no-tools", "--offline", "--session-dir", "--session-id"]);
-    if (missingOptions.length > 0) {
-      t.skip(`installed pi --help lacks options: ${missingOptions.join(", ")}`);
+    const piProblem = piHelpProblem(piPath, ["--agent-dir", "--api-key", "--extension", "--mode", "--model", "--no-approve", "--no-context-files", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-skills", "--no-tools", "--offline", "--session-dir", "--session-id"]);
+    if (piProblem !== null) {
+      t.skip(piProblem);
       return;
     }
 
