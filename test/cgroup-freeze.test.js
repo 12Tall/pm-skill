@@ -31,6 +31,8 @@ import { runJobs } from "../src/headless-jobs.js";
 import { addQueueJobs, runQueue } from "../src/headless-queue.js";
 import { controlStatus, createRunController, holdControlledJob, resumeControlledJob, runControlledWorker } from "../src/run-control.js";
 
+const CGROUP_LINUX_SKIP = process.platform === "linux" ? false : "cgroup v2 is Linux-only; other platforms report CGROUP_UNAVAILABLE first";
+
 const CLI_PATH = resolve("src/headless-cli.js");
 
 function sleep(ms) {
@@ -775,7 +777,7 @@ test("freezeTaskCgroup, unfreezeTaskCgroup, terminateTaskCgroup, and removeTaskC
   assert.equal(termFake.dirs.has("/sys/fs/cgroup/d/t3/child"), false);
 });
 
-test("CLI run, jobs, and queue reject invalid or unavailable --cgroup-root BEFORE creating any files or directories", async () => {
+test("CLI run, jobs, and queue reject invalid or unavailable --cgroup-root BEFORE creating any files or directories", { skip: CGROUP_LINUX_SKIP }, async () => {
   const scratch = mkdtempSync(join(tmpdir(), "pm-cgroup-cli-"));
   try {
     // run/jobs without --control-dir -> INVALID_ARGUMENT

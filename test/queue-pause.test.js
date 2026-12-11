@@ -525,7 +525,7 @@ test("claimed running-task holds return their actual result instead of BUSY", {
   }
 });
 
-test("a runner failure still accepts manual resume when automatic resume fails", { 
+test("a runner failure still accepts manual resume when automatic resume fails", { skip: LINUX_ONLY_SKIP, 
   timeout: 20000,
 }, async (t) => {
   const root = temporaryDirectory(t);

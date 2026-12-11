@@ -23,6 +23,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { gunzipSync } from "node:zlib";
 
+const GNU_TAR_SKIP = /GNU tar/.test(spawnSync("tar", ["--version"], { encoding: "utf8" }).stdout ?? "") ? false : "needs GNU tar (--full-time) to inspect archives; nightly runs on ubuntu";
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const nightlyCliPath = fileURLToPath(
   new URL("../scripts/nightly.js", import.meta.url),
@@ -1447,7 +1449,7 @@ test("plan rejects a previous commit that is not an ancestor of the requested co
   });
 });
 
-test("pack uses only committed whitelist blobs, writes a valid deterministic tar/manifest/checksum set, and verify accepts it", { timeout: 120_000 }, (t) => {
+test("pack uses only committed whitelist blobs, writes a valid deterministic tar/manifest/checksum set, and verify accepts it", { skip: GNU_TAR_SKIP, timeout: 120_000 }, (t) => {
   const rich = createRichRepository(t, "pack-rich");
   verifyExportSubstitutionFixture(t, rich);
 
@@ -1710,7 +1712,7 @@ test("pack refuses every pre-existing output target and preserves user-owned byt
   assert.deepEqual(readFileSync(referent), referentBytes);
 });
 
-test("verify catches missing, extra, byte-tampered, wrong-commit, and internally inconsistent package assets", { timeout: 180_000 }, (t) => {
+test("verify catches missing, extra, byte-tampered, wrong-commit, and internally inconsistent package assets", { skip: GNU_TAR_SKIP, timeout: 180_000 }, (t) => {
   const rich = createRichRepository(t, "verify-tampering");
   const parent = temporaryDirectory(t, "pm-nightly-verify-base-");
   const out = join(parent, "package");
