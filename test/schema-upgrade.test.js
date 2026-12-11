@@ -316,10 +316,11 @@ test("migration version writes and validation cannot be shadowed by a temporary 
 
 test("rejected cross-realm promises are consumed while synchronous migration failure is reported", (t) => {
   const { project } = temporaryProject(t, "pm-schema-cross-realm-promise-");
-  const modulePath = fileURLToPath(new URL("../src/schema-upgrade.js", import.meta.url));
+  // 用 file URL 作为模块说明符：Windows 绝对路径不是合法的 ESM 说明符
+  const moduleUrl = new URL("../src/schema-upgrade.js", import.meta.url).href;
   const script = String.raw`
     import { runInNewContext } from "node:vm";
-    import { upgradeProject } from ${JSON.stringify(modulePath)};
+    import { upgradeProject } from ${JSON.stringify(moduleUrl)};
     const unhandled = [];
     process.on("unhandledRejection", (reason) => unhandled.push(reason.message));
     let code;
@@ -498,9 +499,9 @@ test("upgrade succeeds in DELETE and WAL journal modes", (t) => {
 
 test("two upgrading processes serialize: one upgrades and the other observes current", async (t) => {
   const { root, project } = temporaryProject(t, "pm-schema-concurrent-");
-  const modulePath = fileURLToPath(new URL("../src/schema-upgrade.js", import.meta.url));
+  const moduleUrl = new URL("../src/schema-upgrade.js", import.meta.url).href;
   const script = String.raw`
-    import { upgradeProject } from ${JSON.stringify(modulePath)};
+    import { upgradeProject } from ${JSON.stringify(moduleUrl)};
     const [project, pause] = process.argv.slice(1);
     const result = upgradeProject(project, { migrations: [{ from: 1, to: 2, up(db) {
       db.exec("ALTER TABLE synthetic_items ADD COLUMN concurrent_note TEXT");
@@ -578,10 +579,10 @@ test("a v1 writer committed first is included, while a waiting pre-opened writer
   const second = temporaryProject(t, "pm-schema-old-waits-");
   const waitingStore = new ProjectStore(second.project);
   const ready = join(second.root, "upgrade-ready");
-  const modulePath = fileURLToPath(new URL("../src/schema-upgrade.js", import.meta.url));
+  const moduleUrl = new URL("../src/schema-upgrade.js", import.meta.url).href;
   const script = String.raw`
     import { writeFileSync } from "node:fs";
-    import { upgradeProject } from ${JSON.stringify(modulePath)};
+    import { upgradeProject } from ${JSON.stringify(moduleUrl)};
     const [project, ready] = process.argv.slice(1);
     upgradeProject(project, { migrations: [{ from: 1, to: 2, up(db) {
       db.exec("ALTER TABLE synthetic_items ADD COLUMN wait_note TEXT");

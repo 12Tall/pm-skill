@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { POSIX_SIGNAL_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -542,7 +543,7 @@ test("CLI help, success, filters, and failures are one-line JSON with no side ef
   assert.equal(existsSync(join(empty, ".pm")), false);
 });
 
-test("failed validation does not checkpoint an existing committed WAL", (t) => {
+test("failed validation does not checkpoint an existing committed WAL", { skip: POSIX_SIGNAL_SKIP }, (t) => {
   const { project, dbPath } = temporaryProject(t, "pm-trace-wal-error-");
   const child = spawnSync(
     process.execPath,
@@ -574,7 +575,7 @@ test("failed validation does not checkpoint an existing committed WAL", (t) => {
   assert.deepEqual(readFileSync(dbPath), before);
 });
 
-test("traceInput does not checkpoint an existing committed WAL", (t) => {
+test("traceInput does not checkpoint an existing committed WAL", { skip: POSIX_SIGNAL_SKIP }, (t) => {
   const { project, dbPath } = temporaryProject(t, "pm-trace-wal-bytes-");
   const projectStoreUrl = new URL("../src/project-store.js", import.meta.url).href;
   const child = spawnSync(

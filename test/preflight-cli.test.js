@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { SYMLINK_SKIP } from "./fs-capabilities.js";
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
@@ -335,7 +336,7 @@ test('argument errors are rejected before the file is opened', () => {
 });
 
 // ---------- file ----------
-test('file errors: missing, directory, symlink, FIFO-free over-limit, bad UTF-8, invalid JSON, fences', () => {
+test('file errors: missing, directory, symlink, FIFO-free over-limit, bad UTF-8, invalid JSON, fences', { skip: SYMLINK_SKIP }, () => {
   const act = (path) => cli(['inventory', '--action', 'validate', '--file', path]);
   assertError(act(join(dir, `missing-${SECRET}.json`)));
   assertError(act(dir));

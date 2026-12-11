@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { SYMLINK_SKIP } from "./fs-capabilities.js";
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from 'node:fs';
@@ -436,7 +437,7 @@ test('options in either order, relative and absolute path, Chinese and space pat
 // ----- file/data errors -----
 test('missing file', () => expectError(cli(['inventory', '--action', 'validate', '--file', join(root, `missing-${MARK}.json`)])));
 test('directory path', () => expectError(cli(['inventory', '--action', 'validate', '--file', dir()])));
-test('last-component symlink rejected', () => {
+test('last-component symlink rejected', { skip: SYMLINK_SKIP }, () => {
   const d = dir();
   const real = fixture(inventory(), {where: d});
   const link = join(d, 'link.json');

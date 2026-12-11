@@ -1,6 +1,6 @@
 // 测试辅助：探测当前文件系统能力，供依赖它的测试按能力跳过（不按平台名猜）。
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -40,3 +40,21 @@ export const POSIX_MODES = probePosixModes();
 export function assertPosixMode(mode, expected) {
   if (POSIX_MODES) assert.equal(mode & 0o777, expected);
 }
+
+function probeSymlinks() {
+  const directory = mkdtempSync(join(tmpdir(), "pm-fs-probe-"));
+  try {
+    writeFileSync(join(directory, "target"), "");
+    symlinkSync(join(directory, "target"), join(directory, "link"));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+export const SYMLINK_SKIP = probeSymlinks() ? false : "cannot create symbolic links here (e.g. Windows without privilege)";
+export const UNREADABLE_SKIP = POSIX_MODES ? false : "needs chmod 000 to make a file unreadable";
+export const POSIX_SIGNAL_SKIP = process.platform === "win32" ? "needs POSIX signal exit status (SIGKILL)" : false;
+export const WINDOWS_NAME_SKIP = process.platform === "win32" ? "fixture file name uses characters Windows forbids" : false;

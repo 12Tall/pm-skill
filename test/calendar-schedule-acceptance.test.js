@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { UNREADABLE_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -462,7 +463,7 @@ test("large date and owner maps enforce their limits", async (t) => {
   apiError(() => planSchedule(fixture.path, customOptions(calendar({ owners }))), "owners");
 });
 
-test("CLI rejects file errors, malformed/oversized input, and conflicting old options without echoing content", async (t) => {
+test("CLI rejects file errors, malformed/oversized input, and conflicting old options without echoing content", { skip: UNREADABLE_SKIP }, async (t) => {
   const fixture = project(t, "pm-calendar-cli-errors-");
   const generatedAt = fixture.at("2027-01-04T00:00:00.000Z");
   const missing = join(fixture.directory, "missing.json");

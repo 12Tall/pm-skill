@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assertPosixMode } from "./fs-capabilities.js";
+import { assertPosixMode, WINDOWS_NAME_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -273,7 +273,7 @@ test("--help lists export, repo, and er without SQLite side effects, while malfo
   assert.deepEqual(readdirSync(root), []);
 });
 
-test("er writes one 0600 marked offline page with exact metadata, relative output resolution, hostile identifiers, and no row, DEFAULT, or CHECK leakage", (t) => {
+test("er writes one 0600 marked offline page with exact metadata, relative output resolution, hostile identifiers, and no row, DEFAULT, or CHECK leakage", { skip: WINDOWS_NAME_SKIP }, (t) => {
   const hostileTable = "hostile </script><img onerror=x> & table";
   const rowSentinel = "CLI-ROW-DATA-MUST-NOT-LEAK";
   const defaultSentinel = "CLI-DEFAULT-MUST-NOT-LEAK";
