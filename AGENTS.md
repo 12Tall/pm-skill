@@ -5,7 +5,7 @@
 
   | 步骤 | 规则 |
   | --- | --- |
-  | 先读 | `README.md` 的“本项目自管理”与 `SKILL.md` |
+  | 先读 | `docs/development.md` 的“本项目自管理”与 `SKILL.md` |
   | 再读 | 用已审查CLI读取目标项目现有数据库的需求来源、tree/brief/next |
   | 原需求全文 | 本机输入 `O-REQ-SOURCE-6D2C54BAE13A`，统一映射为 `O-UNIFIED-TASK-MAP` |
   | 没有本库的克隆 | 按上手指南确认建档，不复制开发库或重放旧批次 |
