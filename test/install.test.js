@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NON_UTF8_SKIP, assertPosixMode } from "./fs-capabilities.js";
+import { NON_UTF8_SKIP, assertPosixMode, POSIX_MODES, WINDOWS_NAME_SKIP } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import fs, {
   chmodSync,
@@ -325,7 +325,7 @@ test("install uses only pinned Git blobs, applies the whitelist, modes, and dete
   for (const file of manifest.files) {
     assert.deepEqual(Object.keys(file), ["path", "mode", "bytes", "sha256"]);
     const installed = join(destination, ...file.path.split("/"));
-    assert.equal(file.mode, mode(installed));
+    if (POSIX_MODES) assert.equal(file.mode, mode(installed));
     assert.equal(file.bytes, lstatSync(installed).size);
     assert.equal(file.sha256, fileHash(installed));
   }
@@ -346,7 +346,7 @@ test("install uses only pinned Git blobs, applies the whitelist, modes, and dete
   );
 });
 
-test("whitelisted UTF-8, whitespace, newline, and POSIX backslash names round-trip through the manifest", (t) => {
+test("whitelisted UTF-8, whitespace, newline, and POSIX backslash names round-trip through the manifest", { skip: WINDOWS_NAME_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-install-path-names-");
   const destination = join(fixture.root, "安装 目录");
   writePath(fixture.repository, "docs/space 雪.txt", "unicode\n");

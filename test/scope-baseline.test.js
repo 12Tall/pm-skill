@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { POSIX_SIGNAL_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs, {
@@ -660,7 +661,7 @@ test("compareBaseline restores privately, removes temporary directories, and pre
   assert.deepEqual(readdirSync(join(fixture.project, ".pm")).sort(), before.entries);
 });
 
-test("compareBaseline preserves a current main database and committed WAL left by a crashed writer", (t) => {
+test("compareBaseline preserves a current main database and committed WAL left by a crashed writer", { skip: POSIX_SIGNAL_SKIP }, (t) => {
   const fixture = initializeComparedProject(t, "pm-scope-baseline-wal-");
   const dbPath = projectDatabasePath(fixture.project);
   const crashed = spawnSync(

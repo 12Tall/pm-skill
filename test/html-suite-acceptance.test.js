@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { POSIX_MODES } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -1682,7 +1683,7 @@ test("the four CLI writers coexist, use 0600, replace only their own type, rejec
   const pages = generateCliPages(fixture, outputDirectory);
   assert.equal(new Set(Object.values(pages).map(({ out }) => out)).size, 4);
   for (const [page, value] of Object.entries(pages)) {
-    assert.equal(mode(value.out), 0o600, `${page} mode`);
+    if (POSIX_MODES) assert.equal(mode(value.out), 0o600, `${page} mode`);
     assert.ok(value.bytes.subarray(0, 512).toString("utf8").includes(MARKERS[page]));
   }
 
@@ -1708,7 +1709,7 @@ test("the four CLI writers coexist, use 0600, replace only their own type, rejec
       timeout: 60000,
     });
     assertCliSuccess(result);
-    assert.equal(mode(value.out), 0o600, `${page} replacement mode`);
+    if (POSIX_MODES) assert.equal(mode(value.out), 0o600, `${page} replacement mode`);
     assert.ok(readFileSync(value.out).subarray(0, 512).toString("utf8").includes(MARKERS[page]));
   }
   assert.deepEqual(

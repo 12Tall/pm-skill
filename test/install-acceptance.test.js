@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assertPosixMode } from "./fs-capabilities.js";
+import { assertPosixMode, POSIX_MODES } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -705,7 +705,7 @@ function readManifest(target) {
   const stat = lstatSync(path);
   assert.equal(stat.isFile(), true, "manifest must be a regular file");
   assert.equal(stat.isSymbolicLink(), false, "manifest must not be a symlink");
-  assert.equal(stat.mode & 0o777, 0o644, "manifest mode");
+  if (POSIX_MODES) assert.equal(stat.mode & 0o777, 0o644, "manifest mode");
   const manifest = JSON.parse(readFileSync(path, "utf8"));
   exactKeys(manifest, ["contract", "version", "commit", "files"], "manifest");
   assert.equal(manifest.contract, "pm.skill-install");
@@ -718,7 +718,7 @@ function assertCompleteInstallation(target, fixture, commit) {
   const rootStat = lstatSync(target);
   assert.equal(rootStat.isDirectory(), true, `${target}: installation directory`);
   assert.equal(rootStat.isSymbolicLink(), false, `${target}: installation symlink`);
-  assert.equal(rootStat.mode & 0o777, 0o755, `${target}: root mode`);
+  if (POSIX_MODES) assert.equal(rootStat.mode & 0o777, 0o755, `${target}: root mode`);
   const expected = expectedInstallation(fixture, commit);
   const manifest = readManifest(target);
   assert.equal(manifest.commit, commit);
@@ -749,7 +749,7 @@ function assertCompleteInstallation(target, fixture, commit) {
     const stat = lstatSync(absolute);
     assert.equal(stat.isFile(), true, `${file.path}: regular file`);
     assert.equal(stat.isSymbolicLink(), false, `${file.path}: not a symlink`);
-    assert.equal(stat.mode & 0o777, file.permission, `${file.path}: mode`);
+    if (POSIX_MODES) assert.equal(stat.mode & 0o777, file.permission, `${file.path}: mode`);
     const bytes = readFileSync(absolute);
     assert.deepEqual(bytes, file.bytes, `${file.path}: exact Git blob bytes`);
   }
@@ -757,7 +757,7 @@ function assertCompleteInstallation(target, fixture, commit) {
   const inventory = installationInventory(target);
   assert.deepEqual(inventory.directories, expectedDirectories(expected.files));
   for (const directory of inventory.directories) {
-    assert.equal(fileMode(join(target, ...directory.split("/"))), 0o755, `${directory}: mode`);
+    if (POSIX_MODES) assert.equal(fileMode(join(target, ...directory.split("/"))), 0o755, `${directory}: mode`);
   }
   assert.deepEqual(
     inventory.fileLike,

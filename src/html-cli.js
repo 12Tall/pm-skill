@@ -14,7 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
@@ -457,7 +457,12 @@ function gitIgnored(path) {
     if (rootResult.error || rootResult.status !== 0) return null;
     const root = rootResult.stdout.trim();
     if (root.length === 0) return null;
-    const relativePath = relative(root, path);
+    // Windows：临时目录常为 8.3 短名（RUNNER~1），git 返回长名；先展开为长名再比较
+    const comparable =
+      process.platform === "win32"
+        ? join(realpathSync.native(dirname(path)), basename(path))
+        : path;
+    const relativePath = relative(resolve(root), comparable);
     if (
       relativePath === "" ||
       relativePath === ".." ||

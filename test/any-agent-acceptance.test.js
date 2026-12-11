@@ -21,6 +21,8 @@ import {
   selectTaskModel,
 } from "../src/task-models.js";
 
+const WINDOWS_NON_CORE_SKIP = process.platform === "win32" ? "headless jobs are not part of the Windows core scope" : false;
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtimeCli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const projectCli = fileURLToPath(
@@ -1107,7 +1109,7 @@ test("run dispatch sends the prompt through stdin when no prompt placeholder exi
   assert.equal(captured(log).length, 1);
 });
 
-test("jobs resolves omitted cli for agent and pi, starts only after full resolution, and reports dispatch metadata", (t) => {
+test("jobs resolves omitted cli for agent and pi, starts only after full resolution, and reports dispatch metadata", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const project = join(directory, "project");
   initializeProject(project);

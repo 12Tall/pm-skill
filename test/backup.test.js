@@ -29,6 +29,8 @@ import {
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
 import { RuntimeStore } from "../src/store.js";
 
+const WINDOWS_RESTORE_LOCK_SKIP = process.platform === "win32" ? "Windows releases the restore lock before archiving (SQLite-open files cannot be deleted); a concurrent writer makes restore roll back instead of blocking" : false;
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const backupCli = fileURLToPath(new URL("../src/backup-cli.js", import.meta.url));
 
@@ -772,7 +774,7 @@ test("replace compares project identity only after obtaining the exclusive lock"
   );
 });
 
-test("the writable exclusive lock blocks another process in DELETE and WAL mode", (t) => {
+test("the writable exclusive lock blocks another process in DELETE and WAL mode", { skip: WINDOWS_RESTORE_LOCK_SKIP }, (t) => {
   const originalLinkSync = fs.linkSync;
   const originalSpawnSync = childProcess.spawnSync;
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { assertPosixMode } from "./fs-capabilities.js";
+import { assertPosixMode, POSIX_MODES } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -587,7 +587,7 @@ function filesystemSnapshot(root) {
   const result = [];
   function visit(path) {
     const stat = lstatSync(path);
-    const name = relative(root, path) || ".";
+    const name = relative(root, path).split(sep).join("/") || ".";
     const common = { name, mode: stat.mode & 0o777 };
     if (stat.isSymbolicLink()) {
       result.push({ ...common, type: "symlink", target: readlinkSync(path) });
@@ -1557,7 +1557,7 @@ test("--replace moves a readable same-project WAL group byte-for-byte and restor
     if (expected.bytes !== null) {
       assert.deepEqual(readFileSync(moved), expected.bytes, `${name}: moved bytes`);
     }
-    assert.equal(fileMode(moved), expected.mode, `${name}: moved mode`);
+    if (POSIX_MODES) assert.equal(fileMode(moved), expected.mode, `${name}: moved mode`);
   }
   assert.deepEqual(regularFiles(target.project).sort(), [
     ".pm/backups/" + basename(previousDir) + "/project.sqlite",
@@ -1622,7 +1622,7 @@ test("--replace accepts an unreadable database, archives every sidecar, reports 
   assert.deepEqual(readdirSync(previousDir).sort(), Object.keys(damaged).sort());
   for (const [name, bytes] of Object.entries(damaged)) {
     assert.deepEqual(readFileSync(join(previousDir, name)), bytes);
-    assert.equal(fileMode(join(previousDir, name)), oldModes[name]);
+    if (POSIX_MODES) assert.equal(fileMode(join(previousDir, name)), oldModes[name]);
   }
 
   const restoredPath = projectDatabasePath(target.project);

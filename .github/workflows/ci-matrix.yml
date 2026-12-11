@@ -18,7 +18,7 @@ permissions: {}
 
 concurrency:
   group: pm-skill-ci-matrix
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   plan:
