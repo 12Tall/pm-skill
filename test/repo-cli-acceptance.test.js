@@ -24,6 +24,8 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+const POSIX_GIT_FIXTURE_SKIP = process.platform === "win32" ? "fsmonitor fixture is a POSIX shell script" : false;
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const htmlCliPath = fileURLToPath(new URL("../src/html-cli.js", import.meta.url));
 const REPO_MARKER = "<!-- pm-skill:repo-html v1 -->";
@@ -722,7 +724,7 @@ test("symbolic targets, directories, hard links, symbolic parents, and missing p
   ]);
 });
 
-test("repo CLI clears inherited GIT_* variables, disables a proven fsmonitor command, performs no trace write, and leaves repository bytes unchanged", (t) => {
+test("repo CLI clears inherited GIT_* variables, disables a proven fsmonitor command, performs no trace write, and leaves repository bytes unchanged", { skip: POSIX_GIT_FIXTURE_SKIP }, (t) => {
   const fixture = createBasicRepository(t, "cli-protected-repository");
   const monitor = installVerifiedFsmonitor(fixture);
   const decoy = createBasicRepository(t, "cli-decoy-repository");

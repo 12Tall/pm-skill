@@ -21,6 +21,8 @@ import { basename, dirname, join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 
+const POSIX_GIT_FIXTURE_SKIP = process.platform === "win32" ? "fsmonitor fixture is a POSIX shell script" : false;
+
 const REPO_SNAPSHOT_URL = new URL("../src/repo-snapshot.js", import.meta.url);
 const REPO_VIEW_URL = new URL("../src/repo-view.js", import.meta.url);
 const GENERATED_AT = "2026-07-08T09:10:11.000Z";
@@ -664,7 +666,7 @@ test("a selected commit remains separate from a clean current HEAD worktree, and
   assert.deepEqual(captureTree(fixture.repo), before);
 });
 
-test("Git subprocesses clear inherited GIT_* variables, disable a configured fsmonitor command, avoid trace writes, and preserve repository bytes", (t) => {
+test("Git subprocesses clear inherited GIT_* variables, disable a configured fsmonitor command, avoid trace writes, and preserve repository bytes", { skip: POSIX_GIT_FIXTURE_SKIP }, (t) => {
   const fixture = initializeRepository(t, "protected-repository");
   writeRepoFile(fixture, "tracked.txt", "tracked\n");
   const commit = commitAll(fixture, "protected commit");

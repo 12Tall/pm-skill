@@ -28,6 +28,8 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { ProjectStore } from "../src/project-store.js";
 
+const POSIX_GIT_FIXTURE_SKIP = process.platform === "win32" ? "fake git fixture is a POSIX shell script" : false;
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const evidenceModuleUrl = new URL("../src/evidence-binding.js", import.meta.url);
 const evidenceCliPath = fileURLToPath(
@@ -1421,7 +1423,7 @@ test("CLI check exactly matches the API and exits zero when changed and invalid 
   assert.deepEqual(captureTree(fixture.repo), before);
 });
 
-test("Git calls clear inherited GIT_* state, disable fsmonitor/lazy fetch, avoid shell injection, and preserve the repository", (t) => {
+test("Git calls clear inherited GIT_* state, disable fsmonitor/lazy fetch, avoid shell injection, and preserve the repository", { skip: POSIX_GIT_FIXTURE_SKIP }, (t) => {
   const fixture = initializeRepository(t, "protected evidence project");
   const spec = nodeSpec("N-PROTECTED");
   const store = new ProjectStore(fixture.repo);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { POSIX_MODES } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import fs, {
   chmodSync,
@@ -569,7 +570,7 @@ function assertPrivateTemporaryDirectories(capture, label) {
   );
   assert.ok(roots.length > 0, `${label}: no temporary root observed`);
   for (const directory of roots) {
-    assert.equal(directory.mode, 0o700, `${label}: ${directory.path} was not 0700`);
+    if (POSIX_MODES) assert.equal(directory.mode, 0o700, `${label}: ${directory.path} was not 0700`);
     assert.equal(existsSync(directory.path), false, `${label}: temporary root remains`);
   }
 }

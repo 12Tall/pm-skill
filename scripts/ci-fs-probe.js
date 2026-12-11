@@ -1,10 +1,29 @@
 // CI 诊断：打印本机文件系统与 Node 行为的事实（不改项目数据），供按平台取证。
 import {
-  closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync,
-  mkdtempSync, openSync, rmSync, statSync, unlinkSync, writeFileSync, chmodSync,
+  closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync,
+  mkdtempSync, openSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync, chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// 失败时最多重试 20 次（50ms 间隔），记录第几次成功与首个错误码
+function attemptWithRetry(fn) {
+  let first = null;
+  for (let tries = 1; tries <= 20; tries += 1) {
+    try {
+      fn();
+      return { ok: true, tries, firstError: first };
+    } catch (error) {
+      first ??= error?.code ?? String(error);
+      sleep(50);
+    }
+  }
+  return { ok: false, tries: 20, firstError: first };
+}
 
 function attempt(fn) {
   try {
@@ -46,6 +65,25 @@ try {
     chmodSync(linked, 0o600);
     return (statSync(linked).mode & 0o777).toString(8);
   });
+  const fresh = join(root, "fresh-dir");
+  mkdirSync(fresh);
+  for (let index = 0; index < 200; index += 1) writeFileSync(join(fresh, `f${index}.js`), `export const v = ${index};\n`);
+  report.checks.rename_dir_with_new_files = attemptWithRetry(() => renameSync(fresh, join(root, "renamed-dir")));
+
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const dbPath = join(root, "probe.sqlite");
+    const db = new DatabaseSync(dbPath);
+    db.exec("CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (1);");
+    const vacuumed = join(root, "vacuum.sqlite");
+    db.exec(`VACUUM INTO '${vacuumed.replaceAll("'", "''")}'`);
+    db.close();
+    report.checks.sqlite_unlink_after_close = attemptWithRetry(() => unlinkSync(dbPath));
+    report.checks.vacuum_link = attemptWithRetry(() => linkSync(vacuumed, join(root, "published.sqlite")));
+    report.checks.vacuum_unlink_after_link = attemptWithRetry(() => unlinkSync(vacuumed));
+  } catch (error) {
+    report.checks.sqlite = { ok: false, code: error?.code ?? null, message: String(error?.message ?? error).slice(0, 160) };
+  }
 } catch (error) {
   report.setupError = { code: error?.code ?? null, message: String(error?.message ?? error).slice(0, 160) };
 } finally {

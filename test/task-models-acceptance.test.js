@@ -28,6 +28,8 @@ import {
   requestDigest,
 } from "../src/advisor.js";
 
+const WINDOWS_NON_CORE_SKIP = process.platform === "win32" ? "headless dispatch and advisor are not part of the Windows core scope" : false;
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const runtimeCli = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 const projectCli = fileURLToPath(
@@ -990,7 +992,7 @@ test("headless worker argv inserts thinking immediately after model and preserve
   );
 });
 
-test("headless run supports explicit effort, keeps no-effort behavior, and rejects effort before launch", (t) => {
+test("headless run supports explicit effort, keeps no-effort behavior, and rejects effort before launch", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const work = join(directory, "work");
   mkdirSync(work);
@@ -1067,7 +1069,7 @@ test("headless run supports explicit effort, keeps no-effort behavior, and rejec
   assert.equal(existsSync(marker), false);
 });
 
-test("jobs and queue accept explicit effort without loading SQLite and preserve legacy result shapes", (t) => {
+test("jobs and queue accept explicit effort without loading SQLite and preserve legacy result shapes", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const work = join(directory, "work");
   mkdirSync(work);
@@ -1197,7 +1199,7 @@ test("jobs and queue accept explicit effort without loading SQLite and preserve 
   assert.deepEqual(finalStatus.jobs.map((job) => job.name), ["queued-effort"]);
 });
 
-test("headless run resolves kind to pi and rejects host/advisor without starting a process", (t) => {
+test("headless run resolves kind to pi and rejects host/advisor without starting a process", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const project = join(directory, "project");
   initializeProject(project);
@@ -1343,7 +1345,7 @@ test("headless kind configuration failures never start pi or create a project da
   assert.equal(capturedInvocations(capture).length, 0);
 });
 
-test("jobs resolves the entire kind document before launch and enriches successful results", (t) => {
+test("jobs resolves the entire kind document before launch and enriches successful results", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const project = join(directory, "project");
   initializeProject(project);
@@ -1458,7 +1460,7 @@ test("jobs rejects kind/model, kind/effort, relative project, and command effort
   assert.equal(capturedInvocations(capture).length, 0);
 });
 
-test("queue resolves kind when added and later runtime changes do not alter queued model or effort", (t) => {
+test("queue resolves kind when added and later runtime changes do not alter queued model or effort", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const project = join(directory, "project");
   const db = initializeProject(project);
@@ -1543,7 +1545,7 @@ test("queue resolves kind when added and later runtime changes do not alter queu
   assert.equal(status.jobs[0].ok, true);
 });
 
-test("advisor without effort preserves normalized request, digest, argv, preview, and summary", (t) => {
+test("advisor without effort preserves normalized request, digest, argv, preview, and summary", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const document = legacyAdvisorDocument();
   const built = buildRequest({ directory, request: document });
@@ -1603,7 +1605,7 @@ test("advisor without effort preserves normalized request, digest, argv, preview
   });
 });
 
-test("advisor effort is validated, included in digest/preview/summary and argv, but omitted from run result", (t) => {
+test("advisor effort is validated, included in digest/preview/summary and argv, but omitted from run result", { skip: WINDOWS_NON_CORE_SKIP }, (t) => {
   const directory = temporaryDirectory(t);
   const document = legacyAdvisorDocument({ effort: "xhigh" });
   const built = buildRequest({ directory, request: document });
