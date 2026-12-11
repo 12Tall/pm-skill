@@ -95,7 +95,7 @@ flowchart LR
 | 未测 | Antigravity CLI 1.5.26–1.5.28 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测 |
 | ├─&nbsp;压缩 | 同上 | [70%实际触发、新session使用现场继续](docs/compaction-limit.md#限制)未测 |
 | └─&nbsp;MCP | 1.5.28 | 启动、握手、14个工具已通过；实际工具调用因429未测，见[MCP实测](docs/mcp.md#实测2026-12-11linux-x64合成项目) |
-| 未测 | 系统 | 只验证Linux x64及精确Node.js 22.13.0、26.13.1；Windows、macOS见[运行要求与验证范围](#运行要求与验证范围) |
+| 未测 | 系统 | 验证Linux x64与Windows核心范围，精确Node.js 22.13.0、26.13.1；macOS见[运行要求与验证范围](#运行要求与验证范围) |
 | 未测 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主见[未测范围](docs/runtime-onboarding.md#未测范围) |
 
 | 压缩需求（宿主适配） | 已确认的值 |
@@ -183,6 +183,7 @@ sequenceDiagram
 | --- | --- |
 | Node.js | ≥ 22.13.0，无需`npm install`，不依赖pi SDK |
 | 已验证 | Linux x64，精确版本22.13.0与26.13.1 |
+| Windows CI | 核心范围（计划库CLI、MCP、备份恢复、文档、进度）在22.13.0、26.13.1通过；无头暂停、沙箱、cgroup仅Linux，见[CI矩阵](docs/ci-matrix.md) |
 | 其它系统/版本 | 未验证 |
 
 ### 跨宿主限定流程（2026-12-08）

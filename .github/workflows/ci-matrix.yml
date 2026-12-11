@@ -40,10 +40,10 @@ jobs:
               matrix='{"include":[{"os":"ubuntu-24.04","node":"26.13.1","advisory":false}]}'
               ;;
             standard)
-              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":true},{"os":"windows-latest","node":"26.13.1","advisory":true}]}'
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false}]}'
               ;;
             full)
-              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":true},{"os":"windows-latest","node":"26.13.1","advisory":true},{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false},{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
               ;;
             *)
               echo "Unsupported tier: $TIER" >&2

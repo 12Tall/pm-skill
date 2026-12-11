@@ -211,7 +211,8 @@ test('W2 plan job has tier matrices, advisory flags, runner, and timeout', () =>
     for (const version of ['22.13.0', '26.13.1']) assert.match(text, new RegExp(`standard[\\s\\S]*?${runner.replace('.', '\\.') }[\\s\\S]*?${version.replaceAll('.', '\\.')}`));
   }
   for (const version of ['22.13.0', '26.13.1']) assert.match(text, new RegExp(`full[\\s\\S]*?macos-latest[\\s\\S]*?${version.replaceAll('.', '\\.')}`));
-  assert.match(text, /windows-latest[^\n]*advisory["']?\s*:\s*true/i);
+  assert.doesNotMatch(text, /advisory["']?\s*:\s*true/i);
+  assert.match(text, /windows-latest[^\n]*advisory["']?\s*:\s*false/i);
   assert.match(text, /(ubuntu-24\.04|macos-latest)[^\n]*advisory["']?\s*:\s*false/i);
 });
 
