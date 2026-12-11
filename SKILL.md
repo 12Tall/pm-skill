@@ -176,7 +176,8 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | 定事实 | 见下表 | 把建议当用户决定 |
 | 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |
 | 计划 | 标题、分类、父级、状态、来源、验收、证据、问题 | 把parent当依赖；越过未决问题开工 |
-| 应用 | `<项目>/.pm/`下JSON批次：刚读到的`expectedRevision`、actor、reason；`apply --file` | 手写SQL |
+| 应用 | `<项目>/.pm/`下JSON批次：刚读到的`expectedRevision`、actor、reason；`apply --file`；有MCP时用`pm_apply`直接传对象，不落盘 | 手写SQL |
+| 文本记录 | 任务说明、审查/测试报告、现场记录：`doc.add`/`doc.update`（MCP：`pm_doc_write`）存入计划库，`kind`取task/review/checkpoint/report/note | 在`.pm/`下另写Markdown |
 | 核对 | 回读`brief`/局部`tree` | 失败时报告已保存 |
 
 批次字段（键须完全一致；多余或缺少时错误会列出必填与可选键）：
@@ -193,6 +194,8 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | ├─&nbsp;`project.update` | `patch` | `patch`内`name` `objective`，至少一项 |
 | ├─&nbsp;`workload.propose` | `id` `nodeId` `points`（1/2/3/5/8） `rationale` | |
 | ├─&nbsp;`workload.confirm` | `id` `inputId`（用户答复） | |
+| ├─&nbsp;`doc.add` | `id` `kind` `title`；`file`类另需`path` `sha256` `bytes` | 文本类`body`（缺省为空）；`nodeId` `inputId` |
+| ├─&nbsp;`doc.update` / `doc.remove` | `id`（update另需`patch`） | |
 | └─&nbsp;其它op | 见[项目数据库](docs/project-database.md)与[台账](docs/ledger.md) | |
 
 每项另有`op`。`state`为`in_progress`或`done`时须有`acceptance`，`done`还须有`evidence`。`next`输出`null`表示没有待答问题。
