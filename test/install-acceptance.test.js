@@ -449,8 +449,9 @@ function createRawGitRepository(t) {
     `#!/usr/bin/env node\nimport { appendFileSync } from "node:fs";\nconst chunks = [];\nfor await (const chunk of process.stdin) chunks.push(chunk);\nappendFileSync(${JSON.stringify(marker)}, "called\\n");\nprocess.stdout.write("FILTERED-BY-GIT\\n");\n`,
   );
   chmodSync(filterScript, 0o755);
-  runGit(fixture, ["config", "filter.hostile.smudge", `${process.execPath} ${filterScript}`]);
-  runGit(fixture, ["config", "filter.hostile.clean", `${process.execPath} ${filterScript}`]);
+  // git 通过 sh 执行 filter：Windows 路径用 / 并加引号，避免反斜杠被吃掉
+  runGit(fixture, ["config", "filter.hostile.smudge", `"${process.execPath.replaceAll("\\", "/")}" "${filterScript.replaceAll("\\", "/")}"`]);
+  runGit(fixture, ["config", "filter.hostile.clean", `"${process.execPath.replaceAll("\\", "/")}" "${filterScript.replaceAll("\\", "/")}"`]);
   runGit(fixture, ["config", "filter.hostile.required", "true"]);
 
   const attributes = runGit(fixture, [

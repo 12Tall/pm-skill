@@ -394,7 +394,8 @@ test("verify reports sorted modifications, missing files, and extra paths on std
     commit: fixture.first,
     files: 10,
     ok: false,
-    modified: ["README.md", "src"],
+    // src 的 chmod 只在有 POSIX 权限位时算作修改
+    modified: POSIX_MODES ? ["README.md", "src"] : ["README.md"],
     missing: ["SKILL.md"],
     extra: ["a-extra.txt", "z-extra", "z-extra/child.txt"],
   });
@@ -684,6 +685,8 @@ test("malformed manifests are NOT_INSTALLED while valid manifest damage is MODIF
 
   const destination = join(fixture.root, "installed");
   assert.equal(runCli(installArgs(fixture, fixture.first, destination)).status, 0);
+  // 用权限位制造的“损坏”只在有 POSIX 权限位的文件系统上可见
+  if (!POSIX_MODES) return;
   chmodSync(join(destination, MANIFEST_NAME), 0o600);
   const verify = runCli(["verify", "--to", destination]);
   assert.equal(verify.status, 2, verify.stderr);

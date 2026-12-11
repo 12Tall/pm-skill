@@ -18,6 +18,7 @@ import {
   symlinkSync,
   unlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -431,7 +432,8 @@ test("repo validates the Git worktree root, commit refs, leading-dash refs, and 
 
   const fixture = createBasicRepository(t, "validated");
   mkdirSync(join(fixture.repo, "child"));
-  assert.equal(runGit(fixture, ["rev-parse", "--show-toplevel"]).stdout.trim(), fixture.repo);
+  // Windows 临时路径可能是 8.3 短名，git 返回长名且用 /；比较真实长路径
+  assert.equal(realpathSync.native(runGit(fixture, ["rev-parse", "--show-toplevel"]).stdout.trim()), realpathSync.native(fixture.repo));
   const outputRoot = temporaryDirectory(t, "pm-repo-cli-validation-out-");
   const blob = runGit(fixture, ["hash-object", "-w", "--stdin"], { input: "blob" }).stdout.trim();
   assert.equal(runGit(fixture, ["cat-file", "-t", blob]).stdout.trim(), "blob");

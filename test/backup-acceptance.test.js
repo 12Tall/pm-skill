@@ -17,6 +17,7 @@ import {
   statSync,
   symlinkSync,
   writeFileSync,
+  realpathSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -1182,7 +1183,8 @@ test("gitIgnored is not affected by inherited GIT_DIR, GIT_WORK_TREE, or exclude
     { encoding: "utf8", env: poisonedEnvironment },
   );
   assert.equal(redirected.status, 0, redirected.stderr);
-  assert.equal(resolve(redirected.stdout.trim()), resolve(decoy));
+  // Windows 临时路径可能是 8.3 短名；比较真实长路径
+  assert.equal(realpathSync.native(resolve(redirected.stdout.trim())), realpathSync.native(resolve(decoy)));
 
   const payload = assertSuccess(
     runBackupCli(["backup", "--project", project], {

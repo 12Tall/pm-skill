@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
-import {closeSync, constants, fstatSync, openSync, readSync} from 'node:fs';
+import {closeSync, constants, fstatSync, lstatSync, openSync, readSync} from 'node:fs';
+import {sameFileIdentity} from './file-identity.js';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -131,8 +132,12 @@ function parseArguments(argv) {
 function readTextFile(path) {
   let fd;
   try {
+    // 没有 O_NOFOLLOW（如 Windows）时：先 lstat 拒绝符号链接，打开后再核对是同一文件
+    const before = constants.O_NOFOLLOW === undefined ? lstatSync(path, {bigint: true}) : null;
+    if (before && (before.isSymbolicLink() || !before.isFile())) throw invalid();
     fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const stat = fstatSync(fd);
+    if (before && !sameFileIdentity(fstatSync(fd, {bigint: true}), before)) throw invalid();
     if (!stat.isFile() || stat.size > MAX_INPUT_BYTES) throw invalid();
     const limit = MAX_INPUT_BYTES + 1;
     const buffer = Buffer.alloc(limit);

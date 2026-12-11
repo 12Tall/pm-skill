@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NON_UTF8_SKIP } from "./fs-capabilities.js";
+import { NON_UTF8_SKIP, WINDOWS_NAME_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -559,7 +559,7 @@ test("exclude paths are literal segment-bounded repository paths, affect commit 
   assert.equal(literalWildcard.entries.length, fixture.tree.length);
 });
 
-test("worktree changes match real porcelain columns, preserve rename sources, sort by path bytes, and stay absent by default", async (t) => {
+test("worktree changes match real porcelain columns, preserve rename sources, sort by path bytes, and stay absent by default", { skip: WINDOWS_NAME_SKIP }, async (t) => {
   const fixture = initializeRepository(t, "worktree-repository");
   for (const [path, value] of [
     ["both.txt", "base\n"],
