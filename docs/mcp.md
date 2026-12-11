@@ -52,7 +52,10 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | Claude Code 2.1.345 | `claude -p --mcp-config <文件> --strict-mcp-config`，模型 `claude-sonnet-5-5` | `connected`，14个工具 |
 | ├─&nbsp;调用 | `pm_info` `pm_doc_write` `pm_docs` `pm_doc_read` `pm_runtime_defaults` | 全部成功；CLI回读文档一致 |
 | └─&nbsp;错误 | `pm_apply`使用过期revision | `isError`，`STALE_REVISION` |
-| Antigravity CLI | — | 未测 |
+| Antigravity CLI 1.5.28 | `agy mcp add` + `agy -p`，经日志包装器记录 stdio | 启动服务并完成握手 |
+| ├─&nbsp;握手 | `server/discover` → `-32601`；回退 `initialize` 2025-11-25 | 成功；随后 `tools/list` 得到14个工具 |
+| ├─&nbsp;暴露方式 | agy 内置 `call_mcp_tool`、`list_resources`、`read_resource` | 不逐个声明工具 |
+| └─&nbsp;工具调用 | 模型额度为0（429，约2026-12-16重置） | 未测 |
 
 ## 工具
 
@@ -100,3 +103,9 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | 长文本 | 服务不截断；宿主可按自身规则截断展示 |
 | 权限 | MCP 注册不等于获准建库、确认配置、恢复或升级 |
 | 数据 | 本地读取目标项目数据库；不上传计划库、会话或日志 |
+
+## 已知风险
+
+| 风险 | 现状 |
+| --- | --- |
+| Antigravity 可能给每次调用附加 `toolSummary` | 来源：agy-fast README；未实测。若被转发，本服务按 inputSchema 返回 `INVALID_ARGUMENT` |
