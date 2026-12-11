@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs, {
@@ -302,7 +303,7 @@ test("CLI bind writes an unapplied 0600 batch with canonical binding text and ex
     inputId: "O-CLI-BIND",
     expectedRevision: 2,
   });
-  assert.equal(statSync(out).mode & 0o777, 0o600);
+  assertPosixMode(statSync(out).mode, 0o600);
   const batch = JSON.parse(readFileSync(out, "utf8"));
   assert.deepEqual(batch, {
     expectedRevision: 2,
@@ -862,7 +863,7 @@ test("CLI bind does not chmod a substituted path after closing its output descri
 
   assert.equal(result.files, 1);
   assert.equal(lstatSync(out).isSymbolicLink(), true);
-  assert.equal(statSync(victim).mode & 0o777, 0o644);
+  assertPosixMode(statSync(victim).mode, 0o644);
 });
 
 test("CLI bind preserves another writer's replacement after output cleanup fails", async (t) => {

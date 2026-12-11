@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NON_UTF8_SKIP } from "./fs-capabilities.js";
+import { NON_UTF8_SKIP, assertPosixMode } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -827,7 +827,7 @@ test("CLI help lists both commands and repo export writes exact metadata, mode 0
   const html = readFileSync(output, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html, "utf8"));
   assert.ok(html.slice(0, 512).includes("<!-- pm-skill:repo-html v1 -->"));
-  assert.equal(lstatSync(output).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(output).mode, 0o600);
   assert.equal(existsSync(join(fixture.repository, ".pm", "project.sqlite")), false);
   assert.deepEqual(
     readdirSync(join(fixture.repository, ".pm")).filter((name) => name.includes(".tmp-")),
@@ -840,7 +840,7 @@ test("CLI help lists both commands and repo export writes exact metadata, mode 0
   assert.equal(result.status, 0, result.stderr);
   payload = parseLine(result.stdout);
   assert.equal(payload.out, output);
-  assert.equal(lstatSync(output).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(output).mode, 0o600);
 });
 
 test("CLI clears inherited GIT_TRACE for gitIgnored in both repo and export", { skip: NON_UTF8_SKIP }, async (t) => {

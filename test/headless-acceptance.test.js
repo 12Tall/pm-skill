@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -649,7 +650,7 @@ test("runWorker accepts only a fully successful terminal event, writes raw logs 
   assert.deepEqual(observed.argv, buildWorkerArgv(validateTask(task)));
   assert.equal(observed.task.model, task.model);
   assert.deepEqual(readFileSync(logFile), payload);
-  assert.equal(statSync(logFile).mode & 0o777, 0o600);
+  assertPosixMode(statSync(logFile).mode, 0o600);
   assert.deepEqual(
     {
       SIGINT: process.listenerCount("SIGINT"),
@@ -1280,7 +1281,7 @@ test("headless CLI enforces strict arguments and output placement, writes 0600 o
   assert.equal(Object.hasOwn(successPayload, "text"), false);
   assert.equal(successPayload.out, outFile);
   assert.equal(readFileSync(outFile, "utf8"), "CLI output");
-  assert.equal(statSync(outFile).mode & 0o777, 0o600);
+  assertPosixMode(statSync(outFile).mode, 0o600);
   assert.equal(existsSync(directPiMarker), false);
 
   const existing = runNode(headlessCli, [...common, "--out", outFile], { env });
@@ -1380,6 +1381,6 @@ test("headless CLI treats every argument after the first separator as custom-com
     ],
     stdin: "",
   });
-  assert.equal(statSync(outFile).mode & 0o777, 0o600);
+  assertPosixMode(statSync(outFile).mode, 0o600);
   assert.equal(existsSync(shellMarker), false);
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -791,7 +792,7 @@ test("gantt CLI writes exact metadata and mode without changing the synthetic pr
   const html = readFileSync(payload.out, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html));
   assert.ok(html.slice(0, 512).includes(GANTT_MARKER));
-  assert.equal(statSync(payload.out).mode & 0o777, 0o600);
+  assertPosixMode(statSync(payload.out).mode, 0o600);
   assert.match(html, /CLI Gantt synthetic project/u);
   assert.match(html, /2 点\/天/u);
   assert.deepEqual(readFileSync(dbPath), beforeBytes);
@@ -879,5 +880,5 @@ test("gantt help is side-effect free and command-specific markers prevent cross-
   ]);
   assert.equal(replaced.status, 0, replaced.stderr);
   assert.equal(readFileSync(output, "utf8").includes("OLD-GANTT-BYTES"), false);
-  assert.equal(lstatSync(output).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(output).mode, 0o600);
 });

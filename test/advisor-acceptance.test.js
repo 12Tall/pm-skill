@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -1300,7 +1301,7 @@ test("run uses exact argv and literal stdin, an empty disposable cwd, and writes
   assert.equal(existsSync(injectionMarker), false);
 
   assert.equal(existsSync(output), true);
-  assert.equal(statSync(output).mode & 0o777, 0o600);
+  assertPosixMode(statSync(output).mode, 0o600);
   const saved = JSON.parse(readFileSync(output, "utf8"));
   assert.deepEqual(Object.keys(saved).sort(), [
     "advice",

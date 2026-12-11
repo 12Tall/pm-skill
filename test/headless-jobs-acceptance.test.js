@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -432,7 +433,7 @@ test("jobs concurrency overlaps work and never exceeds the configured bound", { 
   });
   assert.deepEqual(listFiles(active), []);
   assert.equal(existsSync(overflow), false);
-  assert.equal(statSync(outDir).mode & 0o777, 0o700);
+  assertPosixMode(statSync(outDir).mode, 0o700);
 
   const persisted = readResults(outDir);
   assert.deepEqual(persisted, results);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -796,7 +797,7 @@ test("run CLI writes one private result file and a bounded success line with a f
   assert.equal(saved.request.files[0].path, "input.txt");
   assert.equal(Object.hasOwn(saved.request.files[0], "text"), false);
   assert.deepEqual(saved.modelsReported, ["model-key"]);
-  assert.equal(lstatSync(out).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(out).mode, 0o600);
 });
 
 test("CLI errors are one sanitized JSON line, never create output, and cover unavailable, failed, invalid, and model output codes", async (t) => {

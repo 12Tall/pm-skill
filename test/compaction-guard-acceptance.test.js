@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -647,8 +648,8 @@ test("the sixth attempt atomically writes a valid 0600 checkpoint in a 0700 dire
     assert.doesNotMatch(serialized, new RegExp(secret));
   }
   const directory = dirname(path);
-  assert.equal(statSync(directory).mode & 0o777, 0o700);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assertPosixMode(statSync(directory).mode, 0o700);
+  assertPosixMode(statSync(path).mode, 0o600);
   assert.deepEqual(readdirSync(directory), [`${sessionId}.json`]);
   assert.equal(limitReminderCount(harness.calls), 1);
   assert.match(harness.calls.statuses.at(-1)?.value ?? "", /5\s*\/\s*5/);

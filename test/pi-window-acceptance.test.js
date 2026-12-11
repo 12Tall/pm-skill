@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -1048,7 +1049,7 @@ test("--write atomically merges selected overrides while preserving permissions 
   expectedFile.compaction.modelOverrides["p/c"] = { reserveTokens: 81_601 };
   assert.deepEqual(JSON.parse(readFileSync(target, "utf8")), expectedFile);
   assert.equal(readFileSync(target, "utf8").endsWith("\n"), true);
-  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assertPosixMode(statSync(target).mode, 0o640);
   if (process.platform !== "win32") {
     assert.notEqual(statSync(target).ino, before.ino, "changed settings were not replaced by rename");
   }
@@ -1102,7 +1103,7 @@ syncBuiltinESMExports();
   const expected = structuredClone(original);
   expected.compaction.modelOverrides["p/a"] = { reserveTokens: 81_601 };
   assert.deepEqual(JSON.parse(readFileSync(target, "utf8")), expected);
-  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assertPosixMode(statSync(target).mode, 0o640);
   assert.deepEqual(readdirSync(piDirectory), ["settings.json"]);
 });
 
@@ -1197,7 +1198,7 @@ test("invalid settings structures are INVALID_SETTINGS, byte-for-byte unchanged,
     ], { fake });
     assertFailure(run, "INVALID_SETTINGS");
     assert.equal(readFileSync(target, "utf8"), bytes);
-    assert.equal(statSync(target).mode & 0o777, 0o640);
+    assertPosixMode(statSync(target).mode, 0o640);
     assert.deepEqual(readdirSync(piDirectory).sort(), ["settings.json"]);
   }, "invalid settings matrix");
 });
@@ -1286,7 +1287,7 @@ test("identical settings content is not rewritten", (t) => {
   assert.deepEqual(readFileSync(target), bytes);
   assert.equal(after.mtimeMs, before.mtimeMs);
   if (process.platform !== "win32") assert.equal(after.ino, before.ino);
-  assert.equal(after.mode & 0o777, 0o640);
+  assertPosixMode(after.mode, 0o640);
   assert.deepEqual(readdirSync(join(project, ".pi")), ["settings.json"]);
 });
 
@@ -1350,7 +1351,7 @@ syncBuiltinESMExports();
 
   assertFailure(run, "INVALID_SETTINGS");
   assert.equal(readFileSync(target, "utf8"), original);
-  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assertPosixMode(statSync(target).mode, 0o640);
   assert.deepEqual(readdirSync(piDirectory), ["settings.json"]);
 });
 
@@ -1377,6 +1378,6 @@ test("pi acquisition failure during --write preserves existing settings and leav
   ], { fake });
   assertFailure(run, "PI_UNAVAILABLE", [RAW_PI_SENTINEL]);
   assert.equal(readFileSync(target, "utf8"), original);
-  assert.equal(statSync(target).mode & 0o777, 0o640);
+  assertPosixMode(statSync(target).mode, 0o640);
   assert.deepEqual(readdirSync(piDirectory), ["settings.json"]);
 });

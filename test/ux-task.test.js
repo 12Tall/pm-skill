@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, {
@@ -643,7 +644,7 @@ test('CLI prepare writes exact prompt bytes once with mode 0600 and preserves an
   assert.equal(payload.bytes, bytes.length);
   assert.equal(payload.requestId, 'SYNTHETIC.REQUEST');
   assert.deepEqual(payload.moduleIds, ['UX-CORE', 'UX-EVIDENCE', 'UX-INTERACTION', 'UX-WEB']);
-  assert.equal(lstatSync(outputPath).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(outputPath).mode, 0o600);
   assert.equal(bytes.toString('utf8'), api.prepareUxTask(makeEnvelope()).prompt);
 
   const before = Buffer.from(bytes);

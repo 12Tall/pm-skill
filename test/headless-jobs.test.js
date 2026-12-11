@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -177,9 +178,9 @@ test("runJobs repeats complete rounds, rereads prompt files, and streams private
   });
   assert.equal(readFileSync(join(outDir, "round-1", "reader.txt"), "utf8"), "round one");
   assert.equal(readFileSync(join(outDir, "round-2", "reader.txt"), "utf8"), "round two");
-  assert.equal(statSync(outDir).mode & 0o777, 0o700);
-  assert.equal(statSync(join(outDir, "results.jsonl")).mode & 0o777, 0o600);
-  assert.equal(statSync(join(outDir, "round-1", "reader.txt")).mode & 0o777, 0o600);
+  assertPosixMode(statSync(outDir).mode, 0o700);
+  assertPosixMode(statSync(join(outDir, "results.jsonl")).mode, 0o600);
+  assertPosixMode(statSync(join(outDir, "round-1", "reader.txt")).mode, 0o600);
   assert.equal(lines(join(outDir, "results.jsonl")).length, 2);
   assert.equal(observed.length, 2);
   assert.equal(sleepCalls, 1);
@@ -218,7 +219,7 @@ test("runJobs writes a private tailed stderr sidecar without changing result fie
   });
   const stderrOut = join(outDir, "round-1", "failed.stderr.txt");
   assert.equal(readFileSync(stderrOut, "utf8"), stderr.slice(-4000));
-  assert.equal(statSync(stderrOut).mode & 0o777, 0o600);
+  assertPosixMode(statSync(stderrOut).mode, 0o600);
   const [entry] = lines(join(outDir, "results.jsonl"));
   assert.equal(Object.hasOwn(entry, "stderr"), false);
   assert.equal(entry.reason, "exit_nonzero");

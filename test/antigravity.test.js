@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -86,7 +87,7 @@ test("shared session checkpoints truncate input, round-trip, and exclude the cur
   assert.equal(saved.checkpoint.lastUserMessage.length, 4_000);
   assert.deepEqual(await latestSessionCheckpoint(project, "session-a"), null);
   assert.deepEqual(await latestSessionCheckpoint(project, null), saved);
-  assert.equal(lstatSync(saved.path).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(saved.path).mode, 0o600);
 });
 
 test("hooks prints a mergeable hook object with canonical shell-quoted absolute paths and writes nothing", async (t) => {

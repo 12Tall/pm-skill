@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -638,8 +639,8 @@ test("the sixth attempt saves atomically, rereads, cancels, updates one file, an
   assert.equal(first.reason, "manual");
   assert.equal(first.summary, "five");
   assert.equal(first.lastUserMessage, "continue T-029");
-  assert.equal(statSync(join(root, ".pm", "checkpoints")).mode & 0o777, 0o700);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assertPosixMode(statSync(join(root, ".pm", "checkpoints")).mode, 0o700);
+  assertPosixMode(statSync(path).mode, 0o600);
   assert.equal(readdirSync(join(root, ".pm", "checkpoints")).length, 1);
   assert.equal(harness.notices.filter((notice) => notice.type === "warning").length, 1);
   assert.match(
@@ -1017,7 +1018,7 @@ test(
     assert.equal(checkpoint.reason, "manual");
     assert.match(checkpoint.summary, /local fake response/);
     assert.match(checkpoint.lastUserMessage, /local turn 6/);
-    assert.equal(statSync(checkpointPath).mode & 0o777, 0o600);
+    assertPosixMode(statSync(checkpointPath).mode, 0o600);
 
     await rpc.stop();
     assert.ok(providerCallCount() >= 11);

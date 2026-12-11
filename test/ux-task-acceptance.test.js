@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { assertPosixMode } from "./fs-capabilities.js";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -1396,7 +1397,7 @@ test('CLI prepare creates a new 0600 file with exact API bytes and deterministic
     moduleIds: expected.moduleIds,
     bytes: Buffer.byteLength(expected.prompt, 'utf8'),
   });
-  assert.equal(statSync(firstOut).mode & 0o777, 0o600);
+  assertPosixMode(statSync(firstOut).mode, 0o600);
   const firstPrompt = readFileSync(firstOut, 'utf8');
   assert.equal(firstPrompt, expected.prompt);
   assert.match(firstPrompt, /本请求允许运行测试：是（scope\.externalActions 含 ux\.automation）/u);
@@ -1491,7 +1492,7 @@ test('CLI --out is exclusive and OUTPUT_EXISTS preserves the existing bytes', ()
     'OUTPUT_EXISTS',
   );
   assert.deepEqual(readFileSync(outputPath), before);
-  assert.equal(statSync(outputPath).mode & 0o777, 0o600);
+  assertPosixMode(statSync(outputPath).mode, 0o600);
 
   const existingDirectory = path.join(RUN_ROOT, 'already-exists-directory');
   mkdirSync(existingDirectory);

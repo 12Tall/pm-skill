@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -1822,7 +1823,7 @@ test("state omits prompt text and environment, while queue, state, prompt, stdou
   assert.equal(initialStateText.includes(prompt), false);
   assert.equal(initialStateText.includes(environmentName), false);
   assert.equal(initialStateText.includes(environmentValue), false);
-  assert.equal(statSync(queueDir).mode & 0o777, 0o700);
+  assertPosixMode(statSync(queueDir).mode, 0o700);
   assertPrivateFile(statePath);
 
   const promptFiles = allRegularFiles(queueDir).filter((path) => {

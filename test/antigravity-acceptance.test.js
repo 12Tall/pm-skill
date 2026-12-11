@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -118,8 +119,8 @@ function checkpointFile(project, sessionId) {
 
 function assertPrivateCheckpoint(path) {
   if (process.platform === "win32") return;
-  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assertPosixMode(statSync(dirname(path)).mode, 0o700);
+  assertPosixMode(statSync(path).mode, 0o600);
 }
 
 function writeScript(path, source) {
@@ -496,7 +497,7 @@ test("direct headless CLI commands still accept whitespace output and write it",
   assert.equal(payload.reason, null);
   assert.equal(payload.exitCode, 0);
   assert.equal(readFileSync(out, "utf8"), " \n\t");
-  if (process.platform !== "win32") assert.equal(statSync(out).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assertPosixMode(statSync(out).mode, 0o600);
 });
 
 test("registered agent timeout, stopped, spawn failure, and nonzero exit outrank empty_output", { timeout: 12_000 }, async (t) => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -269,7 +270,7 @@ test("headless CLI preserves valid command argv and keeps the missing-command er
   assert.equal(publicResult.ok, true);
   assert.equal(publicResult.out, out);
   assert.deepEqual(JSON.parse(readFileSync(out, "utf8")), workerArgs);
-  assert.equal(statSync(out).mode & 0o777, 0o600);
+  assertPosixMode(statSync(out).mode, 0o600);
 
   const missing = spawnSync(
     process.execPath,

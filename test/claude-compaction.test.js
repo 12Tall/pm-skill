@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -176,8 +177,8 @@ test("PreCompact at five saves exact transcript context, exits two, and reuses a
   assert.equal(checkpoint.lastUserMessage, "latest user\nrequest");
   assert.equal(checkpoint.sessionFile, transcript);
   assert.equal(checkpoint.usage, null);
-  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assertPosixMode(statSync(dirname(path)).mode, 0o700);
+  assertPosixMode(statSync(path).mode, 0o600);
 
   const before = readFileSync(path);
   const reused = await run(["hook", "--project", project], {

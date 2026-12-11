@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -1200,7 +1201,7 @@ test("CLI default export is atomic, mode 0600, replaceable, and database-read-on
   const html = readFileSync(out, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html, "utf8"));
   assert.ok(html.slice(0, 512).includes("<!-- pm-skill:plan-html v1 -->"));
-  assert.equal(lstatSync(out).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(out).mode, 0o600);
   assert.equal(hashFile(dbPath), beforeHash);
   const afterStore = new ProjectStore(project);
   assert.deepEqual(afterStore.info(), beforeInfo);
@@ -1215,7 +1216,7 @@ test("CLI default export is atomic, mode 0600, replaceable, and database-read-on
   assert.equal(result.status, 0, result.stderr);
   payload = parseLine(result.stdout);
   assert.equal(payload.out, out);
-  assert.equal(lstatSync(out).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(out).mode, 0o600);
   assert.equal(hashFile(dbPath), beforeHash);
 });
 

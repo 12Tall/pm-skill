@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -1206,7 +1207,7 @@ test("CLI help lists all three commands and er export writes exact metadata, mod
   const html = readFileSync(payload.out, "utf8");
   assert.equal(payload.bytes, Buffer.byteLength(html));
   assert.ok(html.slice(0, 512).includes(ER_MARKER));
-  assert.equal(lstatSync(payload.out).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(payload.out).mode, 0o600);
   assert.equal(html.includes("secret_table"), false);
   assert.match(html, /logical/u);
   assert.equal(fileHash(fixture.file), beforeHash);
@@ -1243,7 +1244,7 @@ test("CLI enforces command-specific markers, path separation, relation file limi
   const replaced = runCli(["er", "--db", fixture.file, "--out", generated]);
   assert.equal(replaced.status, 0, replaced.stderr);
   assert.equal(readFileSync(generated, "utf8").includes("\nold"), false);
-  assert.equal(lstatSync(generated).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(generated).mode, 0o600);
 
   for (const out of [
     fixture.file,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -688,7 +689,7 @@ test("runWorker accepts a valid fake CLI stream, writes a private byte-for-byte 
   assert.equal(result.model, "fake/model");
   assert.equal(result.stderr.length, 4000);
   assert.equal(readFileSync(logFile, "utf8"), expected);
-  assert.equal(lstatSync(logFile).mode & 0o777, 0o600);
+  assertPosixMode(lstatSync(logFile).mode, 0o600);
 });
 
 test("runWorker applies failure priority without trusting exit zero", async (t) => {

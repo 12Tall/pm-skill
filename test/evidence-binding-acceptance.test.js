@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -1129,7 +1130,7 @@ test("CLI bind writes one exact 0600 unapplied batch and exact success metadata"
     inputId: "E-CLI-BIND",
     expectedRevision: 2,
   });
-  assert.equal(statSync(output).mode & 0o777, 0o600);
+  assertPosixMode(statSync(output).mode, 0o600);
 
   const expectedBinding = bindingFor(fixture.project.id, spec, commit, [
     fileRecord(firstPath, firstBytes),
@@ -1236,7 +1237,7 @@ test("CLI preserves every listed error code and never replaces an existing outpu
     "existing output",
   );
   assert.deepEqual(readFileSync(existingOutput), existingBytes);
-  assert.equal(statSync(existingOutput).mode & 0o777, 0o640);
+  assertPosixMode(statSync(existingOutput).mode, 0o640);
 
   const badCommitOutput = join(outputDir, "bad-commit.json");
   const badCommitArgs = argsFor("E-BAD-COMMIT", badCommitOutput);

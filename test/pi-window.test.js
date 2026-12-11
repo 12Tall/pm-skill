@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -373,7 +374,7 @@ test("--write merges only selected reserve tokens and preserves mode and unrelat
   });
   assert.equal(Object.hasOwn(settings.compaction.modelOverrides, "c/unselected"), false);
   assert.equal(Object.hasOwn(settings.compaction, "enabled"), true);
-  assert.equal(statSync(settingsPath).mode & 0o777, 0o640);
+  assertPosixMode(statSync(settingsPath).mode, 0o640);
   assert.match(readFileSync(settingsPath, "utf8"), /^\{\n  "theme"/);
   assert.match(readFileSync(settingsPath, "utf8"), /\n$/);
   assert.equal(

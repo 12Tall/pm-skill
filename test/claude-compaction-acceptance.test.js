@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -112,8 +113,8 @@ function readCheckpoint(path) {
 
 function assertPrivateCheckpoint(path) {
   if (process.platform === "win32") return;
-  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
-  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assertPosixMode(statSync(dirname(path)).mode, 0o700);
+  assertPosixMode(statSync(path).mode, 0o600);
 }
 
 function writeCheckpoint(project, {

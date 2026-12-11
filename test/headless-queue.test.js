@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs, {
@@ -237,8 +238,8 @@ test("runQueue serializes same-batch conflicts, stores no prompt body, and write
   assert.deepEqual(outcome.status.jobs.map((job) => job.after), [[], ["first"]]);
   const stateText = readFileSync(join(dir, "state.json"), "utf8");
   assert.equal(stateText.includes("private prompt"), false);
-  assert.equal(statSync(join(dir, "state.json")).mode & 0o777, 0o600);
-  assert.equal(statSync(join(dir, "out", "first-1.txt")).mode & 0o777, 0o600);
+  assertPosixMode(statSync(join(dir, "state.json")).mode, 0o600);
+  assertPosixMode(statSync(join(dir, "out", "first-1.txt")).mode, 0o600);
   const promptFiles = Object.values(
     JSON.parse(stateText).jobs.reduce((result, job) => {
       if (job.task.promptFile) result[job.name] = job.task.promptFile;
@@ -246,7 +247,7 @@ test("runQueue serializes same-batch conflicts, stores no prompt body, and write
     }, {}),
   );
   assert.equal(promptFiles.length, 1);
-  assert.equal(statSync(promptFiles[0]).mode & 0o777, 0o600);
+  assertPosixMode(statSync(promptFiles[0]).mode, 0o600);
 });
 
 test("retry followed by after reverses prior ordering without creating a dependency cycle", async (t) => {
