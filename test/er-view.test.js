@@ -1351,7 +1351,9 @@ test("CLI waits about five seconds for an exclusive lock and returns BUSY withou
   const elapsed = Date.now() - started;
   assertFailure(result, "BUSY");
   assert.ok(elapsed >= 4500, `busy timeout returned too early: ${elapsed}ms`);
-  assert.ok(elapsed < 7500, `busy timeout returned too late: ${elapsed}ms`);
+  // 上限含子进程启动时间；Windows 上 node 启动明显更慢
+  const upper = process.platform === "win32" ? 10000 : 7500;
+  assert.ok(elapsed < upper, `busy timeout returned too late: ${elapsed}ms`);
   assert.equal(existsSync(output), false);
   if (locker.exitCode === null) {
     const exited = new Promise((resolve) => locker.once("exit", resolve));
