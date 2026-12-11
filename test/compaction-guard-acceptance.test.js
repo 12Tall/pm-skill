@@ -26,6 +26,7 @@ import {
 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import test from "node:test";
+import { missingPiOptions } from "./pi-help.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1072,6 +1073,11 @@ async function startFakeOpenAiServer() {
 test("a real pi RPC process with a local fake provider completes five compactions and cancels the sixth before any sixth provider call", { timeout: 120_000 }, async (t) => {
   const piBinary = findExecutable("pi");
   assert.ok(piBinary, "pi executable is required for the real-process acceptance test");
+  const missingOptions = missingPiOptions(piBinary, ["-e", "--agent-dir", "--mode", "--model", "--no-approve", "--no-builtin-tools", "--no-context-files", "--no-extensions", "--no-mcp", "--no-prompt-templates", "--no-skills", "--no-themes", "--provider", "--session-dir", "--session-id"]);
+  if (missingOptions.length > 0) {
+    t.skip(`installed pi --help lacks options: ${missingOptions.join(", ")}`);
+    return;
+  }
 
   const root = temporaryDirectory(t, "pm-compaction-real-pi-");
   const project = join(root, "project");
