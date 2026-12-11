@@ -4,7 +4,11 @@
     {
       "file": "test/runtime-onboarding-journey-acceptance.test.js",
       "name": "test/runtime-onboarding-journey-acceptance.test.js",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "known",
       "reason": "needs PM_SKILL_BUNDLE"
@@ -12,7 +16,11 @@
     {
       "file": "test/runtime-onboarding-journey.test.js",
       "name": "test/runtime-onboarding-journey.test.js",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "known",
       "reason": "needs PM_SKILL_BUNDLE"
@@ -20,7 +28,11 @@
     {
       "file": "test/skill-journey-acceptance.test.js",
       "name": "test/skill-journey-acceptance.test.js",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "known",
       "reason": "needs PM_SKILL_BUNDLE"
@@ -28,7 +40,11 @@
     {
       "file": "test/skill-journey-boundaries-acceptance.test.js",
       "name": "test/skill-journey-boundaries-acceptance.test.js",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "known",
       "reason": "needs PM_SKILL_BUNDLE"
@@ -36,7 +52,11 @@
     {
       "file": "test/skill-journey-boundaries.test.js",
       "name": "test/skill-journey-boundaries.test.js",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "known",
       "reason": "needs PM_SKILL_BUNDLE"
@@ -44,10 +64,24 @@
     {
       "file": "test/advisor-acceptance.test.js",
       "name": "the frozen default and headless regression commands remain green without network or a real model",
-      "platforms": ["linux", "darwin", "win32"],
+      "platforms": [
+        "linux",
+        "darwin",
+        "win32"
+      ],
       "node": "*",
       "status": "flaky",
       "reason": "nested headless suite under parallel load"
+    },
+    {
+      "file": "test/pause-more-acceptance.test.js",
+      "name": "an incomplete freeze times out near three seconds and resumes every process stopped by the attempt",
+      "platforms": [
+        "linux"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "adversary race: freeze may complete before the adversary interferes (CI run 48773643644)"
     }
   ]
 }

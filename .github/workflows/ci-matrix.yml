@@ -98,6 +98,7 @@ jobs:
           node --version | tee environment.txt
           echo "TMPDIR=${TMPDIR:-}" | tee -a environment.txt
           uname -a | tee -a environment.txt
+          node scripts/ci-fs-probe.js | tee -a environment.txt || true
           { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
           head -2 pi-help.txt | tee -a environment.txt
           node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test/*.test.js > tests.tap 2>&1 || true
