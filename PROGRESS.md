@@ -5,15 +5,15 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 299 |  |  |  |  |
+| 计划版本 | 301 |  |  |  |  |
 | UTC 日期 | 2026-12-11 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
-| 节点状态 | 计划中 |  |  |  | 6 |
+| 节点状态 | 计划中 |  |  |  | 4 |
 | 节点状态 | 进行中 |  |  |  | 2 |
 | 节点状态 | 受阻 |  |  |  | 0 |
-| 节点状态 | 已完成 |  |  |  | 167 |
+| 节点状态 | 已完成 |  |  |  | 169 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
@@ -25,8 +25,6 @@
 | &nbsp;&nbsp;&nbsp;├─&nbsp;documents表与文件索引（结构升级） | 计划中 | — |
 | &nbsp;&nbsp;&nbsp;├─&nbsp;零依赖stdio MCP服务（第1期：只读\+pm\_apply） | 计划中 | — |
 | &nbsp;&nbsp;&nbsp;├─&nbsp;本仓库\.pm文本导入数据库并删除原文件 | 计划中 | — |
-| &nbsp;&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 计划中 | — |
-| &nbsp;&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 计划中 | — |
 | &nbsp;&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 计划中 | — |
 
 ## 全部任务
@@ -128,8 +126,8 @@
 | │&nbsp;&nbsp;├─&nbsp;零依赖stdio MCP服务（第1期：只读\+pm\_apply） | 计划中 | — |
 | │&nbsp;&nbsp;├─&nbsp;本仓库\.pm文本导入数据库并删除原文件 | 计划中 | — |
 | │&nbsp;&nbsp;├─&nbsp;recommended预设：强/标准两档、hosts任意宿主、host只定强度 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 计划中 | — |
-| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 计划中 | — |
+| │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 已完成 | — |
 | │&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 计划中 | — |
 | └─&nbsp;项目自管理 | 已完成 |  |
 | &nbsp;&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
