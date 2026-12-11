@@ -16,7 +16,9 @@ import fs, {
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "running-task control relies on POSIX signals; not in the Windows core scope");
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runJobs, validateJobs } from "../src/headless-jobs.js";
 import {

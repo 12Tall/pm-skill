@@ -593,7 +593,8 @@ function createPrivateTemporaryDirectory() {
     if (
       stat.isSymbolicLink() ||
       !stat.isDirectory() ||
-      (stat.mode & 0o777) !== 0o700
+      // Windows 无 POSIX 权限位；用户临时目录由系统 ACL 保护
+      (process.platform !== "win32" && (stat.mode & 0o777) !== 0o700)
     ) {
       throw new Error("temporary directory is not private");
     }

@@ -17,7 +17,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "Claude Code compaction hooks use POSIX shell commands; not in the Windows core scope");
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createCheckpoint, validateCheckpoint } from "../src/compaction-policy.js";
 

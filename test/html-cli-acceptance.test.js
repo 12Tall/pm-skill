@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -308,7 +309,7 @@ test("default export reports exact metadata, writes mode 0600 with the marker, a
   const html = readFileSync(output);
   const source = html.toString("utf8");
   assertMarkerInFirst512(output);
-  assert.equal(mode(output), 0o600);
+  assertPosixMode(mode(output), 0o600);
   assert.equal(payload.bytes, html.byteLength);
   assert.equal(payload.revision, before.info.revision);
   assert.equal(payload.nodes, countNodes(before.tree));
@@ -467,7 +468,7 @@ test("overwrite requires the marker wholly within the first 512 bytes; failures 
   const payload = assertSuccess(replaced);
   assertMarkerInFirst512(generated);
   assert.equal(readFileSync(generated, "utf8").includes("OLD-GENERATED-BYTES"), false);
-  assert.equal(mode(generated), 0o600);
+  assertPosixMode(mode(generated), 0o600);
   assert.equal(payload.bytes, readFileSync(generated).byteLength);
   assert.deepEqual(readdirSync(outputDirectory).sort(), [
     "generated.html",

@@ -1,4 +1,6 @@
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "cgroup v2 is Linux-only");
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";

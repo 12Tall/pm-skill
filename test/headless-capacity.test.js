@@ -9,7 +9,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "headless dispatch, sandbox and pause are not part of the Windows core scope");
 import { run as runCli } from "../src/headless-cli.js";
 import { queueStatus, runQueue } from "../src/headless-queue.js";
 

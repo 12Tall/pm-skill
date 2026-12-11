@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NON_UTF8_SKIP } from "./fs-capabilities.js";
+import { NON_UTF8_SKIP, assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -500,7 +500,7 @@ test("default repo export needs no plan database, reports exact metadata, reads 
   assert.equal(payload.gitIgnored, false);
   assert.equal(existsSync(output), true);
   assertMarkerInFirst512(output);
-  assert.equal(mode(output), 0o600);
+  assertPosixMode(mode(output), 0o600);
   const bytes = readFileSync(output);
   const html = bytes.toString("utf8");
   assert.equal(payload.bytes, bytes.byteLength);
@@ -670,7 +670,7 @@ test("overwrite accepts only the repo marker within the first 512 bytes and refu
   const replaced = assertSuccess(runCli(["repo", "--project", fixture.repo, "--out", generated], { env: fixture.gitEnv }));
   assertMarkerInFirst512(generated);
   assert.equal(readFileSync(generated, "utf8").includes("OLD-REPO-BYTES"), false);
-  assert.equal(mode(generated), 0o600);
+  assertPosixMode(mode(generated), 0o600);
   assert.equal(replaced.bytes, readFileSync(generated).byteLength);
   assert.deepEqual(readdirSync(outputRoot).sort(), ["generated.html", "late.html", "ordinary.html", "plan.html"]);
 });

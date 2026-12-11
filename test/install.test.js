@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { NON_UTF8_SKIP } from "./fs-capabilities.js";
+import { NON_UTF8_SKIP, assertPosixMode } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import fs, {
   chmodSync,
@@ -302,11 +302,11 @@ test("install uses only pinned Git blobs, applies the whitelist, modes, and dete
   ]) {
     assert.equal(existsSync(join(destination, path)), false, path);
   }
-  assert.equal(mode(destination), 0o755);
-  assert.equal(mode(join(destination, "src")), 0o755);
-  assert.equal(mode(join(destination, "src", "project-cli.js")), 0o644);
-  assert.equal(mode(join(destination, "src", "run.js")), 0o755);
-  assert.equal(mode(join(destination, MANIFEST_NAME)), 0o644);
+  assertPosixMode(mode(destination), 0o755);
+  assertPosixMode(mode(join(destination, "src")), 0o755);
+  assertPosixMode(mode(join(destination, "src", "project-cli.js")), 0o644);
+  assertPosixMode(mode(join(destination, "src", "run.js")), 0o755);
+  assertPosixMode(mode(join(destination, MANIFEST_NAME)), 0o644);
 
   const manifestBytes = readFileSync(join(destination, MANIFEST_NAME));
   const manifest = JSON.parse(manifestBytes.toString("utf8"));

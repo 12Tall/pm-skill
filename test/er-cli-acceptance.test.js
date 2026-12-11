@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -323,7 +324,7 @@ test("er writes one 0600 marked offline page with exact metadata, relative outpu
   assert.equal(payload.logicalRelations, 1);
   assert.equal(payload.excluded, 0);
   assert.equal(payload.gitIgnored, null);
-  assert.equal(mode(output), 0o600);
+  assertPosixMode(mode(output), 0o600);
   assertMarkerInFirst512(output, ER_MARKER);
   const bytes = readFileSync(output);
   const html = bytes.toString("utf8");
@@ -678,7 +679,7 @@ test("overwrite accepts only an early ER marker and rejects ordinary, late, plan
   const payload = assertErSuccess(runCli(["er", "--db", dbFile, "--out", generated]));
   assertMarkerInFirst512(generated, ER_MARKER);
   assert.equal(readFileSync(generated, "utf8").includes("OLD-ER-BYTES"), false);
-  assert.equal(mode(generated), 0o600);
+  assertPosixMode(mode(generated), 0o600);
   assert.equal(payload.bytes, readFileSync(generated).byteLength);
   assert.equal(readdirSync(root).some((name) => name.includes(".tmp-")), false);
 });

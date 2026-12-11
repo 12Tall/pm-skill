@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -1365,9 +1366,9 @@ test("old commits without optional directories install, and modes are exact unde
     );
     assertInstallPayload(payload, target, expectedInstallation(fixture, fixture.a));
     assertCompleteInstallation(target, fixture, fixture.a);
-    assert.equal(fileMode(join(target, "src", "project-cli.js")), 0o755);
-    assert.equal(fileMode(join(target, "scripts", "tool.js")), 0o755);
-    assert.equal(fileMode(join(target, "SKILL.md")), 0o644);
+    assertPosixMode(fileMode(join(target, "src", "project-cli.js")), 0o755);
+    assertPosixMode(fileMode(join(target, "scripts", "tool.js")), 0o755);
+    assertPosixMode(fileMode(join(target, "SKILL.md")), 0o644);
   }
   assert.deepEqual(filesystemSnapshot(fixture.repo), sourceBefore);
 });

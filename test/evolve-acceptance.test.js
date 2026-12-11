@@ -18,7 +18,9 @@ import {
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "self-evolution is for this repository's Linux CI only");
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
 import { RuntimeStore } from "../src/store.js";
 import {

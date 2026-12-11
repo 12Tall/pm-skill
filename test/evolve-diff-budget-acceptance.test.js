@@ -8,7 +8,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "self-evolution is for this repository's Linux CI only");
 import * as evolve from "../src/evolve.js";
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
 import { RuntimeStore } from "../src/store.js";

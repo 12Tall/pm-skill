@@ -15,7 +15,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "Antigravity compaction hooks are not supported on Windows by design");
 import { run } from "../hosts/antigravity/compaction-guard.js";
 import { validateCheckpoint } from "../src/compaction-policy.js";
 import {

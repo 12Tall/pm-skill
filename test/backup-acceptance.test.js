@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -544,7 +545,7 @@ function assertBackupPayload(payload, expected) {
   assert.equal(payload.bytes, statSync(expected.out).size);
   assert.equal(payload.sha256, sha256(expected.out));
   assert.equal(payload.gitIgnored, expected.gitIgnored);
-  assert.equal(fileMode(expected.out), 0o600);
+  assertPosixMode(fileMode(expected.out), 0o600);
 }
 
 function assertCheckPayload(payload, file, meta, cwd = repositoryRoot) {
@@ -968,7 +969,7 @@ test("check and fresh restore preserve backup bytes, all tables, modes, and leav
   );
   assertRestorePayload(restored, destination.project, source.meta, null);
   const restoredPath = projectDatabasePath(destination.project);
-  assert.equal(fileMode(restoredPath), 0o600);
+  assertPosixMode(fileMode(restoredPath), 0o600);
   assertValidSqlite(restoredPath);
   assert.deepEqual(logicalDatabase(restoredPath), expectedLogical);
   assert.deepEqual(readFileSync(backup), originalBytes);
@@ -1016,7 +1017,7 @@ test("default backup accepts absent optional schemas, creates 0700 backups and a
     meta: source.meta,
     gitIgnored: null,
   });
-  assert.equal(fileMode(backups), 0o700);
+  assertPosixMode(fileMode(backups), 0o700);
   assert.deepEqual(readdirSync(backups), [basename(out)]);
   assertValidSqlite(out);
   assert.deepEqual(logicalDatabase(out), logicalDatabase(source.dbPath));
@@ -1211,7 +1212,7 @@ test("explicit output never overwrites files or symlinks and never creates a mis
     "existing output",
   );
   assert.deepEqual(readFileSync(ordinary), ordinaryBytes);
-  assert.equal(fileMode(ordinary), 0o640);
+  assertPosixMode(fileMode(ordinary), 0o640);
 
   const referent = join(output, "referent.sqlite");
   const referentBytes = Buffer.from("symlink referent must not change");
@@ -1548,7 +1549,7 @@ test("--replace moves a readable same-project WAL group byte-for-byte and restor
     revision: crashed.info.revision,
   });
   const previousDir = resolve(payload.previous.dir);
-  assert.equal(fileMode(previousDir), 0o700);
+  assertPosixMode(fileMode(previousDir), 0o700);
   assert.deepEqual(readdirSync(previousDir).sort(), [...groupNames].sort());
   for (const [name, expected] of oldGroup) {
     const moved = join(previousDir, name);
@@ -1567,7 +1568,7 @@ test("--replace moves a readable same-project WAL group byte-for-byte and restor
   assert.deepEqual(logicalDatabase(join(previousDir, "project.sqlite")), crashed.logical);
 
   const restoredPath = projectDatabasePath(target.project);
-  assert.equal(fileMode(restoredPath), 0o600);
+  assertPosixMode(fileMode(restoredPath), 0o600);
   assert.deepEqual(logicalDatabase(restoredPath), backupLogical);
   for (const suffix of ["-wal", "-shm", "-journal"]) {
     assert.equal(existsSync(`${restoredPath}${suffix}`), false, `new database left ${suffix}`);
@@ -1616,8 +1617,8 @@ test("--replace accepts an unreadable database, archives every sidecar, reports 
   );
   assertRestorePayload(payload, target.project, source.meta, { revision: null });
   const previousDir = resolve(payload.previous.dir);
-  assert.equal(fileMode(join(pm, "backups")), 0o700);
-  assert.equal(fileMode(previousDir), 0o700);
+  assertPosixMode(fileMode(join(pm, "backups")), 0o700);
+  assertPosixMode(fileMode(previousDir), 0o700);
   assert.deepEqual(readdirSync(previousDir).sort(), Object.keys(damaged).sort());
   for (const [name, bytes] of Object.entries(damaged)) {
     assert.deepEqual(readFileSync(join(previousDir, name)), bytes);
@@ -1625,7 +1626,7 @@ test("--replace accepts an unreadable database, archives every sidecar, reports 
   }
 
   const restoredPath = projectDatabasePath(target.project);
-  assert.equal(fileMode(restoredPath), 0o600);
+  assertPosixMode(fileMode(restoredPath), 0o600);
   assertValidSqlite(restoredPath);
   assert.deepEqual(logicalDatabase(restoredPath), expectedLogical);
   for (const suffix of ["-wal", "-shm", "-journal"]) {

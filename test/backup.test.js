@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import childProcess, { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs, {
@@ -373,8 +374,8 @@ test("consistent backup captures WAL, workload, runtime, and unrelated tables wi
   assert.match(basename(result.out), /^\d{8}T\d{6}Z-r2(?:-\d+)?\.sqlite$/);
   assert.equal(result.bytes, lstatSync(result.out).size);
   assert.equal(result.sha256, hashFile(result.out));
-  assert.equal(mode(result.out), 0o600);
-  assert.equal(mode(join(project, ".pm", "backups")), 0o700);
+  assertPosixMode(mode(result.out), 0o600);
+  assertPosixMode(mode(join(project, ".pm", "backups")), 0o700);
 
   const checked = checkBackup(result.out);
   assert.deepEqual(checked, {
@@ -435,7 +436,7 @@ test("backup never overwrites an explicit output and resolves CLI --out relative
   assert.equal(result.stderr, "");
   const payload = parseLine(result.stdout);
   assert.equal(payload.out, join(caller, "relative.sqlite"));
-  assert.equal(mode(payload.out), 0o600);
+  assertPosixMode(mode(payload.out), 0o600);
   const second = runCli(
     ["backup", "--project", project, "--out", "relative.sqlite"],
     { cwd: caller },
@@ -538,8 +539,8 @@ test("restore creates a new 0600 database, preserves backup bytes, and refuses a
     revision: backup.revision,
     previous: null,
   });
-  assert.equal(mode(join(target, ".pm")), 0o700);
-  assert.equal(mode(restored.dbPath), 0o600);
+  assertPosixMode(mode(join(target, ".pm")), 0o700);
+  assertPosixMode(mode(restored.dbPath), 0o600);
   assert.equal(hashFile(backup.out), backupHash);
 
   const store = new ProjectStore(target);
@@ -584,7 +585,7 @@ test("--replace archives the complete old group and restores the selected snapsh
   const restored = restoreProject(project, backup.out, { replace: true });
   assert.equal(restored.revision, 2);
   assert.deepEqual(restored.previous.revision, 3);
-  assert.equal(mode(restored.previous.dir), 0o700);
+  assertPosixMode(mode(restored.previous.dir), 0o700);
   assert.equal(hashFile(backup.out), backupHash);
   assert.equal(existsSync(`${dbPath}-wal`), false);
   assert.equal(existsSync(`${dbPath}-shm`), false);

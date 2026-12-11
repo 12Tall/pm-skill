@@ -1,4 +1,6 @@
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "running-task control relies on POSIX signals; not in the Windows core scope");
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {

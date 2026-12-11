@@ -569,6 +569,11 @@ function modeOf(stat) {
   return stat.mode & 0o7777;
 }
 
+// Windows 没有 POSIX 权限位（stat 一律报 0o666 等）：只在其它平台比较权限
+function modeMatches(stat, expected) {
+  return process.platform === "win32" || modeOf(stat) === expected;
+}
+
 function ownedRoot(path, mode) {
   let createdIdentity = null;
   try {
@@ -725,7 +730,7 @@ function writeOwnedFile(tree, relativePath, data, mode) {
       !stat.isFile() ||
       stat.isSymbolicLink() ||
       !sameIdentity(stat, expected.identity) ||
-      modeOf(stat) !== mode
+      !modeMatches(stat, mode)
     ) {
       throw new Error("created file changed before verification");
     }
@@ -771,7 +776,7 @@ function scanTree(root) {
 
 function assertOwnedEntry(path, expected) {
   const stat = lstatSync(path);
-  if (!sameIdentity(stat, expected.identity) || modeOf(stat) !== expected.mode) {
+  if (!sameIdentity(stat, expected.identity) || !modeMatches(stat, expected.mode)) {
     throw codedError(
       "INTERNAL_ERROR",
       `temporary content changed and was left in place at ${path}`,
@@ -829,7 +834,7 @@ function removeEmptyOwnedRoot(tree) {
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     !sameIdentity(stat, expected.identity) ||
-    modeOf(stat) !== expected.mode ||
+    !modeMatches(stat, expected.mode) ||
     readdirSync(tree.root).length !== 0
   ) {
     throw codedError(
@@ -1078,13 +1083,13 @@ function inspectInstallation(root) {
   const missing = [];
   const extra = [];
 
-  if (modeOf(rootStat) !== DIRECTORY_MODE) modified.push(".");
+  if (!modeMatches(rootStat, DIRECTORY_MODE)) modified.push(".");
   const actualManifest = actual.get(MANIFEST_NAME);
   if (
     !actualManifest ||
     !actualManifest.stat.isFile() ||
     actualManifest.stat.isSymbolicLink() ||
-    modeOf(actualManifest.stat) !== 0o644 ||
+    !modeMatches(actualManifest.stat, 0o644) ||
     actualManifest.stat.nlink !== 1
   ) {
     modified.push(MANIFEST_NAME);
@@ -1096,7 +1101,7 @@ function inspectInstallation(root) {
     if (
       !entry.stat.isDirectory() ||
       entry.stat.isSymbolicLink() ||
-      modeOf(entry.stat) !== DIRECTORY_MODE
+      !modeMatches(entry.stat, DIRECTORY_MODE)
     ) {
       modified.push(path);
     }
@@ -1111,7 +1116,7 @@ function inspectInstallation(root) {
     if (
       !entry.stat.isFile() ||
       entry.stat.isSymbolicLink() ||
-      modeOf(entry.stat) !== file.mode ||
+      !modeMatches(entry.stat, file.mode) ||
       entry.stat.nlink !== 1
     ) {
       modified.push(file.path);
@@ -1177,7 +1182,7 @@ function assertCurrentFile(path, statSnapshot, mode, bytes, sha256) {
     stat.isSymbolicLink() ||
     stat.nlink !== 1 ||
     !sameIdentity(stat, identity(statSnapshot)) ||
-    modeOf(stat) !== mode
+    !modeMatches(stat, mode)
   ) {
     throw codedError("MODIFIED", `refusing to delete changed file ${path}`);
   }
@@ -1230,7 +1235,7 @@ function deleteVerifiedInstallation(root) {
         !stat.isDirectory() ||
         stat.isSymbolicLink() ||
         !sameIdentity(stat, identity(entry.stat)) ||
-        modeOf(stat) !== DIRECTORY_MODE ||
+        !modeMatches(stat, DIRECTORY_MODE) ||
         readdirSync(entry.absolute).length !== 0
       ) {
         throw codedError("MODIFIED", `refusing to delete changed directory ${entry.absolute}`);
@@ -1244,7 +1249,7 @@ function deleteVerifiedInstallation(root) {
       !currentRoot.isDirectory() ||
       currentRoot.isSymbolicLink() ||
       !sameIdentity(currentRoot, identity(checked.rootStat)) ||
-      modeOf(currentRoot) !== DIRECTORY_MODE ||
+      !modeMatches(currentRoot, DIRECTORY_MODE) ||
       readdirSync(root).length !== 0
     ) {
       throw codedError("MODIFIED", `refusing to delete changed directory ${root}`);

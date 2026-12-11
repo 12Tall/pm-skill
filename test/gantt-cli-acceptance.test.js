@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -513,7 +514,7 @@ test("default gantt export reports exact metadata, writes mode 0600 with its mar
   assert.equal(payload.gitIgnored, null);
   assert.equal(existsSync(output), true);
   assertMarkerInFirst512(output);
-  assert.equal(mode(output), 0o600);
+  assertPosixMode(mode(output), 0o600);
   const bytes = readFileSync(output);
   assert.equal(payload.bytes, bytes.byteLength);
   const html = bytes.toString("utf8");
@@ -612,7 +613,7 @@ test("overwrite and atomic-output safety honor only the gantt marker in the firs
   const replacement = assertGanttSuccess(gantt(generated));
   assertMarkerInFirst512(generated);
   assert.equal(readFileSync(generated, "utf8").includes("OLD-GANTT-BYTES"), false);
-  assert.equal(mode(generated), 0o600);
+  assertPosixMode(mode(generated), 0o600);
   assert.equal(replacement.bytes, readFileSync(generated).byteLength);
 
   const ganttOwnedBytes = readFileSync(generated);

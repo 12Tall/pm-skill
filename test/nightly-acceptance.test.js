@@ -20,7 +20,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "nightly packaging runs on ubuntu only");
 import { gunzipSync } from "node:zlib";
 
 const GNU_TAR_SKIP = /GNU tar/.test(spawnSync("tar", ["--version"], { encoding: "utf8" }).stdout ?? "") ? false : "needs GNU tar (--full-time) to inspect archives; nightly runs on ubuntu";

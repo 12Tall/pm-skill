@@ -18,7 +18,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "headless dispatch, sandbox and pause are not part of the Windows core scope");
 import {
   buildSandboxArgv,
   buildWorkerArgv,

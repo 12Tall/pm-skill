@@ -16,7 +16,9 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "headless dispatch, sandbox and pause are not part of the Windows core scope");
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const headlessCli = fileURLToPath(

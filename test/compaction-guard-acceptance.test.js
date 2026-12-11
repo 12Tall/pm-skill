@@ -26,7 +26,9 @@ import {
   resolve,
 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import test from "node:test";
+import baseTest from "node:test";
+import { skipOnWindows } from "./platform.js";
+const test = skipOnWindows(baseTest, "host compaction guards are not part of the Windows core scope");
 import { piHelpProblem } from "./pi-help.js";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
