@@ -114,7 +114,7 @@ Node 22的SQLite实验性提示只在CLI初始化时过滤；其它warning与直
 | --- | --- |
 | 数据影响 | 不改变数据库、revision、历史或状态 |
 | 校验时机 | 参数与图文件在打开数据库前校验 |
-| 带`--file`的查询 | 不提供依赖持久化/编辑、排期、负责人、工期、预测 |
+| 带`--file`的查询 | 不提供依赖持久化/编辑、排期、负责人、工期、预测、执行调度、真实导出或发布操作 |
 | └─&nbsp;也不提供 | 执行调度、真实导出或发布操作 |
 | 保存依赖 | 见下一节 |
 
@@ -273,7 +273,7 @@ pm_project_documents ──► docs / doc ──► doc-check（只读项目文�
 | 惰性表 | 第一次成功的`doc.*`写入才创建；只读空查询不建表 |
 | 文件检查 | `realpath`后仍须在项目根内；越界或不可读计入`missing` |
 
-```json
+```jsonl
 {"op":"doc.add","id":"REPORT-1","kind":"report","title":"验收报告","body":"通过","nodeId":"TEST"}
 {"op":"doc.add","id":"FILE-1","kind":"file","title":"构建产物","path":"dist/app.js","sha256":"<64位小写hex>","bytes":123}
 {"op":"doc.update","id":"REPORT-1","patch":{"body":"补充证据"}}

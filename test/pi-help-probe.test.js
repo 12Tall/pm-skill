@@ -17,6 +17,11 @@ import {
 } from "../src/pi-help.js";
 import { runWorker } from "../src/headless.js";
 
+// P6/P7 start a fake pi through headless dispatch, which is Linux-only by design (see docs/ci-matrix.md).
+const DISPATCH_WINDOWS_SKIP = process.platform === "win32"
+  ? "headless dispatch is not supported on Windows; a shebang fake pi cannot start there"
+  : false;
+
 const FULL_HELP = [
   "--mode",
   "--model",
@@ -149,7 +154,7 @@ test("P5 successful probes are cached and failed probes are not", (t) => {
   assert.equal(failingCalls, 2);
 });
 
-test("P6 runWorker rejects unsupported pi before task mode starts", async (t) => {
+test("P6 runWorker rejects unsupported pi before task mode starts", { skip: DISPATCH_WINDOWS_SKIP }, async (t) => {
   const directory = temporaryDirectory(t);
   const bin = join(directory, "bin");
   const marker = join(directory, "task-ran");
@@ -179,7 +184,7 @@ test("P6 runWorker rejects unsupported pi before task mode starts", async (t) =>
   assert.equal(existsSync(marker), false);
 });
 
-test("P7 runWorker starts a pi that declares every required option", async (t) => {
+test("P7 runWorker starts a pi that declares every required option", { skip: DISPATCH_WINDOWS_SKIP }, async (t) => {
   const directory = temporaryDirectory(t);
   const bin = join(directory, "bin");
   mkdirSync(bin);

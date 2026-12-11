@@ -226,7 +226,7 @@ test('W3 test job consumes plan matrix with advisory and timeout 30', () => {
 
 test('W4 TAP command has concurrency, timeout, force-exit, and tolerated test exit', () => {
   const text = workflow();
-  assert.match(text, /node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test\/\*\.test\.js > tests\.tap 2>&1 \|\| true/);
+  assert.match(text, /node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test\/\*\.test\.js test\/evolved\/\*\.test\.js > tests\.tap 2>&1 \|\| true/);
   for (const retained of ['CRLF', 'bubblewrap', 'pi', 'git', 'TMPDIR']) assert.match(text, new RegExp(retained, 'i'));
 });
 
