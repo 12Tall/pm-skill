@@ -902,14 +902,23 @@ function renameToPlaceholder(source, placeholder) {
   if (placeholder.entries.size !== 1) {
     throw codedError("INTERNAL_ERROR", "rename destination is not empty");
   }
+  // POSIX 的 rename 可覆盖空目录；Windows 在目标存在时一律失败（不覆盖）。
+  // 因此 Windows 上先删除自己的空占位目录，再 rename；若期间有人占用目标，rename 失败而不覆盖。
+  let placeholderRemoved = false;
   try {
+    if (process.platform === "win32") {
+      removeEmptyOwnedRoot(placeholder);
+      placeholderRemoved = true;
+    }
     renameSync(source, placeholder.root);
   } catch (error) {
     let failure = normalizeError(error, `could not rename ${source}`);
-    try {
-      removeEmptyOwnedRoot(placeholder);
-    } catch (cleanupError) {
-      failure = annotateError(failure, normalizeError(cleanupError).message);
+    if (!placeholderRemoved) {
+      try {
+        removeEmptyOwnedRoot(placeholder);
+      } catch (cleanupError) {
+        failure = annotateError(failure, normalizeError(cleanupError).message);
+      }
     }
     throw failure;
   }

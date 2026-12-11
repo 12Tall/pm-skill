@@ -1371,6 +1371,12 @@ export function restoreProject(projectDir, file, options = {}) {
         "backup directory",
       );
       archiveDirectory = createArchiveDirectory(backupsDir);
+      // Windows 上 SQLite 打开的文件无法删除：归档前释放本进程的锁连接。
+      // 其它进程若仍打开该库，删除会失败并回滚，由系统保证无其它使用者。
+      if (process.platform === "win32") {
+        oldDatabaseLock?.release();
+        oldDatabaseLock = null;
+      }
       moved = moveGroupToArchive(entries, archiveDirectory);
       previous = {
         dir: archiveDirectory.path,

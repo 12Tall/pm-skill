@@ -69,6 +69,9 @@ try {
   mkdirSync(fresh);
   for (let index = 0; index < 200; index += 1) writeFileSync(join(fresh, `f${index}.js`), `export const v = ${index};\n`);
   report.checks.rename_dir_with_new_files = attemptWithRetry(() => renameSync(fresh, join(root, "renamed-dir")));
+  const occupied = join(root, "occupied-empty-dir");
+  mkdirSync(occupied);
+  report.checks.rename_dir_onto_empty_dir = attempt(() => renameSync(join(root, "renamed-dir"), occupied));
 
   try {
     const { DatabaseSync } = await import("node:sqlite");
