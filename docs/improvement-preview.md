@@ -16,7 +16,11 @@ flowchart LR
 
 ## Input
 
-Closed version 1 schema; full contract in T022, sample in [`examples/improvement-preview.json`](../examples/improvement-preview.json) (**SYNTHETIC TEST ONLY**: fictional commits and evidence).
+| Input schema | Reference |
+| --- | --- |
+| closed version 1 | full contract in T022 |
+| sample | [`examples/improvement-preview.json`](../examples/improvement-preview.json) |
+| sample boundary | **SYNTHETIC TEST ONLY**: fictional commits and evidence |
 
 | Part | Rule |
 | --- | --- |
@@ -31,7 +35,13 @@ Closed version 1 schema; full contract in T022, sample in [`examples/improvement
 | `provided` | null | 1–8, commits match base and head |
 | `missing` / `not_applicable` | required | none |
 
-Images are `docs/images/` references (png, jpg, jpeg, webp) with commit, hash and context. They are declarations only: the tool does not check that they exist, match their hashes, are comparable or are authentic.
+| Image declaration | Rule |
+| --- | --- |
+| path | `docs/images/` reference |
+| formats | png, jpg, jpeg, webp |
+| metadata | commit, hash and context |
+| existence or hash match | not checked |
+| comparability or authenticity | not checked |
 
 ## Library
 

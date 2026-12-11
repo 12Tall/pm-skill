@@ -47,13 +47,15 @@ flowchart LR
 | 叶子工作量 | `node src/project-cli.js workload --project /path/to/project --id TASK-EXAMPLE` |
 | 进度 | `node src/project-cli.js progress --project /path/to/project` |
 | 未登记叶子的任务类型建议 | `node src/project-cli.js kind-suggest --project /path/to/project [--root ID]` |
-| 一次登记全部唯一建议 | `node src/project-cli.js kind-apply --project /path/to/project --input ID --expected-revision N --actor NAME [--root ID]` |
+| 一次登记全部唯一建议 | `node src/project-cli.js kind-apply --project /path/to/project --input ID` |
+| └─&nbsp;其余参数 | `--expected-revision N --actor NAME [--root ID]` |
 | 已登记任务类型 | `node src/project-cli.js kinds --project /path/to/project [--root ID] [--kind KIND]` |
 | 文档索引 | `node src/project-cli.js docs --project /path/to/project [--kind K] [--node ID]` |
 | 单条文档 | `node src/project-cli.js doc --project /path/to/project --id DOC-ID` |
 | 文件索引核对 | `node src/project-cli.js doc-check --project /path/to/project` |
 | 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
-| 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk] [--state open\|closed] [--after ID] [--limit 1..50]` |
+| 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk]` |
+| └─&nbsp;筛选参数 | `[--state open\|closed] [--after ID] [--limit 1..50]` |
 | 依赖顺序 | `node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json` |
 | 下游影响 | `node src/project-cli.js impact --project /path/to/project --file /path/to/dependency-graph.json --changed BUILD,TEST` |
 
@@ -108,7 +110,13 @@ Node 22的SQLite实验性提示只在CLI初始化时过滤；其它warning与直
 | `NOT_FOUND` | 图中节点不在项目里 |
 | `NOT_INITIALIZED` | 未建档；不创建文件 |
 
-查询不改变数据库、revision、历史或状态；参数与图文件在打开数据库前校验。带`--file`的查询不提供依赖持久化/编辑、排期、负责人、工期、预测、执行调度、真实导出或发布操作；要保存依赖见下一节。
+| 查询边界 | 规则 |
+| --- | --- |
+| 数据影响 | 不改变数据库、revision、历史或状态 |
+| 校验时机 | 参数与图文件在打开数据库前校验 |
+| 带`--file`的查询 | 不提供依赖持久化/编辑、排期、负责人、工期、预测 |
+| └─&nbsp;也不提供 | 执行调度、真实导出或发布操作 |
+| 保存依赖 | 见下一节 |
 
 可运行的合成示例：
 
@@ -185,7 +193,10 @@ flowchart LR
 | 不会做 | 不改任务状态，不派工；甘特网页的估算也不使用依赖 |
 | 旧版本技能 | 能打开保存过依赖的库，但不检查依赖；不要用旧版本移动节点 |
 
-契约：[T-040](tasks/040-dependency-store.md)。测试：`node --test test/dependency-store.test.js test/dependency-store-acceptance.test.js`。
+| 保存依赖验证 | 入口 |
+| --- | --- |
+| 契约 | [T-040](tasks/040-dependency-store.md) |
+| 测试 | `node --test test/dependency-store.test.js test/dependency-store-acceptance.test.js` |
 
 ## 负责人
 
@@ -222,7 +233,10 @@ flowchart LR
 | --- | --- |
 | 类型 | 8种[任务类型](task-models.md)之一 |
 | 建议 | `kind-suggest --project ROOT [--root ID]`只对未登记的活动叶子做关键词对照；建议不是登记，不写库、不建表 |
-| 一次登记 | 先让用户查看建议并保存真实同意输入，再用`kind-apply --input ID --expected-revision N --actor NAME [--root ID]`在一个事务中登记全部唯一建议；多个或零个候选列为`skipped` |
+| 一次登记：前提 | 先让用户查看建议并保存真实同意输入 |
+| ├─&nbsp;命令 | `kind-apply --input ID --expected-revision N --actor NAME [--root ID]` |
+| ├─&nbsp;事务 | 在一个事务中登记全部唯一建议 |
+| └─&nbsp;多个或零个候选 | 列为`skipped` |
 | 来源 | `kind-apply`与`kind.set`都必须引用已有的用户输入；再次`kind.set`会替换，清除未登记值时报`NOT_FOUND` |
 | 查询 | `kinds --project ROOT [--root ID] [--kind KIND]`只列已登记节点，按计划树顺序 |
 | 兼容 | 没有唯一建议时不增加revision、不建类型扩展表；现有查询不增加字段 |

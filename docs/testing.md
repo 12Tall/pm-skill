@@ -41,14 +41,18 @@ flowchart LR
 | [预检CLI测试](preflight.md) | 15条路由、退出码、参数与文件错误、无回显 | `test/preflight-cli.test.js` |
 | [nightly测试](nightly.md#出错时) | 打包、核对、工作流脚本（假`gh`） | 两个文件 |
 | [安装测试](install.md#错误) | 安装、更新、回滚 | 两个文件 |
-| [pi窗口设置测试](compaction-limit.md#启用pi) | 公式、RPC模型列表、筛选、设置合并与安全写入；模拟pi | `test/pi-window.test.js`、`test/pi-window-acceptance.test.js` |
+| [pi窗口设置测试](compaction-limit.md#启用pi) | 公式、RPC模型列表、筛选 | `test/pi-window.test.js` |
+| └─&nbsp;设置与验收 | 设置合并与安全写入；模拟pi | `test/pi-window-acceptance.test.js` |
 | [压缩上限测试](compaction-limit.md#限制) | pi、Antigravity CLI与Claude Code的次数、现场；真实pi | 七个文件 |
 
 | 改了什么 | 至少运行 |
 | --- | --- |
 | 任何代码 | `npm test` + `test/evolved/` |
 | `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
-| `src/headless*.js`、`src/run-control.js`、`src/process-freeze.js`、`src/cgroup-freeze.js`、`src/evolve*.js` | 再加无头与自进化测试；暂停/控制改动另跑`test/cgroup-freeze*.test.js`、`test/run-control*.test.js`、`test/queue-pause*.test.js`与`test/pause-more*.test.js` |
+| `src/headless*.js`、`src/run-control.js`、`src/process-freeze.js` | 再加无头与自进化测试 |
+| ├─&nbsp;`src/cgroup-freeze.js`、`src/evolve*.js` | 同上 |
+| └─&nbsp;暂停/控制改动 | 另跑`test/cgroup-freeze*.test.js`、`test/run-control*.test.js` |
+| └─&nbsp;暂停/控制改动续 | 另跑`test/queue-pause*.test.js`与`test/pause-more*.test.js` |
 | `src/kind-store.js`、`src/node-dispatch.js` | 再加`node --test test/node-dispatch.test.js` |
 | `src/kind-suggest.js`、`project-cli.js kind-suggest`、`ProjectStore.kindSuggestions` | 再加`node --test test/kind-suggest.test.js test/kind-suggest-acceptance.test.js` |
 | `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |

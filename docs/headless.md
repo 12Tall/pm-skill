@@ -14,7 +14,11 @@ flowchart LR
   C --> O
 ```
 
-接口契约：[T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md)、[T-062](tasks/062-any-agent.md)、[T-086](tasks/086-shared-run-control.md)。派工思路参考[nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT）。
+| 类别 | 参考 |
+| --- | --- |
+| 接口契约 | [T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md) |
+| └─&nbsp;接口契约 | [T-062](tasks/062-any-agent.md)、[T-086](tasks/086-shared-run-control.md) |
+| 派工思路 | [nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT） |
 
 ## 选哪种
 
@@ -112,7 +116,13 @@ $$T \approx R \cdot \lceil N / C \rceil \cdot \bar t + (R-1) \cdot I$$
     └── review.stderr.txt      有错误输出时才有
 ```
 
-`promptFile`每轮重新读取：循环运行中改文件，下一轮生效。含`kind`或`node`的整份任务文件会在第一个进程启动前解析一次；任一节点或配置错误时整份都不启动。节点的计划部分只生成一次，以后各轮不变；完整规则见[按计划任务派工](node-dispatch.md)。
+| `promptFile`与任务解析 | 规则 |
+| --- | --- |
+| `promptFile` | 每轮重新读取；循环运行中改文件，下一轮生效 |
+| 含`kind`或`node`的整份任务文件 | 第一个进程启动前解析一次 |
+| 任一节点或配置错误 | 整份都不启动 |
+| 节点的计划部分 | 只生成一次，以后各轮不变 |
+| 完整规则 | 见[按计划任务派工](node-dispatch.md) |
 
 ## `control`：共享运行控制（`--control-dir`）
 
@@ -144,13 +154,26 @@ systemd-run --user --scope -p Delegate=yes bash
 | 契约 / 规则 | 说明 |
 | --- | --- |
 | 不传`--control-dir` | `run`与`jobs`完全走原路径，不建控制目录，参数、文件与退出码逐字节不变 |
-| 闭合输出 | `control status`输出`pm.run-control` v1（只读，运行器死亡时返回内存视图`state:"interrupted"`且省略`pausedAt`）；`hold`/`resume`输出`pm.run-control-result` v1 |
-| 闭合错误码 | `INVALID_ARGUMENT`、`INVALID_STATE`、`NOT_FOUND`、`BUSY`（双运行器锁冲突或10秒请求超时）、`CANNOT_PAUSE`、`STALE_CONTROL`（过期`runId`）、`CGROUP_UNAVAILABLE`（`--cgroup-root`严格校验或迁入失败，不降级） |
+| 闭合输出：`control status` | 输出`pm.run-control` v1；只读 |
+| ├─&nbsp;运行器死亡 | 返回内存视图`state:"interrupted"`且省略`pausedAt` |
+| └─&nbsp;`hold`/`resume` | 输出`pm.run-control-result` v1 |
+| 闭合错误码：参数/状态/查找 | `INVALID_ARGUMENT`、`INVALID_STATE`、`NOT_FOUND` |
+| ├─&nbsp;锁或超时 | `BUSY`：双运行器锁冲突或10秒请求超时 |
+| ├─&nbsp;暂停与过期 | `CANNOT_PAUSE`、`STALE_CONTROL`（过期`runId`） |
+| └─&nbsp;cgroup | `CGROUP_UNAVAILABLE`：`--cgroup-root`严格校验或迁入失败；不降级 |
 | 跨平台能力 | `jobs`未启动`waiting`↔`held`在**所有平台**可用（不占并发槽、不阻塞其它任务）；**运行中**暂停仅Linux支持，非Linux返回`CANNOT_PAUSE`且任务继续运行 |
-| 并发、轮次与间隔 | 已暂停`running`任务继续占并发槽；本轮有`held`任务时不静默跳轮；`--interval`期间仍响应`control`且保持上轮终态（`hold`/`resume`报`INVALID_STATE`），进入第`r`轮时原子重置 |
-| `--stop-on-fail`与`--max-time` | `--stop-on-fail`将本轮未启动`waiting`/`held`标为`stopped`（不写`results.jsonl`）并继续接受`control resume`；`--max-time`到期恢复并终止全部运行/暂停任务，未启动项标`stopped` |
-| 两次Ctrl-C与`SIGKILL` | 含暂停任务时第1次`SIGINT`/`SIGTERM`仅警告一次、不强杀并可`resume`（`run`若`ok:true`退出`0`），无暂停任务或第2次信号终止并退出`2`；运行器被`SIGKILL`后托管子进程自动`SIGCONT`恢复，不留`T`态进程 |
-| 安全与校验顺序 | 控制目录及内部文件禁用符号链接，不得与`cwd`/`--out`/`--out-dir`重叠或含异物；路径校验与锁早于`outDir`创建和`--out`落盘 |
+| 并发 | 已暂停`running`任务继续占并发槽；本轮有`held`任务时不静默跳轮 |
+| ├─&nbsp;`--interval` | 仍响应`control`且保持上轮终态；`hold`/`resume`报`INVALID_STATE` |
+| └─&nbsp;进入第`r`轮 | 原子重置 |
+| `--stop-on-fail` | 本轮未启动`waiting`/`held`标为`stopped`；不写`results.jsonl` |
+| ├─&nbsp;控制 | 继续接受`control resume` |
+| └─&nbsp;`--max-time` | 到期恢复并终止全部运行/暂停任务；未启动项标`stopped` |
+| 第1次`SIGINT`/`SIGTERM`且有暂停任务 | 仅警告一次；不强杀；可`resume` |
+| ├─&nbsp;`run`结果 | 若`ok:true`，退出`0` |
+| ├─&nbsp;无暂停任务或第2次信号 | 终止并退出`2` |
+| └─&nbsp;运行器被`SIGKILL` | 托管子进程自动`SIGCONT`恢复；不留`T`态进程 |
+| 安全：控制目录及内部文件 | 禁用符号链接；不得与`cwd`/`--out`/`--out-dir`重叠或含异物 |
+| └─&nbsp;校验顺序 | 路径校验与锁早于`outDir`创建和`--out`落盘 |
 
 契约：[T-086](tasks/086-shared-run-control.md)、[T-087](tasks/087-cgroup-v2-pause.md)。
 
@@ -179,7 +202,14 @@ node $H queue resume --dir /tmp/q1 --job review
 node $H queue decide --dir /tmp/q1 --job urgent --action after
 ```
 
-任务的写法同`jobs`，另可加`"writes": ["src/a.js", "docs"]`（相对`cwd`；`[]`表示不写），但`queue`不支持`node`。`kind`任务在加入时解析：pi保存模型与强度，agent保存替换好的命令并保留`{prompt}`；以后修改运行配置不影响已加入任务。
+| `queue`任务 | 规则 |
+| --- | --- |
+| 基本写法 | 同`jobs`；不支持`node` |
+| `writes` | 可加`["src/a.js", "docs"]`；相对`cwd`；`[]`表示不写 |
+| `kind`解析 | 加入时解析 |
+| ├─&nbsp;pi | 保存模型与强度 |
+| ├─&nbsp;agent | 保存替换好的命令并保留`{prompt}` |
+| └─&nbsp;后续配置修改 | 不影响已加入任务 |
 
 | 没写`writes` | 按什么算 |
 | --- | --- |
@@ -226,7 +256,10 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 | C2严格模式 | 显式`--cgroup-root`时要求Linux、cgroup2fs、可写委派、domain子树及活体迁入/冻融探测；失败报`CGROUP_UNAVAILABLE`，绝不降级或自动提权 |
 | C2范围 | 任务代码经Gate Shim在执行前迁入专属子组，故脱离父进程并`setsid()`的本机后台成员仍可冻融；控制器留在组外 |
 | 安全边界 | cgroup不是同UID恶意进程安全沙箱；任务若可迁出父组或转交远端服务，不能保证全部暂停；外部永久撤销写权限时不能保证解冻 |
-| 已知风险 / 未测 | 暂停可能断开模型或agent网络连接；只实测Claude Code 2.1.340暂停约45秒后正常完成1次，其它agent未测；pi恢复后可能重试或以`model_error`失败 |
+| 已知风险 / 未测 | 暂停可能断开模型或agent网络连接 |
+| ├─&nbsp;Claude Code 2.1.340 | 只实测暂停约45秒后正常完成1次 |
+| ├─&nbsp;其它agent | 未测 |
+| └─&nbsp;pi恢复后 | 可能重试或以`model_error`失败 |
 | 已知风险 | 运行中的命令恢复后可能重跑，也可能不重跑但任务仍显示成功；不要暂停有不可重复副作用的命令，验收须核对实际结果 |
 | 已知限制 | 暂停不释放内存；电脑重启后现场丢失 |
 
@@ -235,7 +268,13 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 | 直接冻结进程：命令中60秒，模型回复前后200秒 | 成功 | 中断后重跑，共45行 |
 | `queue hold`/`resume`：命令中170秒，任务时限150秒 | 成功，暂停不计入时限 | 中断后**没有重跑**，只有5行 |
 
-输出在`DIR/out/`，状态在`DIR/state.json`。契约：[T-037](tasks/037-task-queue.md)、[T-070](tasks/070-queue-pause.md)、[T-077](tasks/077-pause-more.md)。
+| 队列文件与契约 | 位置 |
+| --- | --- |
+| 输出 | `DIR/out/` |
+| 状态 | `DIR/state.json` |
+| T-037 | [任务队列](tasks/037-task-queue.md) |
+| T-070 | [队列暂停](tasks/070-queue-pause.md) |
+| T-077 | [更多暂停](tasks/077-pause-more.md) |
 
 ### 有余量时自动并行
 
@@ -273,7 +312,16 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 2 | 任务失败，见`reason` | 有任务失败，或被信号停止 |
 | 1 | 参数或环境错误 | 同左，未启动任何任务 |
 
-按`kind`派工时，pi的结果形状保持原样并含`kind`、`effort`。按`node`派工再增加`node`。agent结果另含`agent`；所选命令没有`{effort}`时`effort:null`。`host`/`advisor`或明确写`cli: pi`但配置不是pi时返回`KIND_NOT_HEADLESS`；agent缺少任务模式返回`AGENT_MODE_UNSUPPORTED`；agent明确要求`bwrap`返回`SANDBOX_UNSUPPORTED`。这些错误都不启动进程。
+| 派工结果 | 字段或错误 |
+| --- | --- |
+| pi按`kind` | 形状保持原样；含`kind`、`effort` |
+| pi按`node` | 再增加`node` |
+| agent | 另含`agent`；命令没有`{effort}`时`effort:null` |
+| `host`/`advisor` | `KIND_NOT_HEADLESS` |
+| 明确写`cli: pi`但配置不是pi | `KIND_NOT_HEADLESS` |
+| agent缺少任务模式 | `AGENT_MODE_UNSUPPORTED` |
+| agent明确要求`bwrap` | `SANDBOX_UNSUPPORTED` |
+| 上述错误 | 都不启动进程 |
 
 | `reason` | 含义 |
 | --- | --- |
@@ -313,4 +361,11 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 权限控制 | 本工具的工具集+挂载 | 对应命令/工具自己控制 |
 | 网络 / 模型额度 | 可用 / 消耗 | 取决于命令 |
 
-agent命令会存入计划数据库并可能进入备份，不要写密钥。使用`{prompt}`时任务说明出现在进程参数中，本机其它用户可能看到；不用占位符可走stdin。示例中的`my-agent`是虚构工具，参数须查其自身文档。`--repeat 0`会持续消耗额度，直到手动停止；需要上限时加`--max-time`。
+| 安全项 | 规则 |
+| --- | --- |
+| agent命令 | 会存入计划数据库并可能进入备份；不要写密钥 |
+| 使用`{prompt}` | 任务说明出现在进程参数中；本机其它用户可能看到 |
+| 不用占位符 | 可走stdin |
+| 示例`my-agent` | 虚构工具；参数须查其自身文档 |
+| `--repeat 0` | 持续消耗额度，直到手动停止 |
+| 需要上限 | 加`--max-time` |

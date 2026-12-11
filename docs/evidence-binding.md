@@ -17,7 +17,8 @@ flowchart LR
 
 | 操作 | 命令 | 写入 |
 | --- | --- | --- |
-| 生成绑定批次 | `node src/evidence-cli.js bind --project ROOT --node ID --file PATH [--file PATH]... [--commit REV] --input-id ID --out BATCH.json` | 只独占创建 `--out`，不应用批次、不改任务状态 |
+| 生成绑定批次 | `node src/evidence-cli.js bind --project ROOT --node ID --file PATH [--file PATH]...` | 只独占创建 `--out` |
+| └─&nbsp;其余参数 | `[--commit REV] --input-id ID --out BATCH.json` | 不应用批次、不改任务状态 |
 | 核验 | `node src/evidence-cli.js check --project ROOT [--node ID] [--ref REF]` | 无 |
 | 帮助 | `node src/evidence-cli.js --help` | 无 |
 
@@ -95,7 +96,12 @@ const checked = checkBindings(projectDir, {
 | `invalid` | 绑定在原提交上就不成立 | `COMMIT_MISSING`、`BOUND_FILE_MISMATCH:<path>` |
 | `unbound` | 范围内节点没有有效绑定 | `[]` |
 
-`reasons`排序并去重。有 `changed`或 `invalid` 时命令仍退出 `0`，调用方读取 `counts`和节点状态。来源相同但正文、项目 ID 或记录形状无效的输入不会成为绑定，其 ID 出现在排序后的 `ignoredInputs`。
+| `check`细节 | 规则 |
+| --- | --- |
+| `reasons` | 排序并去重 |
+| `changed`或`invalid` | 命令仍退出`0`；调用方读取`counts`和节点状态 |
+| 来源相同但正文、项目ID或记录形状无效 | 输入不会成为绑定 |
+| 上述输入ID | 出现在排序后的`ignoredInputs` |
 
 ## 读取与限制
 
@@ -112,7 +118,11 @@ const checked = checkBindings(projectDir, {
 | 输出失败清理 | `bind`仅在`--out`仍指向本次创建的设备号与 inode 时删除失败输出；身份核对与删除之间的极短竞争不处理 |
 | 自动化边界 | 不常驻、不调用模型、不自动应用批次、不改变任务状态 |
 
-同一节点有多条有效绑定时，采用加入 revision 最大的一条；同 revision 采用批次中位置靠后的一条。`COMMIT_MISSING`时不再检查该绑定的文件。
+| 同一节点有多条有效绑定 | 采用规则 |
+| --- | --- |
+| revision不同 | 采用加入 revision 最大的一条 |
+| revision相同 | 采用批次中位置靠后的一条 |
+| `COMMIT_MISSING` | 不再检查该绑定的文件 |
 
 ## 错误
 

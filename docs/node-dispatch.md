@@ -16,7 +16,15 @@ flowchart LR
   V --> X[另行更新计划状态]
 ```
 
-`kind-suggest`只给确定性的关键词建议，**建议不是登记**。派工者须先让用户查看建议；用户同意后保存真实用户输入，才可用`kind-apply`一次登记全部唯一建议。多个、零个或需要改正的候选仍用`kind.set`逐项指定；命令不能代替用户同意。没有登记时，`node-prompt`、`run --node`和`jobs`仍报`NODE_KIND_MISSING`。派工成功只表示进程成功结束，**不等于任务完成**。
+| 关键词建议与登记 | 规则 |
+| --- | --- |
+| `kind-suggest` | 只给确定性的关键词建议；**建议不是登记** |
+| 用户查看并同意后 | 保存真实用户输入 |
+| 唯一建议 | 可用`kind-apply`一次登记全部 |
+| 多个、零个或需改正 | 用`kind.set`逐项指定 |
+| 命令 | 不能代替用户同意 |
+| 没有登记 | `node-prompt`、`run --node`和`jobs`报`NODE_KIND_MISSING` |
+| 派工成功 | 只表示进程成功结束；**不等于任务完成** |
 
 ## 关键词建议（只读）
 
@@ -73,14 +81,21 @@ node src/project-cli.js kind-apply --project /project \
 | 原子性 | 全部`kind.set`在同一写事务、同一revision和一条历史中完成；并发修改返回`STALE_REVISION`，任一失败全部回滚 |
 | 空结果 | `applied:[]`时不增加revision、不建类型扩展表 |
 | 上限 | 最多沿用`apply`的200个操作；超过时不部分写入，用`--root`分批 |
-| 输出 | `{projectId,revision,rootId,applied:[{nodeId,kind}],skipped:[{nodeId,candidates}]}`，两个列表都按计划树顺序 |
+| 输出结构 | `{projectId,revision,rootId,applied:[{nodeId,kind}],skipped:[{nodeId,candidates}]}` |
+| └─&nbsp;列表顺序 | `applied`与`skipped`都按计划树顺序 |
 | 边界 | 不派工、不改节点状态；`--input`必须是已有用户输入，`--actor`只是审计标签 |
 
 关键词会误判，例如`不要测试`仍建议`test`。若用户发现已登记类型不对，用新的真实用户输入执行`kind.set`改正；不要把`kind-apply`当成语义判断或用户授权。
 
 ## 语义提案
 
-宿主智能体（如Claude Code）读懂条目后提出类型，代码只校验、预览和按用户确认写入。三个命令都不联网、不调用模型、不派工；`kind-apply`不采用提案。合同见[T-085](tasks/085-kind-proposal.md)。
+| 语义提案 | 规则 |
+| --- | --- |
+| 提案者 | 宿主智能体（如Claude Code）读懂条目后提出类型 |
+| 代码 | 只校验、预览和按用户确认写入 |
+| 三个命令 | 都不联网、不调用模型、不派工 |
+| `kind-apply` | 不采用提案 |
+| 合同 | [T-085](tasks/085-kind-proposal.md) |
 
 ```mermaid
 flowchart LR
@@ -103,7 +118,10 @@ node src/project-cli.js kind-confirm --project /project --file proposal.json \
 
 | 命令 | 规则 |
 | --- | --- |
-| `kind-prepare` | 范围同`kind-suggest`，至多100个叶子（超过用`--root`分批）；每项含标题、分类、描述、验收（各截前2000码点并在`truncated`中注明）、最近3个祖先；附8种类型含义、固定说明和`digest` |
+| `kind-prepare`：范围 | 同`kind-suggest`；至多100个叶子；超过用`--root`分批 |
+| ├─&nbsp;每项 | 标题、分类、描述、验收；各截前2000码点并在`truncated`中注明 |
+| ├─&nbsp;祖先 | 最近3个 |
+| └─&nbsp;附加内容 | 8种类型含义、固定说明和`digest` |
 | `kind-preview` | 输出`changes`（含`keyword`：同一叶子的关键词建议，供对照）、`unresolved`（`kind:null`及问题）、`notProposed`；不写、不建表 |
 | `kind-confirm` | 只写`changes`（或`--only`列出的其中几项）；同一事务、同一新版本、一条历史，原因`apply confirmed kind proposal`；任一失败全部回滚；`unresolved`永不写入；写入集合为空时不写 |
 
@@ -139,7 +157,13 @@ node src/project-cli.js kind-confirm --project /project --file proposal.json \
 node src/project-cli.js kinds --project /project [--root ROOT] [--kind write]
 ```
 
-输出为`{projectId,revision,rootId,kind,items}`；`items`只列已登记节点，按计划树顺序，每项含`nodeId`、`title`、`state`、`kind`、`inputId`。没有登记时读取不建表，`tree`、`brief`、`progress`不增加字段。
+| `kinds`输出 | 规则 |
+| --- | --- |
+| 根结构 | `{projectId,revision,rootId,kind,items}` |
+| `items`范围 | 只列已登记节点；按计划树顺序 |
+| 每项字段 | `nodeId`、`title`、`state`、`kind`、`inputId` |
+| 没有登记时读取 | 不建表 |
+| `tree`、`brief`、`progress` | 不增加字段 |
 
 ## 预览与派工
 

@@ -56,16 +56,24 @@ const report = planSchedule(projectDir, {
 
 ## 工作时间轴与公式
 
-夜间和周末在工作时间轴`w`上的长度为0。依赖、负责人占用、并行位置和排序都在`w`上计算。
+| 工作时间轴`w` | 规则 |
+| --- | --- |
+| 夜间和周末 | 长度为0 |
+| 依赖 | 在`w`上计算 |
+| 负责人占用 | 在`w`上计算 |
+| 并行位置和排序 | 在`w`上计算 |
 
-$$v_{slot}=\begin{cases}
-\text{指定速度}, & \text{给了 pointsPerDay}\\
-\dfrac{v_{all}}{\text{workers}}\times\dfrac{7}{5}, & \text{自动速度}
-\end{cases}$$
+| 公式 | 条件 | 值 |
+| --- | --- | --- |
+| $v_{slot}$ | 给了`pointsPerDay` | 指定速度 |
+| $v_{slot}$ | 自动速度 | $\dfrac{v_{all}}{\text{workers}}\times\dfrac{7}{5}$ |
+| $\text{工期}_i$ | 所有任务 | $\max(1,\mathrm{round}(\dfrac{\text{点数}_i}{v_{slot}}\times8\text{小时}))\text{毫秒}$ |
 
-$$\text{工期}_i=\max\left(1,\ \mathrm{round}\left(\dfrac{\text{点数}_i}{v_{slot}}\times8\text{小时}\right)\right)\text{毫秒}$$
-
-`v_all`仍是“已完成叶子的有效点数 ÷ 项目建档到生成时刻的日历天数”。乘`7/5`后，每周自动总产能与连续模式相同。进行中的任务仍按全部点数估算。
+| 速度项 | 规则 |
+| --- | --- |
+| `v_all` | 已完成叶子的有效点数 ÷ 项目建档到生成时刻的日历天数 |
+| 乘`7/5`后 | 每周自动总产能与连续模式相同 |
+| 进行中的任务 | 仍按全部点数估算 |
 
 ## 时间规则
 
@@ -130,9 +138,12 @@ unscheduled[]  id · title · state · owner · points · reason · waitsFor[]
 
 ## 自定义日历
 
-`--calendar-file FILE`选择`pm.work-calendar` v1；API使用
-`{ calendar: "custom", workCalendar, generatedAt, rootId?, workers?, pointsPerDay? }`。
-它不能与`--continuous`、`--time-zone`或API的`timeZone`同用。文件为最大1 MiB的UTF-8 JSON。
+| 自定义日历入口 | 规则 |
+| --- | --- |
+| CLI | `--calendar-file FILE`选择`pm.work-calendar` v1 |
+| API | `{ calendar: "custom", workCalendar, generatedAt, rootId?, workers?, pointsPerDay? }` |
+| 不能同用 | `--continuous`、`--time-zone`或API的`timeZone` |
+| 文件 | 最大1 MiB的UTF-8 JSON |
 
 ```json
 {
@@ -163,10 +174,15 @@ unscheduled[]  id · title · state · owner · points · reason · waitsFor[]
 | 夏令时 | 每个边界必须唯一对应UTC；不存在或重复时报`INVALID_ARGUMENT`，可用日期例外修正 |
 | 输出 | `pm.calendar-schedule` v1，含规范化日历SHA-256、每任务时区/工作分钟及本地偏移时间 |
 
-纯逻辑模块`src/custom-calendar.js`导出`parseWorkCalendar(value)`；
-`getUtcIntervals(calendar, owner, localDate)`按上述优先级返回该本地日期的`[开始毫秒,结束毫秒]` UTC区间。
-规范化摘要递归按Unicode码点排序键、无空白，并把省略的顶层`dates`/`owners`视为`{}`。
-[甘特网页](gantt-view.md)可用同一个`--calendar-file`直接展示这份全项目排期结果，不会另行估算。
+| 纯逻辑模块`src/custom-calendar.js` | 规则 |
+| --- | --- |
+| `parseWorkCalendar(value)` | 导出函数 |
+| `getUtcIntervals(calendar, owner, localDate)` | 按上述优先级返回该本地日期的UTC区间 |
+| └─&nbsp;区间格式 | `[开始毫秒,结束毫秒]` |
+| 规范化摘要 | 递归按Unicode码点排序键；无空白 |
+| └─&nbsp;省略字段 | 顶层`dates`/`owners`视为`{}` |
+| [甘特网页](gantt-view.md) | 可用同一个`--calendar-file`直接展示这份全项目排期结果 |
+| └─&nbsp;估算 | 不会另行估算 |
 
 ## 限制
 

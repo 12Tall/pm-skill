@@ -217,7 +217,11 @@ workload.propose ──► 展示点数与理由 ──► 用户确认 ──�
 | 备份或恢复计划 | [备份与恢复](backup.md) |
 | 派子智能体、批量任务、循环 | [无头子智能体](headless.md) |
 | 查看尚不能做什么 | [README](../README.md#还不能做什么) |
-| 验证证据清单模块 | `cd "$SKILL_HOME" && node --test --test-reporter=tap test/evidence-inventory.test.js test/evidence-inventory-acceptance.test.js` |
+| 验证证据清单模块 | 见下方命令 |
 | 其它测试 | [测试入口指南](testing.md)；在干净技能目录运行，不在开发树用通配 |
+
+```sh
+cd "$SKILL_HOME" && node --test --test-reporter=tap test/evidence-inventory.test.js test/evidence-inventory-acceptance.test.js
+```
 
 需要尚未交付的功能时：保存需求 → 说明限制 → 确认范围；不调用未验收候选。

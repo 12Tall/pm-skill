@@ -1,6 +1,8 @@
 # UX expert-use pure-data protocol
 
-`src/expert-use.js` implements the four synchronous APIs frozen by [`docs/tasks/012-expert-use-protocol.md`](tasks/012-expert-use-protocol.md):
+| Module | Contract | API style |
+| --- | --- | --- |
+| `src/expert-use.js` | [`docs/tasks/012-expert-use-protocol.md`](tasks/012-expert-use-protocol.md) | four synchronous APIs |
 
 ```js
 validateExpertRequest(value)
@@ -15,20 +17,30 @@ The module is host-independent JavaScript ESM. It uses only `node:crypto` for SH
 
 ## Request shape
 
-A request is a closed object identified by:
+A request is a closed object with this shape:
 
-- `contract: 'pm.expert-use'`, `contractVersion: 1`, `role: 'ux-expert'`;
-- request/task/attempt IDs and a positive request revision;
-- a declared source, requirement IDs, goal, non-goals, acceptance, reason, and evidence limits;
-- one of nine UX modes, `quick | standard | deep`, and one or more declared platforms;
-- an explicitly supplied `{provider, model}`. There is no automatic model default;
-- a complete bounded scope: declared read/write logical resources, external actions, output resource, data class, and prohibitions;
-- runtime/profile revision references;
-- a module metadata selection and UTF-16 content budget;
-- tool/task/cleanup limits and `attemptLimit: 1`;
-- an independence declaration and required capability names.
+| Group | Required content |
+| --- | --- |
+| identity | `contract: 'pm.expert-use'`, `contractVersion: 1`, `role: 'ux-expert'` |
+| IDs | request/task/attempt IDs and a positive request revision |
+| purpose | declared source, requirement IDs, goal, non-goals, acceptance, reason, evidence limits |
+| UX selection | one of nine UX modes; `quick \| standard \| deep`; one or more declared platforms |
+| model | explicitly supplied `{provider, model}`; no automatic model default |
+| scope | bounded read/write logical resources, external actions, output resource, data class, prohibitions |
+| references | runtime/profile revisions |
+| modules | metadata selection and UTF-16 content budget |
+| limits | tool/task/cleanup limits and `attemptLimit: 1` |
+| independence | declaration and required capability names |
 
-All documented keys are required and unknown keys are rejected. IDs, resources, versions, text, numbers, arrays, descriptors, nesting, node count, and total string size are bounded. Inputs may use ordinary or null-prototype objects and frozen data, but may not contain accessors, symbols, nonenumerable business fields, sparse/extended arrays, cycles, unsupported prototypes, or invalid scalar values. Getters are not invoked. Invalid input throws an `Error` with:
+| Validation area | Rule |
+| --- | --- |
+| keys | all documented keys are required; unknown keys are rejected |
+| bounded values | IDs, resources, versions, text, numbers, arrays, descriptors, nesting, node count, total string size |
+| accepted objects | ordinary or null-prototype objects; frozen data |
+| rejected structure | accessors, symbols, nonenumerable business fields, sparse/extended arrays, cycles |
+| rejected values | unsupported prototypes or invalid scalar values |
+| getters | not invoked |
+| invalid input | throws an `Error` with: |
 
 ```js
 error.code === 'INVALID_ARGUMENT'
@@ -38,49 +50,107 @@ No defaults, coercion, Unicode normalization, or case folding are performed. Out
 
 ## Request digest
 
-`expertRequestDigest` validates the complete request, recursively sorts object keys using JavaScript's default string ordering, preserves array order, serializes without whitespace, encodes as UTF-8, and returns a lowercase SHA-256 hex digest.
+| Digest step | Rule |
+| --- | --- |
+| validate | complete request |
+| object keys | recursively sorted with JavaScript's default string ordering |
+| arrays | preserve order |
+| serialization | no whitespace; UTF-8 encoding |
+| return | lowercase SHA-256 hex digest |
 
-The digest binds every request field, including model, scope, permissions, module order, budgets, and evidence declarations. It is not a user signature, authorization token, execution token, or proof that module body bytes match declared hashes.
+| Digest binds | Digest does not prove |
+| --- | --- |
+| every request field | a user signature |
+| model, scope, permissions | an authorization or execution token |
+| module order, budgets, evidence declarations | module body bytes match declared hashes |
 
 ## Module assessment
 
-`assessExpertModules(request, catalog)` compares declared module metadata and returns either:
+| `assessExpertModules(request, catalog)` result | Meaning |
+| --- | --- |
+| `consistent_by_declaration` | declared module metadata agrees |
+| `blocked` | includes sorted exhaustive reason codes |
 
-- `consistent_by_declaration`, or
-- `blocked` with sorted exhaustive reason codes.
+| Module rule | Detail |
+| --- | --- |
+| always required | `UX-CORE`, `UX-EVIDENCE`, the mode module, each selected platform module |
+| detected problems | stale catalogs; missing/changed metadata; unrelated platform modules |
+| also detected | undeclared automation permission; content-budget excess |
+| `selectedIds` | requested IDs only |
+| `declaredUtf16Units` | sum of request declarations, including missing or changed entries |
+| catalog extras | not selected |
+| `quick` | does not remove required modules |
+| `deep` | does not add modules automatically |
 
-Every selection requires `UX-CORE`, `UX-EVIDENCE`, the mode module, and each selected platform's platform module. The evaluator also detects stale catalogs, missing/changed metadata, unrelated platform modules, undeclared automation permission, and content-budget excess.
-
-`selectedIds` describes requested IDs only. `declaredUtf16Units` is the sum of request declarations, including missing or changed entries. Catalog extras are not selected. `quick` does not remove required modules and `deep` does not add modules automatically.
-
-A metadata-consistent result does **not** mean files were found, content was loaded, real hashes were checked, permissions were authenticated, aliases/TOCTOU were handled, or the module set was proven minimal.
+| Metadata consistency does not mean | Status |
+| --- | --- |
+| files were found or content was loaded | not verified |
+| real hashes were checked or permissions authenticated | not verified |
+| aliases/TOCTOU were handled | not verified |
+| the module set was proven minimal | not verified |
 
 ## Decision and environment
 
-A decision is `null` or a closed declaration containing a binding to the request IDs/revision/digest, a choice, source, optional evidence, revocation flag, and execution permission.
+| Decision form | Required content |
+| --- | --- |
+| `null` | no declaration |
+| closed declaration: binding | request IDs/revision/digest |
+| closed declaration: content | choice; source; optional evidence |
+| closed declaration: control | revocation flag; execution permission |
 
-- `specified` and `confirmed` are treated equally by this v1 gate. Both require an explicit model matching the request. They may still set `executionAllowed: false`.
-- `declined` and `deferred` require `model: null` and `executionAllowed: false`.
-- A positive declaration must have a reconciled, verbatim user source to avoid `USER_SOURCE_UNVERIFIED`.
-- Summary-only decision data is not promoted to verified user permission by the library.
-- Any binding mismatch produces `USER_DECISION_STALE`; changing a permission-bearing request field changes the digest.
+| Decision value | Rule |
+| --- | --- |
+| `specified` / `confirmed` | treated equally by v1; require an explicit model matching the request |
+| └─&nbsp;execution | may still set `executionAllowed: false` |
+| `declined` / `deferred` | require `model: null` and `executionAllowed: false` |
+| positive declaration | needs a reconciled, verbatim user source to avoid `USER_SOURCE_UNVERIFIED` |
+| summary-only data | not promoted to verified user permission |
+| binding mismatch | produces `USER_DECISION_STALE` |
+| permission-bearing field change | changes the digest |
 
-The environment declares need, scope verification, conflicts, runtime/profile snapshots, model availability, capabilities, independence preparation, an execution snapshot, and a catalog. Evidence strings and all `supported`, `passed`, `confirmed`, `prepared`, or `unused` values are caller declarations—not independently verified facts.
+| Environment declaration | Verification status |
+| --- | --- |
+| need, scope verification, conflicts | caller declarations |
+| runtime/profile snapshots, model availability | caller declarations |
+| capabilities, independence preparation | caller declarations |
+| execution snapshot and catalog | caller declarations |
+| evidence strings and `supported`/`passed`/`confirmed`/`prepared`/`unused` | not independently verified facts |
 
 ## Eligibility evaluation
 
-`evaluateExpertUse` validates the request, decision, and complete environment even when the expert is not needed or the decision is missing. It returns:
+| `evaluateExpertUse` | Rule |
+| --- | --- |
+| validation | request, decision, and complete environment |
+| validation timing | also runs when the expert is not needed or the decision is missing |
+| return | one of: |
 
 ```text
 eligible_by_declaration
 not_eligible
 ```
 
-It gathers all applicable sorted reasons for need, source reconciliation, scope, conflicts, user decision/refusal/staleness/revocation, runtime/profile/model mismatches, capability declarations, independence preparation, execution availability, and module planning.
+It gathers all applicable reasons, sorted:
 
-Fixed capabilities are `expert.dispatch`, `expert.observe`, and `expert.modules`; independence additionally requires `expert.independent`. Request-specific capabilities are added to that set.
+| Reason group | Included checks |
+| --- | --- |
+| purpose | need; source reconciliation; scope; conflicts |
+| decision | user decision, refusal, staleness, revocation |
+| runtime | runtime/profile/model mismatches |
+| readiness | capability declarations; independence preparation; execution availability |
+| planning | module planning |
 
-An eligible result means only that the supplied declarations are mutually consistent under this deterministic contract. It does not verify actual authorization, runtime configuration, model availability, profile identity, independent context isolation, evidence provenance, or a real expert result.
+| Capability set | Names |
+| --- | --- |
+| fixed | `expert.dispatch`, `expert.observe`, `expert.modules` |
+| independence | additionally requires `expert.independent` |
+| request-specific | added to the fixed set |
+
+| Eligible result means | It does not verify |
+| --- | --- |
+| supplied declarations are mutually consistent under this deterministic contract | actual authorization or runtime configuration |
+| — | model availability or profile identity |
+| — | independent context isolation or evidence provenance |
+| — | a real expert result |
 
 ## Synthetic example
 
@@ -155,19 +225,26 @@ node --test --test-reporter=tap test/expert-use-acceptance.test.js
 node --test --test-reporter=tap test/expert-use.test.js test/expert-use-acceptance.test.js
 ```
 
-These tests use synthetic declarations only; they do not need a `.pm` database, network access, a host, or a model call.
+| Test data | Not needed |
+| --- | --- |
+| synthetic declarations only | `.pm` database; network access; host; model call |
 
 ## Non-capabilities
 
-This module does not:
-
-- invoke, install, select automatically, or dispatch a UX expert or model;
-- integrate with pi or another host, read process settings, or confirm runtime state;
-- load module files, HTML, templates, URLs, or professional content;
-- compare declared module hashes with real module bodies;
-- access files, networks, subprocesses, browsers, SQLite, project data, sessions, or credentials;
-- authenticate user identity, authorization, evidence, profiles, hosts, capabilities, or source provenance;
-- reserve/consume an attempt, lock resources, deduplicate concurrent dispatch, persist state, or implement once-only execution;
-- safely pause/resume work, handle in-flight revocation, observe actual model completion, or accept a product;
-- generate or validate an HTML demo, score UX, prove accessibility/compliance, or run real UX research;
-- claim that all T011 cross-layer cases were run. Natural-language matching, real content loading, identity/isolation, concurrent consumption, dispatch lifecycle, revocation behavior, UX scoring, and business acceptance remain outside this pure-data slice.
+| This module does not | Details |
+| --- | --- |
+| invoke | install, select automatically, or dispatch a UX expert or model |
+| integrate with a host | pi or another host; read process settings; confirm runtime state |
+| load content | module files, HTML, templates, URLs, or professional content |
+| verify hashes | compare declared module hashes with real module bodies |
+| access systems | files, networks, subprocesses, browsers, SQLite, project data, sessions, credentials |
+| authenticate | user identity, authorization, evidence, profiles, hosts, capabilities, source provenance |
+| manage attempts | reserve/consume; lock resources; deduplicate concurrent dispatch; persist state |
+| enforce once-only use | implement once-only execution |
+| control work | safely pause/resume; handle in-flight revocation |
+| observe or accept | actual model completion; product acceptance |
+| evaluate UX | generate/validate HTML demo; score UX; prove accessibility/compliance; run real UX research |
+| claim all T011 cases ran | cross-layer cases are not all claimed as run |
+| └─&nbsp;outside this slice | natural-language matching; real content loading; identity/isolation |
+| └─&nbsp;outside this slice | concurrent consumption; dispatch lifecycle; revocation behavior |
+| └─&nbsp;outside this slice | UX scoring; business acceptance |

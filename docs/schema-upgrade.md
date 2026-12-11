@@ -58,7 +58,13 @@ node $B check --file /升级前备份.sqlite
 node $B restore --project /绝对路径/我的项目 --file /升级前备份.sqlite --replace
 ```
 
-实测的现有v1恢复行为：同一`projectId`的升级前v1备份可以`restore --replace`一个合成v2库；v2整组被移入`previous.dir`，恢复出的v1库可由`ProjectStore`继续写。不同项目仍报`PROJECT_MISMATCH`。恢复工具本身不把v2文件认作可用备份。
+| 已实测的v1恢复行为 | 结果 |
+| --- | --- |
+| 同一`projectId`的升级前v1备份 | 可`restore --replace`一个合成v2库 |
+| v2整组 | 被移入`previous.dir` |
+| 恢复出的v1库 | 可由`ProjectStore`继续写 |
+| 不同项目 | 仍报`PROJECT_MISMATCH` |
+| v2文件 | 恢复工具本身不认作可用备份 |
 
 ## 旧写者
 

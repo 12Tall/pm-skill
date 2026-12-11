@@ -62,7 +62,14 @@ flowchart TD
   U -->|明确同意| R[propose → confirm → check]
 ```
 
-首次使用先推荐`recommended`，由用户在`recommended`、`team`、`current`中选。默认值不是批准；若使用`agents`，每条argv命令都须原样展示。多个宿主写进`hosts`；以后新增宿主也要重新提案并确认。
+| 首次使用 | 规则 |
+| --- | --- |
+| 推荐 | 先推荐`recommended` |
+| 用户选择 | `recommended`、`team`、`current` |
+| 默认值 | 不是批准 |
+| 使用`agents` | 每条argv命令都须原样展示 |
+| 多个宿主 | 写进`hosts` |
+| 新增宿主 | 重新提案并确认 |
 
 ## 状态机
 
@@ -84,7 +91,10 @@ stateDiagram-v2
 | `revoke` | 清除确认，保留历史；恢复须重新提案 |
 | 写入 | 配置与审计同一事务 |
 
-`confirmedBy`和`confirmationEvidence`是本地审计，不是身份认证。宿主、模型、命令或调度改变都要重新`propose`并确认。
+| 项 | 规则 |
+| --- | --- |
+| `confirmedBy`和`confirmationEvidence` | 是本地审计，不是身份认证 |
+| 宿主、模型、命令或调度改变 | 都要重新`propose`并确认 |
 
 ## CLI
 
@@ -192,4 +202,9 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 实现 | `compaction-settings.js`写项目设置；扩展限制次数 | 项目`PreInvocation`命令钩子 | 项目`PreCompact`、`Stop`、`SessionStart`命令钩子 |
 | 启用 | 运行`node hosts/pi/compaction-settings.js --write --project DIR`，并按[压缩次数上限](compaction-limit.md#启用pi)启用扩展 | 见[压缩次数上限](compaction-limit.md)；v3配置不会自动安装钩子 | 同左；要求Claude Code ≥ 2.1.295 |
 
-pi使用$H=\lceil 7W/10\rceil$、`reserveTokens = W - H + 1`。窗口未知时命令会标记`needsWindow`并暂按100万计算；生效条件与风险见[默认100万的限制](compaction-limit.md#默认100万的限制)。三者以外宿主未实现，不因v3配置而自动获得。
+| pi窗口设置 | 规则 |
+| --- | --- |
+| 公式 | $H=\lceil 7W/10\rceil$；`reserveTokens = W - H + 1` |
+| 窗口未知 | 标记`needsWindow`并暂按100万计算 |
+| 生效条件与风险 | 见[默认100万的限制](compaction-limit.md#默认100万的限制) |
+| 三者以外宿主 | 未实现；不因v3配置而自动获得 |

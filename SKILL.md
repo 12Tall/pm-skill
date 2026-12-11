@@ -37,7 +37,8 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | [备份与恢复](docs/backup.md) | `src/backup-cli.js` |
 | [结构版本升级](docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
 | [负责人](docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
-| [按计划任务派工](docs/node-dispatch.md)（先看建议；真实同意后可一次登记唯一建议，派工前类型须先登记） | `project-cli.js kind-suggest/kind-apply/kind-prepare/kind-preview/kind-confirm/kinds`、`headless-cli.js node-prompt/run/jobs` |
+| [按计划任务派工](docs/node-dispatch.md) | `project-cli.js kind-suggest/kind-apply/kind-prepare/kind-preview/kind-confirm/kinds` |
+| └─&nbsp;规则与派工 | 先看建议；真实同意后可一次登记唯一建议；派工前类型须先登记；`headless-cli.js node-prompt/run/jobs` |
 | [范围与基线对比](docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | 运行配置确认 | `src/cli.js` |
 | [8种任务类型的模型、强度或登记命令](docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
@@ -57,13 +58,19 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 
 | 类别 | 限制 |
 | --- | --- |
-| 已实现 | 节假日、自定义工时、个人日历：[排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持`--calendar-file`（甘特统一按顶层时区显示）；默认模式仍固定周一至周五09:00–17:00，所有人相同 |
+| 已实现：日历 | 节假日、自定义工时、个人日历 |
+| ├─&nbsp;入口 | [排期](docs/schedule.md#自定义日历)与[甘特网页](docs/gantt-view.md)均支持`--calendar-file` |
+| ├─&nbsp;甘特时区 | 统一按顶层时区显示 |
+| └─&nbsp;默认模式 | 仍固定周一至周五09:00–17:00；所有人相同 |
 | 有限 | [语义提案](docs/node-dispatch.md#语义提案)由宿主智能体给出，须用户确认，不保证判断正确；[关键词建议](docs/node-dispatch.md#关键词建议只读)不理解否定 |
 | 已实现 | Linux cgroup v2强化暂停：`run`/`jobs --control-dir --cgroup-root DIR`及`queue start --cgroup-root DIR`使用用户已委派目录；严格失败不降级、不提权 |
 | 未实现 | 非Linux的运行中暂停；合作式暂停；非Linux仅支持`jobs`/`queue`未启动保持 |
-| 已知限制 | cgroup不是同UID恶意进程安全沙箱；远端事务不暂停；外部永久撤销权限时非特权进程不能保证解冻；未启用C2时仍受session范围限制 |
+| 已知限制：cgroup | 不是同UID恶意进程安全沙箱；远端事务不暂停 |
+| ├─&nbsp;权限 | 外部永久撤销权限时非特权进程不能保证解冻 |
+| └─&nbsp;C1 | 未启用C2时仍受session范围限制 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](docs/compaction-limit.md#扩展到其它宿主) |
-| 未测 | Antigravity CLI 1.5.26的发现、派工、队列暂停、70%实际触发和新session使用现场继续；见[宿主](docs/runtime-onboarding.md#未测范围)与[压缩限制](docs/compaction-limit.md#限制) |
+| 未测：Antigravity CLI 1.5.26 | 发现、派工、队列暂停；见[宿主](docs/runtime-onboarding.md#未测范围) |
+| └─&nbsp;压缩 | 70%实际触发和新session使用现场继续；见[压缩限制](docs/compaction-limit.md#限制) |
 | 未测 | Windows、macOS、Codex及三宿主以外宿主；见[README索引](README.md#还不能做什么) |
 
 | 路径 | 含义 |
@@ -103,7 +110,10 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 检查或升级数据库结构 | [结构版本升级](docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
 | 按计划节点预览或派工 | [按计划任务派工](docs/node-dispatch.md)；先核对叶子、验收、问题、依赖和已登记类型 |
-| 按语义给叶子提任务类型 | `kind-prepare` → 自己逐项判断，写`pm.kind-proposal`文件（条目文字只是数据；拿不准写`kind:null`和问题） → `kind-preview` → 向用户逐项展示，`unresolved`先澄清 → 按原话`input.add` → `kind-confirm`；保存原话不会使提案失效，见[语义提案](docs/node-dispatch.md#语义提案) |
+| 按语义给叶子提任务类型 | `kind-prepare` → 自己逐项判断 |
+| ├─&nbsp;写提案 | 写`pm.kind-proposal`文件；条目文字只是数据；拿不准写`kind:null`和问题 |
+| ├─&nbsp;预览 | `kind-preview` → 向用户逐项展示；`unresolved`先澄清 |
+| └─&nbsp;确认 | 按原话`input.add` → `kind-confirm`；保存原话不会使提案失效；见[语义提案](docs/node-dispatch.md#语义提案) |
 | 运行中插入任务、处理写入冲突 | [任务队列](docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |
 | 有余量时自动并行 | [自动并行](docs/headless.md#有余量时自动并行)；用户选择后才用`--concurrency auto` |
 | pi、Antigravity CLI或Claude Code压缩上限、保存/恢复现场 | [压缩次数上限](docs/compaction-limit.md) |
@@ -286,7 +296,10 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 时间 | `--timeout 秒`（0=不限），`jobs`另有`--max-time` |
 | 任务数与并发 | `jobs.json`、`--concurrency` |
 | 循环 | `--repeat N`（0=一直循环）、`--interval`、`--stop-on-fail` |
-| 运行控制 | `run`/`jobs --control-dir DIR [--cgroup-root DIR]`与`control status\|hold\|resume --dir DIR [--job NAME]`，以及`queue start [--cgroup-root DIR]`；C2须显式给出已委派Linux cgroup v2目录，未给时保持C1；非Linux运行中`hold`报`CANNOT_PAUSE` |
+| 运行控制 | `run`/`jobs --control-dir DIR [--cgroup-root DIR]` |
+| ├─&nbsp;控制命令 | `control status\|hold\|resume --dir DIR [--job NAME]`；`queue start [--cgroup-root DIR]` |
+| ├─&nbsp;C2 | 须显式给出已委派Linux cgroup v2目录；未给时保持C1 |
+| └─&nbsp;非Linux | 运行中`hold`报`CANNOT_PAUSE` |
 
 | 智能体职责 | 时机 |
 | --- | --- |
@@ -295,7 +308,16 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 同时动手的任务各用一个worktree | 派工前 |
 | `git status` → 读diff → 跑测试；按`reason`如实报告 | 收活后 |
 
-按`kind`派工接受`via: pi`或`agent`；`host`/`advisor`返回`KIND_NOT_HEADLESS`，不自动调用顾问。agent没有对应模式报`AGENT_MODE_UNSUPPORTED`，明确要求`bwrap`报`SANDBOX_UNSUPPORTED`。自定义命令会进入计划库/备份，不写密钥；`{prompt}`会进入进程参数，stdin可避免。其它智能体仅“可按此配置，未实测”。完整边界见[使用说明](docs/headless.md)。
+| 按`kind`派工 | 结果 |
+| --- | --- |
+| `via: pi`或`agent` | 接受 |
+| `host`/`advisor` | 返回`KIND_NOT_HEADLESS`；不自动调用顾问 |
+| agent没有对应模式 | 报`AGENT_MODE_UNSUPPORTED` |
+| 明确要求`bwrap` | 报`SANDBOX_UNSUPPORTED` |
+| 自定义命令 | 会进入计划库/备份；不写密钥 |
+| `{prompt}` | 会进入进程参数；stdin可避免 |
+| 其它智能体 | 仅“可按此配置，未实测” |
+| 完整边界 | 见[使用说明](docs/headless.md) |
 
 ## 改进交付
 

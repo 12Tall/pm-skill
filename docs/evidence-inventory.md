@@ -9,7 +9,9 @@ flowchart LR
   A -->|no| B["blocked + reasons"]
 ```
 
-Command-line entry: [`src/preflight-cli.js inventory`](preflight.md) (reads one JSON file only; declared files are not read).
+| Command-line entry | Input boundary |
+| --- | --- |
+| [`src/preflight-cli.js inventory`](preflight.md) | reads one JSON file only; declared files are not read |
 
 `src/evidence-inventory.js`, synchronous, no imports:
 
@@ -43,7 +45,11 @@ Command-line entry: [`src/preflight-cli.js inventory`](preflight.md) (reads one 
 | dense arrays | sparse or extended arrays, inputs over the size limits |
 | unique, valid paths, hashes and numbers | duplicates or invalid values |
 
-Paths are logical, case-sensitive and slash-separated. They are not resolved on disk and give no sandbox, symlink, alias, permission or cross-OS guarantee.
+| Paths | Rule |
+| --- | --- |
+| form | logical, case-sensitive and slash-separated |
+| disk | not resolved on disk |
+| guarantees absent | sandbox, symlink, alias, permission or cross-OS guarantee |
 
 ## Assessment result
 
@@ -56,7 +62,12 @@ Paths are logical, case-sensitive and slash-separated. They are not resolved on 
 | Manifest entries | `MANIFEST_ENTRY_UNOBSERVED` `MANIFEST_METADATA_MISMATCH` |
 | Preserved files | `PRESERVED_FILE_UNOBSERVED` `PRESERVED_FILE_CHANGED` |
 
-All applicable reasons are reported, deduplicated, and sorted by code then path (JavaScript string order). `checked` holds the declaration counts. These fields never change:
+| Assessment output | Rule |
+| --- | --- |
+| reasons | all applicable reasons are reported and deduplicated |
+| sorting | by code then path, using JavaScript string order |
+| `checked` | holds the declaration counts |
+| fields below | never change |
 
 ```js
 {

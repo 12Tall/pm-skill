@@ -66,11 +66,19 @@ node src/preflight-cli.js <inventory|handoff|host|expert> --action ACTION --file
 
 | 边界 | 说明 |
 | --- | --- |
-| 只读一份文件 | 不读取JSON中声明的manifest、ready、模块、resource等路径；结果中的`filesRead:false`指未读声明的证据文件，CLI确实读取了你指定的JSON |
+| 只读一份文件 | CLI确实读取你指定的JSON |
+| ├─&nbsp;不读取 | JSON中声明的manifest、ready、模块、resource等路径 |
+| └─&nbsp;`filesRead:false` | 指未读声明的证据文件 |
 | 无动作 | 不写文件或库，不启动子进程，不联网，不调用宿主、模型、Git，不导入pi SDK |
 | 声明预检 | 结果只说明声明自洽，`productAccepted:false`等字段原样保留；不是真实执行许可、身份认证或产品验收 |
 | `compaction-legacy` | 只重放历史v1 50%纯数据协议；不是当前70%、每session最多5次的压缩控制，见[压缩上限](compaction-limit.md) |
 | 与`ux-cli` | 不改`ux-cli.js`；本入口不调用真实专家，也不读UX资料 |
 | 非沙箱 | 不宣称父目录别名或系统级权限隔离 |
 
-模块说明：[清单](evidence-inventory.md)、[交接](handoff-declaration.md)、[宿主协议](host-protocol.md)、[UX协议](expert-use.md)。测试：`test/preflight-cli.test.js`。
+| 模块说明 | 文档 |
+| --- | --- |
+| 清单 | [清单](evidence-inventory.md) |
+| 交接 | [交接](handoff-declaration.md) |
+| 宿主协议 | [宿主协议](host-protocol.md) |
+| UX协议 | [UX协议](expert-use.md) |
+| 测试 | `test/preflight-cli.test.js` |

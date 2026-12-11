@@ -13,7 +13,15 @@ flowchart LR
   P --> R[model / run / jobs / queue]
 ```
 
-默认值只是候选。首次使用先推荐`recommended`，由用户在`recommended`、`team`、`current`中选，再逐类展示8项；只有用户明确同意当前候选后才能`confirm`。任务类型由派工者明确填写，或用`kind.set`登记到计划节点；`kind-suggest`只做关键词建议，不会登记类型，也不会被派工入口自动采用。
+| 首次配置 | 规则 |
+| --- | --- |
+| 默认值 | 只是候选 |
+| 推荐 | 先推荐`recommended` |
+| 用户选择 | `recommended`、`team`、`current` |
+| 展示 | 再逐类展示8项 |
+| `confirm` | 只有用户明确同意当前候选后才能执行 |
+| 任务类型 | 由派工者明确填写，或用`kind.set`登记到计划节点 |
+| `kind-suggest` | 只做关键词建议；不登记类型；不被派工入口自动采用 |
 
 ## 三种第3版候选
 
@@ -168,7 +176,12 @@ node src/headless-cli.js run --node T-001 --project /project \
 | `jobs` | 整份先解析；任何一项失败则全部不启动；节点计划文字只生成一次 |
 | `queue` | 加入时保存解析后的pi模型或agent命令；以后修改配置不影响已入队任务；不支持`node` |
 
-agent命令没有对应`mode`时报`AGENT_MODE_UNSUPPORTED`；明确要求`bwrap`时报`SANDBOX_UNSUPPORTED`。agent结果另含`kind`、`agent`、`effort`；命令没用`{effort}`时`effort`为`null`。
+| agent情形 | 结果 |
+| --- | --- |
+| 命令没有对应`mode` | `AGENT_MODE_UNSUPPORTED` |
+| 明确要求`bwrap` | `SANDBOX_UNSUPPORTED` |
+| agent结果 | 另含`kind`、`agent`、`effort` |
+| 命令没用`{effort}` | `effort`为`null` |
 
 ## 版本兼容
 

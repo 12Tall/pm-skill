@@ -29,14 +29,24 @@ flowchart LR
 | 其它项目（由你决定） | 在该项目`.pi/settings.json`加入`"extensions": ["/绝对路径/pm-skill/hosts/pi/compaction-guard.js"]` |
 | 70%触发点 | 用下方命令按模型写`compaction.modelOverrides`；扩展只管次数 |
 
-先预览，再确认是否写入项目设置；可重复使用`--model PROVIDER/ID`只处理指定模型：
+| 设置步骤 | 规则 |
+| --- | --- |
+| 1 | 先预览 |
+| 2 | 再确认是否写入项目设置 |
+| 指定模型 | 可重复使用`--model PROVIDER/ID`只处理指定模型 |
 
 ```sh
 node /绝对路径/pm-skill/hosts/pi/compaction-settings.js [--pi COMMAND] [--model PROVIDER/ID]...
 node /绝对路径/pm-skill/hosts/pi/compaction-settings.js --write --project /绝对路径/项目 [--pi COMMAND] [--model PROVIDER/ID]...
 ```
 
-命令只向`pi --mode rpc`发送一次模型列表请求，不发提示词、不调用模型。写入时保留其它设置、其它模型和同一模型的`keepRecentTokens`，不设置`compaction.enabled`。已打开的session在设置变更后运行`/reload`。
+| 设置命令 | 规则 |
+| --- | --- |
+| 请求 | 只向`pi --mode rpc`发送一次模型列表请求 |
+| 模型调用 | 不发提示词、不调用模型 |
+| 写入保留 | 其它设置、其它模型、同一模型的`keepRecentTokens` |
+| 不设置 | `compaction.enabled` |
+| 已打开的session | 设置变更后运行`/reload` |
 
 $$H=\left\lceil\frac{7W}{10}\right\rceil,\qquad reserveTokens=W-H+1$$
 
@@ -104,7 +114,12 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js hooks --projec
 | 2 | 确认`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`为`"70"`；`PreCompact`命令保留`onFailure:"block"` |
 | 3 | 新开Claude Code session使项目设置生效 |
 
-达到上限时，`PreCompact`退出2取消本次压缩。手动`/compact`会显示原因；自动压缩取消后对话继续，直到本轮结束时`Stop`提醒。继续留在原session可能耗尽上下文并报错。
+| 达到上限后 | 结果 |
+| --- | --- |
+| `PreCompact` | 退出2，取消本次压缩 |
+| 手动`/compact` | 显示原因 |
+| 自动压缩取消 | 对话继续；本轮结束时`Stop`提醒 |
+| 继续留在原session | 可能耗尽上下文并报错 |
 
 新session的`SessionStart`会在最近24小时内存在其它已达上限现场时提示恢复命令；它不会把摘要或消息正文直接放进上下文。也可手动只读恢复：
 
@@ -114,7 +129,12 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 
 ### 停用Claude Code
 
-从`.claude/settings.local.json`中只删去上述命令对应的`PreCompact`、`Stop`、`SessionStart`钩子，并按需删去`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`；保留其它设置和钩子。
+| 停用Claude Code | 规则 |
+| --- | --- |
+| 文件 | `.claude/settings.local.json` |
+| 删除钩子 | 只删上述命令对应的`PreCompact`、`Stop`、`SessionStart` |
+| 环境变量 | 按需删`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` |
+| 其它设置和钩子 | 保留 |
 
 ## 次数怎么算
 
@@ -145,7 +165,11 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | Git分支、提交、改动的文件名 | 文件内容 |
 | 计划简报、用量、次数 | 环境变量、凭据文件 |
 
-摘要和你的消息按原文保存：如果其中写过密钥，现场里也会有。pi的`/pm-restore`会把现场发给当前模型；两个命令钩子的`restore`只打印数据。
+| 现场内容 | 规则 |
+| --- | --- |
+| 摘要和你的消息 | 按原文保存；如果其中写过密钥，现场里也会有 |
+| pi的`/pm-restore` | 会把现场发给当前模型 |
+| 两个命令钩子的`restore` | 只打印数据 |
 
 ## 限制
 
@@ -164,7 +188,10 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | 已知限制 | Antigravity钩子失败 | 钩子捕获错误、退出0并输出停止决定；其它钩子失败如何处理不在本工具控制内 |
 | 未测 | Windows | 整体未验证；Antigravity与Claude Code的POSIX shell引号未核验，当前`hooks`返回`UNSUPPORTED_PLATFORM` |
 | 未测 | macOS | 三个宿主均未核验 |
-| 未测 | 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验；Claude Code 2.1.340在Linux交互界面手工核验过：手动压缩5次、提醒并保存现场、新session提示恢复、第6次`/compact`被拦截并显示原因 |
+| 未测 | 交互界面 | Antigravity手动压缩、Claude Code交互界面的自动压缩未核验 |
+| 已手工核验 | Claude Code 2.1.340，Linux交互界面 | 手动压缩5次、提醒并保存现场 |
+| ├─&nbsp;新session | 同上 | 提示恢复 |
+| └─&nbsp;第6次`/compact` | 同上 | 被拦截并显示原因 |
 | 未测 | Antigravity CLI 1.5.26的70% | `60K`与`6%`实测会触发真实压缩；`70%`实际触发未测 |
 | 未测 | Antigravity CLI 1.5.26新session继续 | `restore`读回现场已实测；新session由模型使用现场继续工作未测 |
 | 未实现 | 三个宿主以外的压缩上限 | 见[扩展到其它宿主](#扩展到其它宿主) |
@@ -193,11 +220,26 @@ flowchart LR
 | 5 | 先写测试：第5次、第6次、新session归零、记录损坏、子智能体 | `test/claude-compaction*.test.js` |
 | 6 | 在真实宿主上核验后，才写“已支持”及其版本与系统 | [宿主差异](#宿主差异) |
 
-契约：[T-029](tasks/029-compaction-limit.md)、[T-066](tasks/066-antigravity-compaction.md)、[T-067](tasks/067-claude-compaction.md)、[T-072](tasks/072-pi-window.md)。测试：
+| 契约 | 文档 |
+| --- | --- |
+| T-029 | [压缩上限](tasks/029-compaction-limit.md) |
+| T-066 | [Antigravity压缩](tasks/066-antigravity-compaction.md) |
+| T-067 | [Claude压缩](tasks/067-claude-compaction.md) |
+| T-072 | [pi窗口](tasks/072-pi-window.md) |
+
+测试：
 
 ```sh
 node --test test/pi-window.test.js test/pi-window-acceptance.test.js
 node --test test/claude-compaction.test.js test/claude-compaction-acceptance.test.js test/antigravity.test.js test/antigravity-acceptance.test.js test/compaction-guard.test.js test/compaction-policy-acceptance.test.js test/compaction-guard-acceptance.test.js
 ```
 
-测试只使用合成项目；真实pi用例使用本地假模型，不产生费用。真实Antigravity CLI与Claude Code核验不在新增自动测试中；Antigravity CLI 1.5.26在Linux上手工核验过停止、提醒、保存与恢复，Claude Code 2.1.339在Linux非交互模式手工核验过：窗口设为10万token、百分比70时约6万触发；自动与手动累计5次后第6次被取消、提醒并保存现场，新session按提示恢复。
+| 测试类别 | 范围 | 结果 |
+| --- | --- | --- |
+| 自动测试 | 只使用合成项目 | — |
+| 真实pi用例 | 使用本地假模型 | 不产生费用 |
+| 新增自动测试 | 不含真实Antigravity CLI与Claude Code核验 | — |
+| Antigravity CLI 1.5.26 | Linux手工核验 | 停止、提醒、保存与恢复 |
+| Claude Code 2.1.339 | Linux非交互模式手工核验 | 窗口设为10万token、百分比70时约6万触发 |
+| ├─&nbsp;累计上限 | 自动与手动累计5次 | 第6次被取消、提醒并保存现场 |
+| └─&nbsp;新session | 按提示 | 恢复 |

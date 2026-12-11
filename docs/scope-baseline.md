@@ -30,6 +30,13 @@ node $SK/baseline-cli.js compare --project /绝对路径/我的项目 --baseline
 | `BASELINE_NEWER` | 备份比当前计划还新，检查是否恢复过旧库 |
 | `INVALID_BACKUP` | 见[备份的错误表](backup.md#错误) |
 
-不预测完成日期，不判断变化是否合理。输出含任务标题，分享前先看一遍。
+| 输出边界 | 规则 |
+| --- | --- |
+| 完成日期 | 不预测 |
+| 变化是否合理 | 不判断 |
+| 任务标题 | 输出包含；分享前先看一遍 |
 
-契约：[T-044](tasks/044-scope-baseline.md)。测试：`node --test test/scope-baseline.test.js test/scope-baseline-acceptance.test.js`。
+| 验证 | 入口 |
+| --- | --- |
+| 契约 | [T-044](tasks/044-scope-baseline.md) |
+| 测试 | `node --test test/scope-baseline.test.js test/scope-baseline-acceptance.test.js` |

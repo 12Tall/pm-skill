@@ -37,7 +37,11 @@ import {
 
 按输入顺序重放已归一化的运行观察，返回运行分类、全部原因、实际模型集合、活动工具 ID、最终 stop reason 和启动门禁结果。`productAccepted` 始终为 `false`，`effects` 始终为空。
 
-`completed_verified` 只表示调用方提供的声明在协议层完整且一致，不表示模块读取了产物、验证了真实哈希、检查了宿主或接受了产品。
+| `completed_verified`表示 | 不表示 |
+| --- | --- |
+| 调用方提供的声明在协议层完整且一致 | 模块读取了产物 |
+| — | 验证了真实哈希 |
+| — | 检查了宿主或接受了产品 |
 
 ### `assessConflict(activeEnvelopes, incoming)`
 
@@ -45,11 +49,23 @@ import {
 
 ### `assessHold(observation)`
 
-根据调用方声明分类 `not_required`、`pause_unavailable`、`hold_requested` 或 `held_at_boundary`。返回不包含 abort、kill 或 clear-queue 动作；`acknowledged` 不证明真实宿主已经暂停。
+| `assessHold` | 规则 |
+| --- | --- |
+| 分类 | `not_required`、`pause_unavailable`、`hold_requested`、`held_at_boundary` |
+| 返回动作 | 不包含 abort、kill 或 clear-queue |
+| `acknowledged` | 不证明真实宿主已经暂停 |
 
 ### `reduceCompaction(events)`
 
-重放协议v1冻结的历史50%纯数据规则：阈值为`ceil(window / 2)`，首个有效样本达到阈值即请求；一个pending请求完成前不再生成请求；失败进入blocked且不自动重试；旧epoch样本和回调不污染当前epoch。`hostActionExecuted`始终为`false`。当前产品的70%与每session上限见[压缩次数上限](compaction-limit.md)。
+| 协议v1历史50%规则 | 结果 |
+| --- | --- |
+| 阈值 | `ceil(window / 2)` |
+| 首个有效样本达到阈值 | 请求压缩 |
+| pending请求完成前 | 不再生成请求 |
+| 失败 | 进入blocked；不自动重试 |
+| 旧epoch样本和回调 | 不污染当前epoch |
+| `hostActionExecuted` | 始终为`false` |
+| 当前产品 | 70%与每session上限见[压缩次数上限](compaction-limit.md) |
 
 ## 合成示例
 
@@ -142,7 +158,12 @@ const state = reduceCompaction([
 
 ## 声明不是认证
 
-协议中的 `evidence`、`verification: 'passed'`、`scopeVerified`、`hashesVerified`、`evidenceVerified`、`acknowledged` 等值都只是调用方声明。本模块不会：
+| 协议值 | 性质 |
+| --- | --- |
+| `evidence`、`verification: 'passed'`、`scopeVerified` | 只是调用方声明 |
+| `hashesVerified`、`evidenceVerified`、`acknowledged` | 只是调用方声明 |
+
+本模块不会：
 
 - 验证身份、授权签名或证据真实性；
 - 计算或比对实际文件 SHA-256；
