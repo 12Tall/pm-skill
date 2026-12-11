@@ -34,7 +34,12 @@ export function findLongProse(markdown, { limit = PROSE_LIMIT } = {}) {
   }
 
   const lines = markdown.split(/\r?\n/u);
-  for (let index = 0; index < lines.length; index += 1) {
+  let start = 0;
+  if (lines[0] === "---") {
+    const end = lines.indexOf("---", 1);
+    if (end !== -1) start = end + 1;
+  }
+  for (let index = start; index < lines.length; index += 1) {
     const line = lines[index];
     if (/^\s*(```|~~~)/u.test(line)) {
       finishParagraph();
@@ -42,10 +47,20 @@ export function findLongProse(markdown, { limit = PROSE_LIMIT } = {}) {
       continue;
     }
     if (inFence) continue;
-    if (/^\s*$/u.test(line) || /^\s*(\||#|>|<|!\[|---)/u.test(line)) {
+    if (/^\s*\|/u.test(line)) {
+      finishParagraph();
+      const cells = line.trim().replace(/^\|/u, "").replace(/(?<!\\)\|$/u, "").split(/(?<!\\)\|/u);
+      if (!cells.every((cell) => /^\s*:?-+:?\s*$/u.test(cell))) {
+        const longest = Math.max(...cells.map((cell) => [...cell.trim()].length));
+        if (longest > limit) findings.push({ line: index + 1, length: longest });
+      }
+      continue;
+    }
+    if (/^\s*$/u.test(line) || /^\s*(#|>|<|!\[|---)/u.test(line)) {
       finishParagraph();
       continue;
     }
+    if (/^\s*([-*+]|\d+[.)])\s/u.test(line)) finishParagraph();
 
     if (paragraphLine === null) paragraphLine = index + 1;
     paragraph += line.trim();

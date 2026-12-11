@@ -16,7 +16,7 @@ flowchart LR
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
 | `npm run test:journey` | 合成旅程 | `test/skill-journey-acceptance.test.js` |
 | `node --test --test-reporter=tap test/evolved/*.test.js` | 自进化新增的测试 | `test/evolved/` |
-| [结构化优先检查](../AGENTS.md) | 文字段落≤120码点、基线只降 | `test/prose-lint.test.js`、`test/docs-prose.test.js` |
+| [结构化优先检查](../AGENTS.md) | 文字段落、列表项、表格单元格≤120码点（跳过frontmatter）、基线只降 | `test/prose-lint.test.js`、`test/docs-prose.test.js` |
 | [无头与自进化测试](evolution.md#测试) | 无头、jobs、循环 | 六个文件 |
 | [HTML视图测试](html-view.md#范围) | 快照、页面、导出 | 三个文件 |
 | [仓库视图测试](repo-view.md#分享前) | Git读取、页面、导出 | 三个文件 |

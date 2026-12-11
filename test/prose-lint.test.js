@@ -37,7 +37,7 @@ test("L3 ignores fences, tables, headings, quotes, HTML, images, and separators"
     "~~~",
     long,
     "~~~",
-    `  | ${long}`,
+    "  | ok |",
     `  # ${long}`,
     `  > ${long}`,
     `  <p>${long}</p>`,
@@ -94,4 +94,28 @@ test("L6 returns paragraph findings in ascending first-line order", () => {
     { line: 6, length: 6 },
     { line: 8, length: 6 },
   ]);
+});
+
+test("L7 skips a leading YAML frontmatter block only", () => {
+  const long = "x".repeat(10);
+  assert.deepEqual(findLongProse(["---", `description: ${long}`, "---", "ok"].join("\n"), { limit: 5 }), []);
+  assert.deepEqual(findLongProse(["intro", "---", `description: ${long}`, "---"].join("\n"), { limit: 5 }), [{ line: 3, length: 23 }]);
+});
+
+test("L8 each list item is its own paragraph and continuation lines join it", () => {
+  const md = ["- aaa", "- bbb", "  ccc", "1. dddddd"].join("\n");
+  assert.deepEqual(findLongProse(md, { limit: 5 }), [
+    { line: 2, length: 8 },
+    { line: 4, length: 9 },
+  ]);
+});
+
+test("L9 long table cells count, separator rows and short cells do not", () => {
+  const md = ["| a | b |", "| --- | :---: |", "| ok | " + "y".repeat(7) + " |", "| e\\| | z |"].join("\n");
+  assert.deepEqual(findLongProse(md, { limit: 6 }), [{ line: 3, length: 7 }]);
+});
+
+test("L9 only rows whose every cell is :?-+:? are separators", () => {
+  assert.deepEqual(findLongProse("| ::::::: |", { limit: 6 }), [{ line: 1, length: 7 }]);
+  assert.deepEqual(findLongProse("| :-------: | ---- |", { limit: 3 }), []);
 });

@@ -91,7 +91,7 @@ test('L3 excludes structural lines and fenced code, and ends surrounding paragra
     long.slice(0, 70),
     `# ${long}`,
     long.slice(70),
-    `  | ${long}`,
+    '  | ok |',
     `  > ${long}`,
     `  <div>${long}</div>`,
     `  ![alt](${long})`,
@@ -191,5 +191,5 @@ test('D1-D5 independent real-repository result agrees with docs-prose test', () 
 
 test('D documentation entry exists in docs/testing.md', () => {
   const testingDoc = readFileSync(join(repoRoot, 'docs/testing.md'), 'utf8');
-  assert.match(testingDoc, /\[结构化优先检查\]\(\.\.\/AGENTS\.md\).*文字段落≤120码点、基线只降.*`test\/prose-lint\.test\.js`、`test\/docs-prose\.test\.js`/);
+  assert.match(testingDoc, /\[结构化优先检查\]\(\.\.\/AGENTS\.md\).*文字段落、列表项、表格单元格≤120码点（跳过frontmatter）、基线只降.*`test\/prose-lint\.test\.js`、`test\/docs-prose\.test\.js`/);
 });
