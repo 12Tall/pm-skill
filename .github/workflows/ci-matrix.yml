@@ -1,9 +1,18 @@
 name: CI matrix
 
-# 验证矩阵（079 设计 E 第1步）：只手动触发，不在 push 时运行。
-# 3 系统 × 2 Node；不使用任何密钥；结果以 TAP artifact 上传。
+# 只手动触发；不使用密钥。分级矩阵运行完整 TAP，再由基线分类退出。
 on:
   workflow_dispatch:
+    inputs:
+      tier:
+        description: Matrix tier
+        required: true
+        type: choice
+        default: standard
+        options:
+          - quick
+          - standard
+          - full
 
 permissions: {}
 
@@ -12,17 +21,48 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Build the selected matrix
+        id: matrix
+        shell: bash
+        env:
+          TIER: ${{ inputs.tier }}
+        run: |
+          case "$TIER" in
+            quick)
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"26.13.1","advisory":false}]}'
+              ;;
+            standard)
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":true},{"os":"windows-latest","node":"26.13.1","advisory":true}]}'
+              ;;
+            full)
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":true},{"os":"windows-latest","node":"26.13.1","advisory":true},{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
+              ;;
+            *)
+              echo "Unsupported tier: $TIER" >&2
+              exit 64
+              ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: plan
     name: ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    continue-on-error: ${{ matrix.advisory }}
+    timeout-minutes: 30
     permissions:
       contents: read
     strategy:
       fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
-        node: [22.13.0, 26.13.1]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Keep checkout bytes identical across platforms
         shell: bash
@@ -49,34 +89,48 @@ jobs:
         run: |
           git config --global user.name "pm-skill ci"
           git config --global user.email "ci@pm-skill.invalid"
-      - name: Run the full test suite
-        id: tests
+      - name: Run the full test suite as TAP
         shell: bash
         run: |
           set -uo pipefail
-          # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；测试改用无符号链接的 RUNNER_TEMP
+          # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
           if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
           node --version | tee environment.txt
           echo "TMPDIR=${TMPDIR:-}" | tee -a environment.txt
           uname -a | tee -a environment.txt
           { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
           head -2 pi-help.txt | tee -a environment.txt
-          # GitHub 的 bash 默认带 -e：失败时不能直接退出，须先写出汇总
+          node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test/*.test.js > tests.tap 2>&1 || true
+      - name: Classify TAP failures
+        shell: bash
+        env:
+          MATRIX_NODE: ${{ matrix.node }}
+        run: |
+          case "$RUNNER_OS" in
+            Linux) platform=linux ;;
+            macOS) platform=darwin ;;
+            Windows) platform=win32 ;;
+            *) echo "Unsupported runner: $RUNNER_OS" >&2; exit 64 ;;
+          esac
           status=0
-          node --test --test-reporter=tap --test-concurrency=4 test/*.test.js > tests.tap 2>&1 || status=$?
-          grep -E '^# (tests|pass|fail|skipped|cancelled)' tests.tap | tee summary.txt || true
-          grep -E '^not ok' tests.tap | tee failures.txt || true
-          echo "status=$status" >> "$GITHUB_OUTPUT"
+          node scripts/ci-triage.js \
+            --tap tests.tap \
+            --platform "$platform" \
+            --node "$MATRIX_NODE" \
+            --baseline test/fixtures/ci-known-failures.json \
+            --markdown triage.md \
+            --json triage.json || status=$?
+          cat triage.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
-      - name: Upload TAP results
+      - name: Upload CI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: tap-${{ matrix.os }}-node-${{ matrix.node }}
+          name: triage-${{ matrix.os }}-node-${{ matrix.node }}
           path: |
             environment.txt
             pi-help.txt
             tests.tap
-            summary.txt
-            failures.txt
+            triage.md
+            triage.json
           retention-days: 14

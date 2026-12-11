@@ -15,6 +15,7 @@ flowchart LR
 | `npm test` | 默认回归 | 10个核心/清单测试 + `test/test-entrypoints.test.js` |
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
 | `npm run test:journey` | 合成旅程 | `test/skill-journey-acceptance.test.js` |
+| [CI 分级矩阵](ci-matrix.md) | 手动矩阵、TAP 分类与已知失败基线 | `.github/workflows/ci-matrix.yml` |
 | `node --test --test-reporter=tap test/evolved/*.test.js` | 自进化新增的测试 | `test/evolved/` |
 | [结构化优先检查](../AGENTS.md) | 文字段落、列表项、表格单元格≤120码点（跳过frontmatter）、基线只降 | `test/prose-lint.test.js`、`test/docs-prose.test.js` |
 | [无头与自进化测试](evolution.md#测试) | 无头、jobs、循环 | 六个文件 |

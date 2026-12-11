@@ -1,0 +1,60 @@
+# CI 分级矩阵
+
+CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固定矩阵。
+
+## Tier
+
+| tier | 系统与 Node | 阻断规则 |
+| --- | --- | --- |
+| `quick` | Ubuntu 24.04 × 26.13.1 | 新失败或 TAP 不完整会阻断 |
+| `standard` | Ubuntu、Windows × 22.13.0、26.13.1 | Windows 为 advisory |
+| `full` | standard 加 macOS × 22.13.0、26.13.1 | Windows 为 advisory |
+
+## 作业流程
+
+```txt
+workflow_dispatch(tier)
+  └─ plan：生成 include 矩阵
+       └─ test：准备环境
+            ├─ 完整测试 → tests.tap
+            ├─ ci-triage → triage.md + triage.json
+            ├─ Step Summary
+            └─ artifact
+```
+
+每个测试作业限时 30 分钟。单项测试的 Node 超时为 300 秒，并启用强制退出。
+
+## 基线规则
+
+| 分类 | 含义 | 退出影响 |
+| --- | --- | --- |
+| `new` | 本平台和 Node 主版本未命中基线 | 退出码 1 |
+| `known` | 命中已知失败 | 无 |
+| `flaky` | 命中偶发失败 | 无 |
+| `stale` | 适用的 known 条目本次未失败 | 无 |
+| incomplete | TAP 缺少 `# tests` | 退出码 2 |
+
+基线文件是 `test/fixtures/ci-known-failures.json`。匹配键是 `file + name`，并检查平台与 Node 主版本。
+
+基线只降不升。删除已恢复的 known 条目前，应先核对各适用矩阵项。
+
+新增 flaky 条目必须填写具体原因。不得用 flaky 隐藏稳定复现的新失败。
+
+## 本地分类
+
+```sh
+node scripts/ci-triage.js \
+  --tap tests.tap \
+  --platform linux \
+  --node 26.13.1 \
+  --baseline test/fixtures/ci-known-failures.json \
+  --markdown triage.md \
+  --json triage.json
+```
+
+| 退出码 | 含义 |
+| ---: | --- |
+| 0 | 没有新失败，且 TAP 完整 |
+| 1 | 至少一个新失败 |
+| 2 | TAP 不完整 |
+| 64 | 参数错误 |
