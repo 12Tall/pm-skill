@@ -22,6 +22,7 @@ flowchart LR
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
 | 运行配置：提案、确认、撤销、检查 | [运行配置](docs/runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
+| 零依赖stdio MCP：查询项目、受限写入、读取已确认运行配置 | [MCP服务](docs/mcp.md) | 不提供建档、运行配置确认、恢复或结构升级 |
 | 按8种任务类型选择模型、强度或登记命令 | [任务模型](docs/task-models.md) | 首次推荐`recommended`（任意宿主免重配），也可选`team/current`，逐类确认；agent命令无本工具沙箱 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
