@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { planSchedule } from "../src/schedule.js";
@@ -159,7 +159,7 @@ function frozenClockModule(t, generatedAt) {
 
 function runCli(args, options = {}) {
   const nodeArgs = [];
-  if (options.clock) nodeArgs.push("--import", options.clock);
+  if (options.clock) nodeArgs.push("--import", pathToFileURL(options.clock).href);
   nodeArgs.push(scheduleCliPath, ...args);
   return spawnSync(process.execPath, nodeArgs, {
     cwd: repositoryRoot,

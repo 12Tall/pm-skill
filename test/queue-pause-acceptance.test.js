@@ -19,6 +19,8 @@ import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+const LINUX_ONLY_SKIP = process.platform === "linux" ? false : "needs Linux running-task freeze; non-Linux returns CANNOT_PAUSE by design (src/process-freeze.js)";
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const headlessCli = fileURLToPath(
   new URL("../src/headless-cli.js", import.meta.url),
@@ -817,7 +819,7 @@ test("old queue state, never-paused status, run, and jobs retain their previous 
   assertNoPausedAtDeep(readState(queueDir));
 });
 
-test("queued hold/resume stays unchanged while sandbox none and command tasks pause independently", { timeout: 25000 }, async (t) => {
+test("queued hold/resume stays unchanged while sandbox none and command tasks pause independently", { skip: LINUX_ONLY_SKIP, timeout: 25000 }, async (t) => {
   const fixture = createFixture(t, "pm-queue-pause-rejections-");
   const work = join(fixture.root, "work");
   const queueDir = join(fixture.root, "queue");

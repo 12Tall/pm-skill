@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { renderPlanHtml } from "../src/html-view.js";
@@ -186,7 +186,7 @@ function frozenClockModule(t, generatedAt) {
 
 function runHtmlCli(args, options = {}) {
   const nodeArgs = [];
-  if (options.clock) nodeArgs.push("--import", options.clock);
+  if (options.clock) nodeArgs.push("--import", pathToFileURL(options.clock).href);
   nodeArgs.push(htmlCliPath, ...args);
   return spawnSync(process.execPath, nodeArgs, {
     cwd: options.cwd ?? repositoryRoot,

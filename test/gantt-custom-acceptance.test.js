@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { ProjectStore } from "../src/project-store.js";
 
@@ -48,7 +48,7 @@ function frozenClock(directory, instant, index) {
 }
 
 function run(path, args, { clock = null, timeout = 30_000 } = {}) {
-  const nodeArgs = clock === null ? [path, ...args] : ["--import", clock, path, ...args];
+  const nodeArgs = clock === null ? [path, ...args] : ["--import", pathToFileURL(clock).href, path, ...args];
   return spawnSync(process.execPath, nodeArgs, {
     cwd: repositoryRoot,
     encoding: "utf8",

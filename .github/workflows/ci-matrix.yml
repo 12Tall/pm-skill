@@ -54,7 +54,10 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
+          # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；测试改用无符号链接的 RUNNER_TEMP
+          if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
           node --version | tee environment.txt
+          echo "TMPDIR=${TMPDIR:-}" | tee -a environment.txt
           uname -a | tee -a environment.txt
           { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
           head -2 pi-help.txt | tee -a environment.txt

@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -37,7 +37,7 @@ function clockFile(directory, instant, index) {
 }
 
 function run(path, args, { clock = null, timeout = 30_000 } = {}) {
-  const nodeArgs = clock === null ? [path, ...args] : ["--import", clock, path, ...args];
+  const nodeArgs = clock === null ? [path, ...args] : ["--import", pathToFileURL(clock).href, path, ...args];
   return spawnSync(process.execPath, nodeArgs, {
     cwd: root,
     encoding: "utf8",

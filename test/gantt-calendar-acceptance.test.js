@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -90,7 +90,7 @@ function frozenClockModule(directory, generatedAt, index) {
 
 function runProgram(path, args, options = {}) {
   const nodeArgs = [];
-  if (options.clock) nodeArgs.push("--import", options.clock);
+  if (options.clock) nodeArgs.push("--import", pathToFileURL(options.clock).href);
   nodeArgs.push(path, ...args);
   return spawnSync(process.execPath, nodeArgs, {
     cwd: options.cwd ?? repositoryRoot,

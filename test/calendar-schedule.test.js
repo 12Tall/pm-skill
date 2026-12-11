@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { parseWorkCalendar, getUtcIntervals } from "../src/custom-calendar.js";
@@ -177,7 +177,7 @@ test("calendar digest is stable and CLI reads an explicit calendar file", (t) =>
   writeFileSync(file, JSON.stringify(calendar()));
   const clock = join(temp(t), "clock.mjs");
   writeFileSync(clock, "const D=Date;globalThis.Date=class extends D{constructor(...a){super(...(a.length?a:['2027-01-04T00:00:00.000Z']))}static now(){return D.parse('2027-01-04T00:00:00.000Z')}};");
-  const cli = spawnSync(process.execPath, ["--import", clock, scheduleCli, "plan", "--project", directory, "--calendar-file", file, "--points-per-day", "1"], { cwd: root, encoding: "utf8" });
+  const cli = spawnSync(process.execPath, ["--import", pathToFileURL(clock).href, scheduleCli, "plan", "--project", directory, "--calendar-file", file, "--points-per-day", "1"], { cwd: root, encoding: "utf8" });
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(JSON.parse(cli.stdout).calendar, "custom");
 });

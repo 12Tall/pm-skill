@@ -31,6 +31,8 @@ import {
   resumeProcessTree,
 } from "../src/process-freeze.js";
 
+const LINUX_ONLY_SKIP = process.platform === "linux" ? false : "needs Linux running-task freeze; non-Linux returns CANNOT_PAUSE by design (src/process-freeze.js)";
+
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const headlessCli = fileURLToPath(
   new URL("../src/headless-cli.js", import.meta.url),
@@ -523,7 +525,7 @@ test("claimed running-task holds return their actual result instead of BUSY", {
   }
 });
 
-test("a runner failure still accepts manual resume when automatic resume fails", {
+test("a runner failure still accepts manual resume when automatic resume fails", { 
   timeout: 20000,
 }, async (t) => {
   const root = temporaryDirectory(t);
@@ -639,7 +641,7 @@ test("an incomplete freeze rolls back every process stopped by the attempt", {
   );
 });
 
-test("running pi+bwrap hold freezes the full descendant tree, excludes paused time, and still occupies conflicts", { timeout: 20000 }, async (t) => {
+test("running pi+bwrap hold freezes the full descendant tree, excludes paused time, and still occupies conflicts", { skip: LINUX_ONLY_SKIP, timeout: 20000 }, async (t) => {
   const fixture = fakeSandboxFixture(t, { timeoutSeconds: 1 });
   const running = startFixtureRunner(t, fixture);
   const pids = await waitForFixtureStart(fixture, running);
@@ -755,7 +757,7 @@ test("running pi+bwrap hold freezes the full descendant tree, excludes paused ti
   assert.ok(saved.jobs[0].result.durationMs >= 1200);
 });
 
-test("running pi+none hold freezes and resumes the full descendant tree", { timeout: 12000 }, async (t) => {
+test("running pi+none hold freezes and resumes the full descendant tree", { skip: LINUX_ONLY_SKIP, timeout: 12000 }, async (t) => {
   const fixture = fakeSandboxFixture(t, { sandbox: "none" });
   const running = startFixtureRunner(t, fixture);
   const pids = await waitForFixtureStart(fixture, running);
@@ -793,7 +795,7 @@ test("running pi+none hold freezes and resumes the full descendant tree", { time
   assert.equal((await running.result).status, 0);
 });
 
-test("first signal warns once for paused jobs and second signal resumes then terminates them", { timeout: 20000 }, async (t) => {
+test("first signal warns once for paused jobs and second signal resumes then terminates them", { skip: LINUX_ONLY_SKIP, timeout: 20000 }, async (t) => {
   const fixture = fakeSandboxFixture(t);
   const running = startFixtureRunner(t, fixture);
   const pids = await waitForFixtureStart(fixture, running);
@@ -830,7 +832,7 @@ test("first signal warns once for paused jobs and second signal resumes then ter
   );
 });
 
-test("a killed queue runner is detected by the monitor, which resumes the sandbox before restart marks it interrupted", { timeout: 20000 }, async (t) => {
+test("a killed queue runner is detected by the monitor, which resumes the sandbox before restart marks it interrupted", { skip: LINUX_ONLY_SKIP, timeout: 20000 }, async (t) => {
   const fixture = fakeSandboxFixture(t);
   const running = startFixtureRunner(t, fixture);
   const pids = await waitForFixtureStart(fixture, running);

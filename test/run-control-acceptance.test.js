@@ -26,6 +26,9 @@ import {
 } from "../src/run-control.js";
 import { runJobs } from "../src/headless-jobs.js";
 
+const LINUX_ONLY_SKIP = process.platform === "linux" ? false : "needs Linux running-task freeze; non-Linux returns CANNOT_PAUSE by design (src/process-freeze.js)";
+const LINUX_PROC_SKIP = process.platform === "linux" ? false : "needs Linux /proc process start time for PID-reuse detection";
+
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const CLI_PATH = join(REPO_ROOT, "src", "headless-cli.js");
 const IS_LINUX = process.platform === "linux";
@@ -428,7 +431,7 @@ async function waitForStatus(h, ctrlDir, predicate, opts = {}) {
 // Group 1: run 生命周期
 // ============================================================================
 
-test("Group 1.1: run --control-dir hold/resume, closed JSON contracts, duplicate & post-finish INVALID_STATE", async (t) => {
+test("Group 1.1: run --control-dir hold/resume, closed JSON contracts, duplicate & post-finish INVALID_STATE", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidFile = join(h.root, "worker.pid");
@@ -561,7 +564,7 @@ test("Group 1.1: run --control-dir hold/resume, closed JSON contracts, duplicate
   assert.equal(parseCliError(postResume.stderr, "post resume").code, "INVALID_STATE");
 });
 
-test("Group 1.2: pause excludes timeoutSeconds (durationMs tracks total), timeout after resume kills reparented same-session descendant", async (t) => {
+test("Group 1.2: pause excludes timeoutSeconds (durationMs tracks total), timeout after resume kills reparented same-session descendant", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const mainPidFile = join(h.root, "main.pid");
   const grandPidFile = join(h.root, "grand.pid");
@@ -673,7 +676,7 @@ setInterval(() => {}, 1000);
   assert.equal(endSnap.jobs[0].reason, "timeout");
 });
 
-test("Group 1.3a: run 1st SIGINT with paused task warns once, keeps paused, resume completes with exit 0", async (t) => {
+test("Group 1.3a: run 1st SIGINT with paused task warns once, keeps paused, resume completes with exit 0", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidFile = join(h.root, "w.pid");
@@ -770,7 +773,7 @@ test("Group 1.3b: run 1st SIGTERM without paused task aborts immediately with ex
   assert.equal(snap.jobs[0].reason, "stopped");
 });
 
-test("Group 1.3c: run 2nd SIGINT resumes and kills paused task + same-session descendant, records stopped, exits 2", async (t) => {
+test("Group 1.3c: run 2nd SIGINT resumes and kills paused task + same-session descendant, records stopped, exits 2", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const mainPidFile = join(h.root, "main.pid");
   const grandPidFile = join(h.root, "grand.pid");
@@ -858,7 +861,7 @@ setInterval(() => {}, 1000);
   assert.equal(snap.jobs[0].reason, "stopped");
 });
 
-test("Group 1.4a: runner SIGKILL while paused auto-SIGCONTs worker (does not kill), control status reports interrupted read-only", async (t) => {
+test("Group 1.4a: runner SIGKILL while paused auto-SIGCONTs worker (does not kill), control status reports interrupted read-only", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const pidFile = join(h.root, "w.pid");
   const tickFile = join(h.root, "w.ticks");
@@ -942,7 +945,7 @@ const timer = setInterval(() => {
   assert.equal(parseCliError(hRes.stderr, "hold after kill").code, "INVALID_STATE");
 });
 
-test("Group 1.4b: runner SIGKILL during freeze-in-progress window leaves no T-state process and client exits promptly", async (t) => {
+test("Group 1.4b: runner SIGKILL during freeze-in-progress window leaves no T-state process and client exits promptly", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const pidFile = join(h.root, "w.pid");
   const helperPidFile = join(h.root, "helper.pid");
@@ -1053,7 +1056,7 @@ const timer = setInterval(() => {
   assert.equal(isPidStopped(workerPid), false);
 });
 
-test("Group 1.5: worker exiting/dying while paused removes pausedAt and records terminal state", async (t) => {
+test("Group 1.5: worker exiting/dying while paused removes pausedAt and records terminal state", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidFile = join(h.root, "w.pid");
@@ -1101,7 +1104,7 @@ test("Group 1.5: worker exiting/dying while paused removes pausedAt and records 
 // Group 2: 暂停范围与并发隔离
 // ============================================================================
 
-test("Group 2.1: freezes new-pgid descendant & reparented same-session child, does NOT freeze detached-session daemon", async (t) => {
+test("Group 2.1: freezes new-pgid descendant & reparented same-session child, does NOT freeze detached-session daemon", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const mainPidFile = join(h.root, "main.pid");
   const pgidPidFile = join(h.root, "pgid.pid");
@@ -1284,7 +1287,7 @@ const timer = setInterval(() => {
   assert.equal(exit.code, 0, exit.stderr);
 });
 
-test("Group 2.2: jobs pausing one task does not stall sibling concurrent task", async (t) => {
+test("Group 2.2: jobs pausing one task does not stall sibling concurrent task", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidA = join(h.root, "a.pid");
@@ -1547,7 +1550,7 @@ test("Group 3.1a: unstarted waiting <-> held does not consume concurrency slot o
   assert.equal(exit.code, 0, exit.stderr);
 });
 
-test("Group 3.1b: running paused job continues occupying concurrency slot", async (t) => {
+test("Group 3.1b: running paused job continues occupying concurrency slot", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pid1 = join(h.root, "p1.pid");
@@ -1756,7 +1759,7 @@ if (!existsSync(r2Flag)) {
   void ticksA;
 });
 
-test("Group 3.3: --stop-on-fail with paused job warns once, marks unstarted waiting/held stopped (not in results.jsonl), accepts resume", async (t) => {
+test("Group 3.3: --stop-on-fail with paused job warns once, marks unstarted waiting/held stopped (not in results.jsonl), accepts resume", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidPause = join(h.root, "pause.pid");
@@ -1862,7 +1865,7 @@ const t = setInterval(() => {
   assert.equal(finalSnap.jobs.find((j) => j.name === "slow-pause").state, "done");
 });
 
-test("Group 3.4: --max-time terminates running & paused tasks, marks waiting/held stopped (not in results.jsonl), stoppedBy max-time", async (t) => {
+test("Group 3.4: --max-time terminates running & paused tasks, marks waiting/held stopped (not in results.jsonl), stoppedBy max-time", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pidP = join(h.root, "p.pid");
@@ -1939,7 +1942,7 @@ test("Group 3.4: --max-time terminates running & paused tasks, marks waiting/hel
   );
 });
 
-test("Group 3.5: jobs double Ctrl-C semantics (1st with paused resumes -> exit 2 stoppedBy signal; 1st with only held aborts; 2nd kills paused)", async (t) => {
+test("Group 3.5: jobs double Ctrl-C semantics (1st with paused resumes -> exit 2 stoppedBy signal; 1st with only held aborts; 2nd kills paused)", { skip: LINUX_ONLY_SKIP }, async (t) => {
   // Subcase A: 1st SIGINT with paused + active + waiting + held; resume finishes -> stoppedBy: "signal", exit 2
   await t.test("1st SIGINT with paused job keeps paused, lets active finish, marks unstarted stopped, resume finishes with exit 2", async (t2) => {
     const h = createHarness(t2);
@@ -2464,7 +2467,7 @@ test("Group 4.1: symlink, bidirectional overlap, foreign file, corrupt/unsupport
   );
 });
 
-test("Group 4.2: active lock conflict returns BUSY before outDir/--out creation; restart after SIGKILL rotates runId, resets controlVersion, cleans requests/responses", async (t) => {
+test("Group 4.2: active lock conflict returns BUSY before outDir/--out creation; restart after SIGKILL rotates runId, resets controlVersion, cleans requests/responses", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pid1 = join(h.root, "w1.pid");
@@ -2707,7 +2710,7 @@ test("Group 4.3: stale runId request returns STALE_CONTROL and does not affect n
   assert.equal((await proc2.exitPromise).code, 0);
 });
 
-test("Group 4.4: PID reuse (same alive PID, different startTime) detected as interrupted; hold/resume return INVALID_STATE; restart allowed", async (t) => {
+test("Group 4.4: PID reuse (same alive PID, different startTime) detected as interrupted; hold/resume return INVALID_STATE; restart allowed", { skip: LINUX_PROC_SKIP }, async (t) => {
   const h = createHarness(t);
   const workerScript = createTickWorkerScript(h);
   const pid1 = join(h.root, "w1.pid");
@@ -2802,7 +2805,7 @@ test("Group 4.4: PID reuse (same alive PID, different startTime) detected as int
   forceKillPid(decoy.pid);
 });
 
-test("Group 4.5: partial resume failure (with pausedAt) returns CANNOT_PAUSE, preserves pausedAt & warnings[] with PID/startTime, retry resume succeeds", async (t) => {
+test("Group 4.5: partial resume failure (with pausedAt) returns CANNOT_PAUSE, preserves pausedAt & warnings[] with PID/startTime, retry resume succeeds", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const h = createHarness(t);
   const mainPidFile = join(h.root, "main.pid");
   const childPidFile = join(h.root, "child.pid");
@@ -2964,7 +2967,7 @@ const t = setInterval(() => {
   assert.equal(readFileSync(outFile, "utf8").trim(), "partial-resume-recovered");
 });
 
-test("Group 4.6: freeze failure + rollback resume failure (no pausedAt) returns CANNOT_PAUSE, omits pausedAt, records warnings[], preserves timeoutSeconds, and allows retry control resume without pausedAt", async (t) => {
+test("Group 4.6: freeze failure + rollback resume failure (no pausedAt) returns CANNOT_PAUSE, omits pausedAt, records warnings[], preserves timeoutSeconds, and allows retry control resume without pausedAt", { skip: LINUX_ONLY_SKIP }, async (t) => {
   const preloadCode = `import { existsSync, readFileSync } from "node:fs";
 const cfgPath = process.env.PM_TEST_KILL_FAULT_FILE;
 if (cfgPath) {

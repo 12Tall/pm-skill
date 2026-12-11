@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NON_UTF8_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -481,7 +482,7 @@ function expectedSnapshotEntries(tree) {
   }));
 }
 
-test("readRepoSnapshot returns the closed v1 commit shape with real Git kinds, blob sizes, hostile names, invalid UTF-8 escaping, and byte order", async (t) => {
+test("readRepoSnapshot returns the closed v1 commit shape with real Git kinds, blob sizes, hostile names, invalid UTF-8 escaping, and byte order", { skip: NON_UTF8_SKIP }, async (t) => {
   const fixture = makeRichRepository(t);
   const expected = expectedSnapshotEntries(fixture.tree);
   const { readRepoSnapshot } = await import(REPO_SNAPSHOT_URL);
@@ -529,7 +530,7 @@ test("readRepoSnapshot returns the closed v1 commit shape with real Git kinds, b
   }
 });
 
-test("exclude paths are literal segment-bounded repository paths, affect commit entries, and count each excluded entry once", async (t) => {
+test("exclude paths are literal segment-bounded repository paths, affect commit entries, and count each excluded entry once", { skip: NON_UTF8_SKIP }, async (t) => {
   const fixture = makeRichRepository(t);
   const { readRepoSnapshot } = await import(REPO_SNAPSHOT_URL);
   const snapshot = await readRepoSnapshot({

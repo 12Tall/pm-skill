@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NON_UTF8_SKIP } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -463,7 +464,7 @@ test("repo validates the Git worktree root, commit refs, leading-dash refs, and 
   assert.deepEqual(readdirSync(outputRoot), []);
 });
 
-test("default repo export needs no plan database, reports exact metadata, reads the commit rather than the worktree, and leaks no content or Git metadata", (t) => {
+test("default repo export needs no plan database, reports exact metadata, reads the commit rather than the worktree, and leaks no content or Git metadata", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = initializeRepository(t, "repo <header> \u202E");
   const contentSentinel = "CLI-FILE-CONTENT-MUST-NOT-LEAK";
   writeRepoFile(fixture, "tracked-deleted.txt", contentSentinel);

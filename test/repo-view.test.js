@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NON_UTF8_SKIP } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -341,7 +342,7 @@ function pageHarness(script) {
   };
 }
 
-test("readRepoSnapshot returns the exact pinned v1 shape, kinds, sizes, escaped invalid bytes, and byte order", (t) => {
+test("readRepoSnapshot returns the exact pinned v1 shape, kinds, sizes, escaped invalid bytes, and byte order", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t);
   const beforeEntries = readdirSync(fixture.repository).sort();
   const snapshot = readRepoSnapshot({ projectDir: fixture.repository });
@@ -399,7 +400,7 @@ test("readRepoSnapshot returns the exact pinned v1 shape, kinds, sizes, escaped 
   assert.equal(old.entries.some(({ path }) => path === "vendor/module"), false);
 });
 
-test("segment exclusions apply to commit entries and both sides of worktree renames without matching similar names", (t) => {
+test("segment exclusions apply to commit entries and both sides of worktree renames without matching similar names", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-exclude-");
   git(fixture.repository, ["mv", "docs/guide.md", "moved-guide.md"], {
     env: fixture.env,
@@ -442,7 +443,7 @@ test("segment exclusions apply to commit entries and both sides of worktree rena
   }
 });
 
-test("worktree status preserves porcelain columns and rename sources", (t) => {
+test("worktree status preserves porcelain columns and rename sources", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-status-");
   git(fixture.repository, ["mv", "README", "RENAMED"], { env: fixture.env });
   writeFileSync(join(fixture.repository, "src", "app.JS"), "modified\n", "utf8");
@@ -484,7 +485,7 @@ test("worktree status preserves porcelain columns and rename sources", (t) => {
   );
 });
 
-test("snapshot validation reports repository, ref, Git, and exclusion failures with contracted codes", (t) => {
+test("snapshot validation reports repository, ref, Git, and exclusion failures with contracted codes", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-errors-");
   const nonGit = temporaryDirectory(t, "pm-repo-non-git-");
   assert.throws(
@@ -788,7 +789,7 @@ test("renderer rejects malformed closed shapes and accepts empty commits", () =>
   );
 });
 
-test("CLI help lists both commands and repo export writes exact metadata, mode 0600, replaceable output, and no database", (t) => {
+test("CLI help lists both commands and repo export writes exact metadata, mode 0600, replaceable output, and no database", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-cli-");
   for (const args of [["--help"], ["help"], ["repo", "--help"], ["export", "--help"]]) {
     const result = runCli(args, { env: fixture.env });
@@ -842,7 +843,7 @@ test("CLI help lists both commands and repo export writes exact metadata, mode 0
   assert.equal(lstatSync(output).mode & 0o777, 0o600);
 });
 
-test("CLI clears inherited GIT_TRACE for gitIgnored in both repo and export", async (t) => {
+test("CLI clears inherited GIT_TRACE for gitIgnored in both repo and export", { skip: NON_UTF8_SKIP }, async (t) => {
   const fixture = createRepository(t, "pm-repo-cli-trace-");
   const { ProjectStore } = await import("../src/project-store.js");
   ProjectStore.initialize(fixture.repository, {
@@ -884,7 +885,7 @@ test("CLI clears inherited GIT_TRACE for gitIgnored in both repo and export", as
   }
 });
 
-test("CLI supports ref, repeated excludes, worktree, relative output, and command-specific overwrite markers", (t) => {
+test("CLI supports ref, repeated excludes, worktree, relative output, and command-specific overwrite markers", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-cli-options-");
   writeFileSync(join(fixture.repository, "docs2", "keep.md"), "changed\n", "utf8");
   writeFileSync(join(fixture.repository, "untracked.txt"), "new\n", "utf8");
@@ -937,7 +938,7 @@ test("CLI supports ref, repeated excludes, worktree, relative output, and comman
   assert.equal(readFileSync(repoMarked, "utf8").includes("\nkeep"), false);
 });
 
-test("CLI emits contracted errors without output files or Git stderr", (t) => {
+test("CLI emits contracted errors without output files or Git stderr", { skip: NON_UTF8_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-repo-cli-errors-");
   const nonGit = temporaryDirectory(t, "pm-repo-cli-non-git-");
   const output = join(fixture.parent, "failure.html");

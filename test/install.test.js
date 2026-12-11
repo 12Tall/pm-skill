@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { NON_UTF8_SKIP } from "./fs-capabilities.js";
 import { createHash } from "node:crypto";
 import fs, {
   chmodSync,
@@ -695,7 +696,7 @@ test("malformed manifests are NOT_INSTALLED while valid manifest damage is MODIF
   assert.deepEqual(treeSnapshot(destination), before);
 });
 
-test("verify is read-only and reports non-UTF-8 extra names without following them", (t) => {
+test("verify is read-only and reports non-UTF-8 extra names without following them", { skip: NON_UTF8_SKIP }, (t) => {
   if (process.platform === "win32") {
     t.skip("raw non-UTF-8 path bytes are a POSIX fixture");
     return;
