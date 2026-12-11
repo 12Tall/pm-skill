@@ -1,0 +1,22 @@
+{
+  "AGENTS.md": 3,
+  "README.md": 2,
+  "SKILL.md": 2,
+  "docs/compaction-limit.md": 4,
+  "docs/evidence-binding.md": 1,
+  "docs/evidence-inventory.md": 3,
+  "docs/expert-use.md": 16,
+  "docs/headless.md": 6,
+  "docs/host-protocol.md": 5,
+  "docs/html-demo.md": 2,
+  "docs/improvement-preview.md": 2,
+  "docs/node-dispatch.md": 3,
+  "docs/preflight.md": 1,
+  "docs/project-database.md": 1,
+  "docs/runtime-onboarding.md": 2,
+  "docs/schedule.md": 3,
+  "docs/schema-upgrade.md": 2,
+  "docs/scope-baseline.md": 1,
+  "docs/task-models.md": 2,
+  "docs/ux-task.md": 1
+}
