@@ -95,7 +95,7 @@ node src/project-cli.js kind-apply --project /project \
 | 代码 | 只校验、预览和按用户确认写入 |
 | 三个命令 | 都不联网、不调用模型、不派工 |
 | `kind-apply` | 不采用提案 |
-| 合同 | [T-085](tasks/085-kind-proposal.md) |
+| 合同 | [T-085][h-085-kind-proposal] |
 
 ```mermaid
 flowchart LR
@@ -226,3 +226,5 @@ flowchart TD
 | `KIND_NOT_HEADLESS` | 类型配置为`host`/`advisor`，或与显式CLI冲突 |
 | `AGENT_MODE_UNSUPPORTED` | 登记命令没有所选模式 |
 | `SANDBOX_UNSUPPORTED` | 登记命令被要求使用`bwrap` |
+
+[h-085-kind-proposal]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/085-kind-proposal.md

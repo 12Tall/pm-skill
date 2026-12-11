@@ -69,8 +69,10 @@ node $B restore --project /绝对路径/我的项目 --file /路径/old.sqlite -
 
 备份与原库一样敏感。输出的`gitIgnored`为`false`时，备份可能被提交到Git。
 
-契约：[T-032](tasks/032-backup-restore.md)。测试：
+契约：[T-032][h-032-backup-restore]。测试：
 
 ```sh
 node --test test/backup.test.js test/backup-acceptance.test.js
 ```
+
+[h-032-backup-restore]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/032-backup-restore.md

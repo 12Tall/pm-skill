@@ -43,8 +43,10 @@ sha256sum -c SHA256SUMS && tar -xzf pm-skill-nightly-*.tar.gz
 | 有标签但没有release | 人工核对该标签，工作流不会覆盖它 |
 | 发布后核对失败 | release已公开但任务标为失败；人工检查资产 |
 
-契约：[T-035](tasks/035-nightly.md)。测试：
+契约：[T-035][h-035-nightly]。测试：
 
 ```sh
 node --test test/nightly.test.js test/nightly-acceptance.test.js
 ```
+
+[h-035-nightly]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/035-nightly.md

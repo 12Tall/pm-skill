@@ -27,7 +27,7 @@ flowchart LR
   C -.用户撤回.-> R[workload.revoke]
 ```
 
-写入用`apply`批次（[格式](project-database.md#原子变更批次)，[完整字段](tasks/003-weighted-progress.md)）。以下ID与内容须替换，不是真实批准：
+写入用`apply`批次（[格式](project-database.md#原子变更批次)，[完整字段][h-003-weighted-progress]）。以下ID与内容须替换，不是真实批准：
 
 ```jsonl
 {"op":"workload.propose","id":"W-EXAMPLE","nodeId":"TASK-EXAMPLE","points":3,"rationale":"相对工作量建议，说明实现、测试及联调范围"}
@@ -122,4 +122,8 @@ node src/project-cli.js progress --project "$PROJECT" --root DEMO-ROOT
 | 溢出 | 有代码保护，未做动态溢出测试 |
 | 安全 | 本地审计，不是沙箱 |
 
-验收证据：[T-003报告](reports/003-weighted-progress.md)。
+验收证据：[T-003报告][h-reports-003-weighted-progress]。
+
+[h-003-weighted-progress]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/003-weighted-progress.md
+
+[h-reports-003-weighted-progress]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/reports/003-weighted-progress.md

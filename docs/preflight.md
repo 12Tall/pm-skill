@@ -1,6 +1,6 @@
 # 声明预检CLI
 
-`src/preflight-cli.js`是4个纯数据模块的薄CLI：只读一个你指定的JSON文件，调用既有API，输出其返回值。契约：[T-080](tasks/080-preflight-cli.md)。
+`src/preflight-cli.js`是4个纯数据模块的薄CLI：只读一个你指定的JSON文件，调用既有API，输出其返回值。契约：[T-080][h-080-preflight-cli]。
 
 ```mermaid
 flowchart LR
@@ -82,3 +82,5 @@ node src/preflight-cli.js <inventory|handoff|host|expert> --action ACTION --file
 | 宿主协议 | [宿主协议](host-protocol.md) |
 | UX协议 | [UX协议](expert-use.md) |
 | 测试 | `test/preflight-cli.test.js` |
+
+[h-080-preflight-cli]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/080-preflight-cli.md

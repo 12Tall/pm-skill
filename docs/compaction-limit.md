@@ -222,10 +222,10 @@ flowchart LR
 
 | 契约 | 文档 |
 | --- | --- |
-| T-029 | [压缩上限](tasks/029-compaction-limit.md) |
-| T-066 | [Antigravity压缩](tasks/066-antigravity-compaction.md) |
-| T-067 | [Claude压缩](tasks/067-claude-compaction.md) |
-| T-072 | [pi窗口](tasks/072-pi-window.md) |
+| T-029 | [压缩上限][h-029-compaction-limit] |
+| T-066 | [Antigravity压缩][h-066-antigravity-compaction] |
+| T-067 | [Claude压缩][h-067-claude-compaction] |
+| T-072 | [pi窗口][h-072-pi-window] |
 
 测试：
 
@@ -243,3 +243,11 @@ node --test test/claude-compaction.test.js test/claude-compaction-acceptance.tes
 | Claude Code 2.1.339 | Linux非交互模式手工核验 | 窗口设为10万token、百分比70时约6万触发 |
 | ├─&nbsp;累计上限 | 自动与手动累计5次 | 第6次被取消、提醒并保存现场 |
 | └─&nbsp;新session | 按提示 | 恢复 |
+
+[h-029-compaction-limit]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/029-compaction-limit.md
+
+[h-066-antigravity-compaction]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/066-antigravity-compaction.md
+
+[h-067-claude-compaction]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/067-claude-compaction.md
+
+[h-072-pi-window]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/072-pi-window.md

@@ -2,7 +2,7 @@
 
 | Module | Contract | API style |
 | --- | --- | --- |
-| `src/expert-use.js` | [`docs/tasks/012-expert-use-protocol.md`](tasks/012-expert-use-protocol.md) | four synchronous APIs |
+| `src/expert-use.js` | [`docs/tasks/012-expert-use-protocol.md`][h-012-expert-use-protocol] | four synchronous APIs |
 
 ```js
 validateExpertRequest(value)
@@ -248,3 +248,5 @@ node --test --test-reporter=tap test/expert-use.test.js test/expert-use-acceptan
 | └─&nbsp;outside this slice | natural-language matching; real content loading; identity/isolation |
 | └─&nbsp;outside this slice | concurrent consumption; dispatch lifecycle; revocation behavior |
 | └─&nbsp;outside this slice | UX scoring; business acceptance |
+
+[h-012-expert-use-protocol]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/012-expert-use-protocol.md

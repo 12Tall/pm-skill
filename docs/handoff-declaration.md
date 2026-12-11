@@ -62,7 +62,7 @@
 | `execution` | `null`或`{current,inherited}`；当前收据和结果即使产品命令数为0也必需 |
 | `inventory` | `null`或完整T013声明；非空值仍受T013自身更窄的深度8、20000节点等规则约束 |
 
-完整字段、关系和诊断定义见[T015设计契约](designs/015-handoff-declaration.md)。
+完整字段、关系和诊断定义见[T015设计契约][h-015-handoff-declaration]。
 
 ## 数据与错误规则
 
@@ -155,3 +155,5 @@ blocked
 ```
 
 草稿被阻塞是预期行为：它不会把模板冒充为已完成、已有证据或已获批准的交接。
+
+[h-015-handoff-declaration]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/designs/015-handoff-declaration.md

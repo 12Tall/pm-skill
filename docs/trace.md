@@ -75,9 +75,11 @@ const unused = unusedInputs(projectDir, { kind: "observation" });
 | `UNSUPPORTED_SCHEMA_VERSION` | 计划库或已存在的可选扩展版本不支持 |
 | 其它计划库错误码 | 路径、状态或数据库结构不合法 |
 
-契约：[T-046](tasks/046-trace.md)。测试：
+契约：[T-046][h-046-trace]。测试：
 
 ```sh
 node --test test/trace.test.js test/trace-acceptance.test.js
 npm test
 ```
+
+[h-046-trace]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/046-trace.md

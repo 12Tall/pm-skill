@@ -79,8 +79,10 @@ node /绝对路径/pm-skill/src/html-cli.js export --project /绝对路径/我�
 | 数据库ER | [数据库ER网页](er-view.md) |
 | 甘特 | [甘特网页](gantt-view.md) |
 
-契约：[T-030](tasks/030-html-task-view.md)。测试：
+契约：[T-030][h-030-html-task-view]。测试：
 
 ```sh
 node --test test/html-view.test.js test/html-view-acceptance.test.js test/html-cli-acceptance.test.js
 ```
+
+[h-030-html-task-view]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/030-html-task-view.md

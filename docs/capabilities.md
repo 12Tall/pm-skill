@@ -55,11 +55,11 @@
 
 | 补齐设计 | 内容 | 状态 |
 | --- | --- | --- |
-| [设计文档](designs/079-capability-completion.md) | 基线9行缺口的方案、验收条件与建议顺序 | 以下表为准 |
+| [设计文档][h-079-capability-completion] | 基线9行缺口的方案、验收条件与建议顺序 | 以下表为准 |
 | A | 日历 | 已实施 |
 | B | 语义类型提案，有限交付 | 已实施 |
-| C1 | 共享运行控制器，[T-086](tasks/086-shared-run-control.md) | 已实施 |
-| C2 | Linux cgroup v2，[T-087](tasks/087-cgroup-v2-pause.md) | 已实施 |
+| C1 | 共享运行控制器，[T-086][h-086-shared-run-control] | 已实施 |
+| C2 | Linux cgroup v2，[T-087][h-087-cgroup-v2-pause] | 已实施 |
 | F | 只读预检CLI | 已实施 |
 | 其余（含C3） | — | 尚未实施 |
 
@@ -125,3 +125,9 @@ sequenceDiagram
 | 自定义命令 | 会写入计划库并可能进入备份；不要放密钥；`{prompt}`可能出现在进程参数中，stdin可避免 |
 | 支持程度 | pi与Claude Code只按现有记录说明；其它智能体可配置但未实测 |
 | 兼容性 | 旧技能读不了v3；v3配置本身不会自动启用任何宿主的压缩适配 |
+
+[h-079-capability-completion]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/designs/079-capability-completion.md
+
+[h-086-shared-run-control]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/086-shared-run-control.md
+
+[h-087-cgroup-v2-pause]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/087-cgroup-v2-pause.md

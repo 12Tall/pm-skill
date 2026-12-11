@@ -51,8 +51,10 @@ node src/advisor-cli.js run --request request.json --approve 预览给出的dige
 | `INVALID_OUTPUT` / `STALE_OUTPUT` | 回复不合格式（包括命令输出被截断） / 与本次请求不符 |
 | `OUTPUT_EXISTS` | `--out`须是新文件 |
 
-契约：[T-039](tasks/039-claude-advisor.md)。测试：
+契约：[T-039][h-039-claude-advisor]。测试：
 
 ```sh
 node --test test/advisor.test.js test/advisor-acceptance.test.js
 ```
+
+[h-039-claude-advisor]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/039-claude-advisor.md

@@ -105,7 +105,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 用Markdown或终端文字查看、展示计划 | [树形表格](docs/tree-table.md)；贴到外面前检查私人信息与`@名字` |
 | 用网页查看或展示计划 | [HTML任务视图](docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](docs/repo-view.md)；用户要求时才加`--worktree` |
-| 完整闭合字段 | [计划树契约](docs/tasks/002-project-database.md)、[工作量契约](docs/tasks/003-weighted-progress.md) |
+| 完整闭合字段 | [计划树契约][h-002-project-database]、[工作量契约][h-003-weighted-progress] |
 | 备份或恢复计划数据库 | [备份与恢复](docs/backup.md)；`restore --replace`须用户明确同意 |
 | 检查或升级数据库结构 | [结构版本升级](docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 派子智能体、多任务、循环 | [无头子智能体](docs/headless.md) |
@@ -246,7 +246,7 @@ propose（附理由）─► 展示候选与范围 ─► 用户真实同意 ─
 | 100% | 不替代整体验收，不含未登记需求 |
 | 其它项目 | 先确认口径；不继承本仓库的估计、批准或问题ID |
 
-详见[工作量协议](docs/workload.md)、[T-003契约](docs/tasks/003-weighted-progress.md)。
+详见[工作量协议](docs/workload.md)、[T-003契约][h-003-weighted-progress]。
 
 ## 执行中插入新任务
 
@@ -385,3 +385,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 ```
 
 不用未验收候选冒充实现；不自动安装/调用专家；不扩展宿主权限。
+
+[h-002-project-database]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/002-project-database.md
+
+[h-003-weighted-progress]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/003-weighted-progress.md

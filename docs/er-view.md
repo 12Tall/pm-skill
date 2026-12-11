@@ -61,8 +61,10 @@ node /绝对路径/pm-skill/src/html-cli.js er --db /路径/app.sqlite --out /�
 | --- | --- |
 | Node 22.13.0 | 自带SQLite没有FTS、R-Tree模块：这类虚拟表显示“列未知”，其影子表（如`docs_data`）按普通表显示，可用`--exclude`去掉 |
 
-契约：[T-033](tasks/033-html-er-view.md)。测试：
+契约：[T-033][h-033-html-er-view]。测试：
 
 ```sh
 node --test test/er-view.test.js test/er-view-acceptance.test.js test/er-cli-acceptance.test.js
 ```
+
+[h-033-html-er-view]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/033-html-er-view.md

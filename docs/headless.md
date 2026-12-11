@@ -16,8 +16,8 @@ flowchart LR
 
 | 类别 | 参考 |
 | --- | --- |
-| 接口契约 | [T-026](tasks/026-headless-evolution.md)、[T-027](tasks/027-general-headless.md) |
-| └─&nbsp;接口契约 | [T-062](tasks/062-any-agent.md)、[T-086](tasks/086-shared-run-control.md) |
+| 接口契约 | [T-026][h-026-headless-evolution]、[T-027][h-027-general-headless] |
+| └─&nbsp;接口契约 | [T-062][h-062-any-agent]、[T-086][h-086-shared-run-control] |
 | 派工思路 | [nagi-studio/skills team](https://github.com/nagi-studio/skills/tree/main/skills/rookie/team)（MIT） |
 
 ## 选哪种
@@ -175,7 +175,7 @@ systemd-run --user --scope -p Delegate=yes bash
 | 安全：控制目录及内部文件 | 禁用符号链接；不得与`cwd`/`--out`/`--out-dir`重叠或含异物 |
 | └─&nbsp;校验顺序 | 路径校验与锁早于`outDir`创建和`--out`落盘 |
 
-契约：[T-086](tasks/086-shared-run-control.md)、[T-087](tasks/087-cgroup-v2-pause.md)。
+契约：[T-086][h-086-shared-run-control]、[T-087][h-087-cgroup-v2-pause]。
 
 ## `queue`：运行中插入任务
 
@@ -272,9 +272,9 @@ node $H queue decide --dir /tmp/q1 --job urgent --action after
 | --- | --- |
 | 输出 | `DIR/out/` |
 | 状态 | `DIR/state.json` |
-| T-037 | [任务队列](tasks/037-task-queue.md) |
-| T-070 | [队列暂停](tasks/070-queue-pause.md) |
-| T-077 | [更多暂停](tasks/077-pause-more.md) |
+| T-037 | [任务队列][h-037-task-queue] |
+| T-070 | [队列暂停][h-070-queue-pause] |
+| T-077 | [更多暂停][h-077-pause-more] |
 
 ### 有余量时自动并行
 
@@ -302,7 +302,7 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 接口的真实剩余额度 | 查不到；只按已发生的成功和失败推断 |
 | 不写`auto` | 与以前相同，默认1个 |
 
-契约：[T-038](tasks/038-auto-concurrency.md)。
+契约：[T-038][h-038-auto-concurrency]。
 
 ## 结果
 
@@ -370,3 +370,21 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 示例`my-agent` | 虚构工具；参数须查其自身文档 |
 | `--repeat 0` | 持续消耗额度，直到手动停止 |
 | 需要上限 | 加`--max-time` |
+
+[h-026-headless-evolution]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/026-headless-evolution.md
+
+[h-027-general-headless]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/027-general-headless.md
+
+[h-062-any-agent]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/062-any-agent.md
+
+[h-086-shared-run-control]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/086-shared-run-control.md
+
+[h-087-cgroup-v2-pause]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/087-cgroup-v2-pause.md
+
+[h-037-task-queue]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/037-task-queue.md
+
+[h-070-queue-pause]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/070-queue-pause.md
+
+[h-077-pause-more]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/077-pause-more.md
+
+[h-038-auto-concurrency]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/038-auto-concurrency.md

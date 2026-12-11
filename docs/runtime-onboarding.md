@@ -6,7 +6,7 @@
 
 | 要求 | 值 |
 | --- | --- |
-| Node.js | ≥ 22.13.0，无需`npm install`；验证范围见[T-004](reports/004-node-compatibility.md) |
+| Node.js | ≥ 22.13.0，无需`npm install`；验证范围见[T-004][h-004-node-compatibility] |
 | 宿主 | 能运行Node并读取SKILL.md；核心不依赖pi SDK |
 | 已验证 | 仅下面两节所列的流程；不是完整宿主适配 |
 | 未测 | 见[未测范围](#未测范围)；pi 1.8.0与Claude Code 2.1.340的自动发现和派工已通过，不列为未测 |
@@ -208,3 +208,5 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 窗口未知 | 标记`needsWindow`并暂按100万计算 |
 | 生效条件与风险 | 见[默认100万的限制](compaction-limit.md#默认100万的限制) |
 | 三者以外宿主 | 未实现；不因v3配置而自动获得 |
+
+[h-004-node-compatibility]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/reports/004-node-compatibility.md

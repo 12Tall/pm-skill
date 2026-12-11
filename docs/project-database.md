@@ -28,7 +28,7 @@ flowchart LR
 | 链接 | 根目录别名可用；`.pm`/数据库的符号链接、数据库硬链接被拒绝 |
 | revision | 项目与运行配置各自独立，不能混用 |
 | Git | 先确认忽略`.pm/`；CLI不代改；数据库、批次、会话、日志不提交 |
-| Node.js | ≥ 22.13.0，无外部依赖；验证范围见[T-004](reports/004-node-compatibility.md) |
+| Node.js | ≥ 22.13.0，无外部依赖；验证范围见[T-004][h-004-node-compatibility] |
 
 ## 建档与读取
 
@@ -195,7 +195,7 @@ flowchart LR
 
 | 保存依赖验证 | 入口 |
 | --- | --- |
-| 契约 | [T-040](tasks/040-dependency-store.md) |
+| 契约 | [T-040][h-040-dependency-store] |
 | 测试 | `node --test test/dependency-store.test.js test/dependency-store-acceptance.test.js` |
 
 ## 负责人
@@ -220,7 +220,7 @@ flowchart LR
 | 没有 | 工时、费用、排期 |
 | 旧版本技能 | 能打开保存过负责人的库，但不检查也不显示负责人 |
 
-契约：[T-042](tasks/042-owners.md)。测试：`node --test test/owner-store.test.js test/owner-store-acceptance.test.js`。
+契约：[T-042][h-042-owners]。测试：`node --test test/owner-store.test.js test/owner-store-acceptance.test.js`。
 
 ## 计划节点的任务类型
 
@@ -336,7 +336,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 
 | 操作 | 契约 |
 | --- | --- |
-| `input.add` `fact.set` `question.add` `question.answer` `node.add` `node.update` `project.update` | [T-002](tasks/002-project-database.md) |
+| `input.add` `fact.set` `question.add` `question.answer` `node.add` `node.update` `project.update` | [T-002][h-002-project-database] |
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 | `owner.set` `owner.clear` | [负责人](#负责人) |
@@ -414,3 +414,11 @@ node src/project-cli.js brief --project /path/to/empty-project --limit 30
 | --- |
 | 删除节点/输入、跨库移动、历史回放恢复 |
 | 工期、风险评级、自动提醒等 |
+
+[h-004-node-compatibility]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/reports/004-node-compatibility.md
+
+[h-040-dependency-store]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/040-dependency-store.md
+
+[h-042-owners]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/042-owners.md
+
+[h-002-project-database]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/002-project-database.md

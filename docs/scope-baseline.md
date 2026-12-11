@@ -38,5 +38,7 @@ node $SK/baseline-cli.js compare --project /绝对路径/我的项目 --baseline
 
 | 验证 | 入口 |
 | --- | --- |
-| 契约 | [T-044](tasks/044-scope-baseline.md) |
+| 契约 | [T-044][h-044-scope-baseline] |
 | 测试 | `node --test test/scope-baseline.test.js test/scope-baseline-acceptance.test.js` |
+
+[h-044-scope-baseline]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/044-scope-baseline.md

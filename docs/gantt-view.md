@@ -75,8 +75,14 @@ $$v_{work}=v_{all}\times\frac{7}{5} \qquad \text{工期}=\frac{\text{点数}}{v_
 
 自定义模式的说明文字显示“自定义日历”、顶层时区、摘要前12位和`X 点/标准工作日`；未指定速度时显示“未指定”。估算仍只用于页面，不写回计划库。
 
-契约：[T-036](tasks/036-html-gantt.md)、[T-075](tasks/075-gantt-calendar.md)、[T-084](tasks/084-gantt-custom-calendar.md)。测试：
+契约：[T-036][h-036-html-gantt]、[T-075][h-075-gantt-calendar]、[T-084][h-084-gantt-custom-calendar]。测试：
 
 ```sh
 node --test test/gantt-calendar.test.js test/gantt-view.test.js test/gantt-cli-acceptance.test.js
 ```
+
+[h-036-html-gantt]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/036-html-gantt.md
+
+[h-075-gantt-calendar]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/075-gantt-calendar.md
+
+[h-084-gantt-custom-calendar]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/084-gantt-custom-calendar.md

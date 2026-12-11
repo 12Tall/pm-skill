@@ -1,4 +1,4 @@
-// Independent acceptance tests for T-085 (docs/tasks/085-kind-proposal.md),
+// Independent acceptance tests for T-085 (archived contract: plan document docs:tasks:085-kind-proposal.md),
 import { onCleanup } from "./cleanup.js";
 // written only from the contract and the public CLI / ProjectStore API.
 import assert from "node:assert/strict";

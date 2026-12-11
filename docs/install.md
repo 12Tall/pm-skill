@@ -41,8 +41,10 @@ node scripts/install.js rollback --to /绝对路径/pm-skill
 
 安装清单用于发现改动，不是签名。只在本机操作：不联网、不发布、不改宿主配置。
 
-契约：[T-034](tasks/034-install-update.md)。测试：
+契约：[T-034][h-034-install-update]。测试：
 
 ```sh
 node --test test/install.test.js test/install-acceptance.test.js
 ```
+
+[h-034-install-update]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/034-install-update.md

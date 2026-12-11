@@ -96,8 +96,10 @@ sequenceDiagram
 - [ ] 用合成库演练加列、重建表、数据转换、失败回滚、WAL/非WAL、并发和进程终止。
 - [ ] 只在获准的真实库**副本**上演练；不在唯一真实库上试跑。
 
-契约：[T-064](tasks/064-schema-upgrade.md)。实现测试：
+契约：[T-064][h-064-schema-upgrade]。实现测试：
 
 ```sh
 node --test test/schema-upgrade.test.js test/schema-upgrade-acceptance.test.js
 ```
+
+[h-064-schema-upgrade]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/064-schema-upgrade.md

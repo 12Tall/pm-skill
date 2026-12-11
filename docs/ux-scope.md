@@ -1,11 +1,11 @@
 # UX-SCOPE：UX 专家最小集成范围
 
-> **后续（2026-12-08）：** 下文是范围确定时的记录。此后已实现[UX任务准备与结果检查](ux-task.md)，首个试点为计划HTML页面的只读审查（合成数据），据此的修改见[T-059](tasks/059-html-view-ux.md)。`PASS`仍只是建议；评分、自动化与用户研究仍未启用。
+> **后续（2026-12-08）：** 下文是范围确定时的记录。此后已实现[UX任务准备与结果检查](ux-task.md)，首个试点为计划HTML页面的只读审查（合成数据），据此的修改见[T-059][h-059-html-view-ux]。`PASS`仍只是建议；评分、自动化与用户研究仍未启用。
 
 | 项 | 结论 |
 | --- | --- |
 | 文档性质 | 范围取舍与最小集成建议；不是运行时、API、角色注册或调用许可 |
-| 依据 | `docs/sources/ux-expert-v2.1.0.md`、`docs/roles/ux-expert.md`、`docs/designs/011-ux-expert-contract.md` |
+| 依据 | `docs/sources/ux-expert-v2.1.0.md`、`docs/roles/ux-expert.md`、[011-ux-expert-contract.md][h-011-ux-expert-contract] |
 | 决策词 | `adopt`=纳入最小文档合同；`adopt later`=保留到后续阶段；`suggestion only`=仅供项目另行批准；`not adopted`=本范围明确排除 |
 | 重要限定 | 决策词不表示代码已实现、工作量已批准、测试已通过、模型已调用或发布已许可 |
 | 来源文件 | 角色草案、T011设计与[来源原文](sources/ux-expert-v2.1.0.md)均在仓库中；行号对应SHA-256 `ca1e1f07a6205792…`的来源文件 |
@@ -26,7 +26,7 @@ flowchart LR
 | --- | --- | --- |
 | F01 | 来源文件为v2.1.0、zh-CN，共375行、39个Markdown标题；本次只按数据读取 | 来源L1-L10及本次机械计数 |
 | F02 | 角色说明标明尚未安装、调度、实现评分工具或运行UX验收 | `docs/roles/ux-expert.md` |
-| F03 | 设计草案中的模块、请求对象与阶段均是建议，不是现有加载器/API | `docs/designs/011-ux-expert-contract.md` |
+| F03 | 设计草案中的模块、请求对象与阶段均是建议，不是现有加载器/API | [011-ux-expert-contract.md][h-011-ux-expert-contract] |
 | F04 | 默认候选模型仍须每次由用户指定或确认；引入方式为渐进式 | 角色说明第八节、设计草案第1/4节 |
 | F05 | HTML demo已归入UX能力域，但不等于模型、数据、工具或实现授权 | 角色说明第九节 |
 
@@ -207,3 +207,7 @@ flowchart LR
 | 标题行范围覆盖 | 39/39；未覆盖0 |
 | 指定集合 | 9模式、3深度、4平台、模板、4证据类、研究/交互/设计系统/无障碍/评分/工具附录/三方交接均已列 |
 | 测试/审查/模型/网络/附录执行 | 测试0；独立审查0；外部模型或Claude调用0；网络0；附录执行0 |
+
+[h-059-html-view-ux]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/059-html-view-ux.md
+
+[h-011-ux-expert-contract]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/designs/011-ux-expert-contract.md

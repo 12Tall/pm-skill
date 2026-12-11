@@ -1,6 +1,6 @@
 # 合成离线 HTML 样稿
 
-> **后续（2026-12-08）：** 本页仍仅说明合成静态样稿；真实计划数据由后来另行实现并交付的[HTML 任务视图](html-view.md)展示；[T-007 报告](reports/007-synthetic-html-demo.md)所列浏览器限制仍适用于该样稿。
+> **后续（2026-12-08）：** 本页仍仅说明合成静态样稿；真实计划数据由后来另行实现并交付的[HTML 任务视图](html-view.md)展示；[T-007 报告][h-007-synthetic-html-demo]所列浏览器限制仍适用于该样稿。
 
 ## 打开方式
 
@@ -50,3 +50,5 @@ node --test test/html-demo.test.js
 自测使用 Node 内置模块检查冻结的静态契约，并在临时副本中确认检查器能拒绝错误 READY 比例、缺权重场景伪进度和越界外部资源。临时目录在 `finally` 中清理。
 
 这些检查只能证明源码结构与约束，不等同于真实浏览器视觉、键盘操作、对比度或辅助技术验证。本实现者未将自测冒充独立验收；最终验收由主控另行完成。
+
+[h-007-synthetic-html-demo]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/reports/007-synthetic-html-demo.md

@@ -25,7 +25,7 @@ flowchart LR
 | [甘特网页测试](gantt-view.md#结果) | 日期规则与页面 | 三个文件 |
 | [排期测试](schedule.md#测试) | 依赖、负责人、并行、顺序与CLI | `test/schedule.test.js`、`test/schedule-acceptance.test.js` |
 | [ER网页测试](er-view.md#分享前) | SQLite结构读取与页面 | 三个文件 |
-| [四种网页统一测试](tasks/041-html-suite.md) | 离线、转义、筛选、写入、可复现 | `test/html-suite-acceptance.test.js` |
+| [四种网页统一测试][h-041-html-suite] | 离线、转义、筛选、写入、可复现 | `test/html-suite-acceptance.test.js` |
 | [队列测试](headless.md#queue运行中插入任务) | 插入、冲突、暂停、session范围、信号、恢复 | `test/headless-queue*.test.js test/task-conflict*.test.js test/queue-pause*.test.js test/pause-more*.test.js` |
 | [运行控制测试](headless.md#暂停限制) | C1 `run`/`jobs --control-dir`；C2 cgroup v2严格校验、Gate Shim、冻融/终止/清理与真实委派环境显式跳过 | `test/run-control*.test.js`、`test/cgroup-freeze*.test.js` |
 | [自动并行测试](headless.md#有余量时自动并行) | 余量判断、接口冷却、队列接入 | `test/capacity*.test.js test/headless-capacity*.test.js` |
@@ -35,7 +35,7 @@ flowchart LR
 | [按计划任务派工测试](node-dispatch.md) | 类型登记、门禁、提示词、run/jobs、备份与追踪 | `test/node-dispatch.test.js`及独立验收测试 |
 | [任务类型建议测试](node-dispatch.md#关键词建议只读) | 关键词、顺序、叶子范围、只读API与CLI | `test/kind-suggest.test.js`及独立验收测试 |
 | [范围对比测试](scope-baseline.md) | 对比规则、只读、临时目录清理 | 两个文件 |
-| [宿主组合测试](tasks/043-host-integration.md) | 队列、自动并行、顾问、压缩放在一起 | `test/host-integration-acceptance.test.js` |
+| [宿主组合测试][h-043-host-integration] | 队列、自动并行、顾问、压缩放在一起 | `test/host-integration-acceptance.test.js` |
 | [预测测试](forecast.md) | 精确分布、样本日、状态 | `test/forecast*.test.js` |
 | [需求追踪测试](trace.md) | 引用、历史、只读 | `test/trace*.test.js` |
 | [宿主协议测试](host-protocol.md)、[UX协议测试](expert-use.md) | 纯函数契约、畸形输入 | `test/host-protocol*.test.js`、`test/expert-use*.test.js` |
@@ -168,3 +168,7 @@ PM_JOURNEY_ROOT="$JOURNEY_PARENT/合成 旅程-001" \
 | 环境 | Node/npm版本、cwd、环境变量边界 |
 | 运行 | 命令、超时、退出状态 |
 | 输出 | stdout、stderr；没有逐条保存的子命令不算独立回执 |
+
+[h-041-html-suite]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/041-html-suite.md
+
+[h-043-host-integration]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/043-host-integration.md

@@ -19,7 +19,7 @@ flowchart LR
 | 核心 API | `src/ux-task.js` |
 | CLI | `src/ux-cli.js` |
 | UX 来源 | `docs/sources/ux-expert-v2.1.0.md`，固定 SHA-256 |
-| 请求协议 | [T-012 UX 使用确认纯数据协议](tasks/012-expert-use-protocol.md) |
+| 请求协议 | [T-012 UX 使用确认纯数据协议][h-012-expert-use-protocol] |
 | 范围依据 | [UX-SCOPE](ux-scope.md) |
 | Node.js | `>=22.13.0`，ESM，仅 Node 内置模块 |
 | 不做 | 模型调用、专家调度、网络、子进程、SQLite、评分、产品批准、合规认证 |
@@ -376,3 +376,5 @@ consistent_by_declaration ≠ 模型已运行
 consistent_by_declaration ≠ QA 已通过
 consistent_by_declaration ≠ 合规认证或产品批准
 ```
+
+[h-012-expert-use-protocol]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/012-expert-use-protocol.md

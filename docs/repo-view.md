@@ -66,8 +66,10 @@ node /绝对路径/pm-skill/src/html-cli.js repo --project /绝对路径/我的�
 
 文件名本身也可能敏感。页面不联网，筛选只是隐藏，不是权限控制。
 
-契约：[T-031](tasks/031-html-repo-view.md)。测试：
+契约：[T-031][h-031-html-repo-view]。测试：
 
 ```sh
 node --test test/repo-view.test.js test/repo-view-acceptance.test.js test/repo-cli-acceptance.test.js
 ```
+
+[h-031-html-repo-view]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/031-html-repo-view.md
