@@ -58,9 +58,10 @@ jobs:
           uname -a | tee -a environment.txt
           { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
           head -2 pi-help.txt | tee -a environment.txt
-          node --test --test-reporter=tap --test-concurrency=4 test/*.test.js > tests.tap 2>&1
-          status=$?
-          grep -E '^# (tests|pass|fail|skipped|cancelled)' tests.tap | tee summary.txt
+          # GitHub 的 bash 默认带 -e：失败时不能直接退出，须先写出汇总
+          status=0
+          node --test --test-reporter=tap --test-concurrency=4 test/*.test.js > tests.tap 2>&1 || status=$?
+          grep -E '^# (tests|pass|fail|skipped|cancelled)' tests.tap | tee summary.txt || true
           grep -E '^not ok' tests.tap | tee failures.txt || true
           echo "status=$status" >> "$GITHUB_OUTPUT"
           exit "$status"

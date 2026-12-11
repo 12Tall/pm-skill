@@ -3332,7 +3332,8 @@ test("RC-09: runWorker finally still resumes rollbackHandle if resuming frozenHa
 
   // 1) Freeze fails on c2 and rollback fails on c1 -> rollbackHandle retains c1 (stopped)
   await assert.rejects(() => control.pause(), expectCode("CANNOT_PAUSE"));
-  assert.equal(processInfo(pids.c1)?.state, "T");
+  // SIGSTOP 异步送达：等待 /proc 状态变为 T，避免繁忙机器上的竞争
+  assert.equal(await waitUntil(() => processInfo(pids.c1)?.state === "T"), true);
 
   // 2) Second pause succeeds -> frozenHandle populated while rollbackHandle STILL holds c1
   phase = "none";
