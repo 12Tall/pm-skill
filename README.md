@@ -92,8 +92,9 @@ flowchart LR
 | ├─&nbsp;cgroup | 安全 | 不是同UID恶意进程安全沙箱；外部永久撤销权限时不能保证解冻 |
 | └─&nbsp;agent | 网络 | 连接可能断开；除Claude Code一次外未逐一实测 |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的压缩上限 | 使用者可按[扩展说明](docs/compaction-limit.md#扩展到其它宿主)自行适配 |
-| 未测 | Antigravity CLI 1.5.26 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测 |
-| └─&nbsp;压缩 | Antigravity CLI 1.5.26 | [70%实际触发、新session使用现场继续](docs/compaction-limit.md#限制)未测 |
+| 未测 | Antigravity CLI 1.5.26–1.5.28 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测 |
+| ├─&nbsp;压缩 | 同上 | [70%实际触发、新session使用现场继续](docs/compaction-limit.md#限制)未测 |
+| └─&nbsp;MCP | 1.5.28 | 启动、握手、14个工具已通过；实际工具调用因429未测，见[MCP实测](docs/mcp.md#实测2026-12-11linux-x64合成项目) |
 | 未测 | 系统 | 只验证Linux x64及精确Node.js 22.13.0、26.13.1；Windows、macOS见[运行要求与验证范围](#运行要求与验证范围) |
 | 未测 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主见[未测范围](docs/runtime-onboarding.md#未测范围) |
 
