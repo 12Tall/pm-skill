@@ -321,6 +321,7 @@ node $H queue start --dir /tmp/q1 --file jobs.json --concurrency auto --max-conc
 | 明确写`cli: pi`但配置不是pi | `KIND_NOT_HEADLESS` |
 | agent缺少任务模式 | `AGENT_MODE_UNSUPPORTED` |
 | agent明确要求`bwrap` | `SANDBOX_UNSUPPORTED` |
+| `PI_UNSUPPORTED` | pi的`--help`缺少必需参数或执行失败；不删安全参数，不启动进程（退出1） |
 | 上述错误 | 都不启动进程 |
 
 | `reason` | 含义 |

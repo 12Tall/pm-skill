@@ -353,6 +353,10 @@ function makeFakePi(directory) {
     `#!/usr/bin/env node
 const { appendFileSync } = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "--help") {
+  process.stdout.write("  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n");
+  process.exit(0);
+}
 if (process.env.FAKE_PI_LOG) appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify(args) + "\\n");
 if (process.env.FAKE_PI_FAIL === "1") {
   process.stderr.write("synthetic pi failure");

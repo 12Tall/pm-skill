@@ -176,6 +176,7 @@ function fakeSandboxFixture(t, { timeoutSeconds = 0, sandbox = "bwrap" } = {}) {
   writeFileSync(
     sandboxScript,
     `#!${process.execPath}\n` +
+      `if (process.argv[2] === "--help") { process.stdout.write(["--mode", "--model", "--thinking", "--tools", "--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-mcp", "--no-approve"].map((flag) => "  " + flag + "  description").join("\\n") + "\\n"); process.exit(0); }\n` +
       `import { spawn } from "node:child_process";\n` +
       `import { appendFileSync, existsSync, writeFileSync } from "node:fs";\n` +
       `const child = spawn(process.execPath, [${JSON.stringify(childScript)}, process.env.PAUSE_HEARTBEAT], { detached: true, stdio: "ignore" });\n` +

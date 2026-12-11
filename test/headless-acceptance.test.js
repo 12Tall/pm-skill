@@ -1093,7 +1093,8 @@ test("default launch refuses a missing sandbox and never falls back to the avail
   mkdirSync(join(home, ".pi", "agent"), { recursive: true });
   executableNodeScript(
     join(bin, "pi"),
-    `const { writeFileSync } = require("node:fs"); writeFileSync(${JSON.stringify(marker)}, "ran");`,
+    `if (process.argv[2] === "--help") { process.stdout.write("  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n"); process.exit(0); }
+const { writeFileSync } = require("node:fs"); writeFileSync(${JSON.stringify(marker)}, "ran");`,
   );
 
   const previousPath = process.env.PATH;
@@ -1128,6 +1129,10 @@ test("sandbox none explicitly runs pi without bwrap while the default still has 
     `
       const { writeFileSync } = require("node:fs");
       const argv = process.argv.slice(2);
+      if (argv[0] === "--help") {
+        process.stdout.write("  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n");
+        process.exit(0);
+      }
       writeFileSync(${JSON.stringify(marker)}, JSON.stringify(argv));
       const index = argv.indexOf("--model");
       const requested = argv[index + 1];
@@ -1207,7 +1212,8 @@ test("headless CLI enforces strict arguments and output placement, writes 0600 o
 
   executableNodeScript(
     join(bin, "pi"),
-    `const { writeFileSync } = require("node:fs"); writeFileSync(${JSON.stringify(directPiMarker)}, "ran"); process.exit(99);`,
+    `if (process.argv[2] === "--help") { process.stdout.write("  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n"); process.exit(0); }
+const { writeFileSync } = require("node:fs"); writeFileSync(${JSON.stringify(directPiMarker)}, "ran"); process.exit(99);`,
   );
   executableNodeScript(
     join(bin, "bwrap"),

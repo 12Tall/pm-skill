@@ -102,6 +102,11 @@ const {
 } = require("node:fs");
 const { StringDecoder } = require("node:string_decoder");
 
+const args = process.argv.slice(2);
+if (args[0] === "--help") {
+  process.stdout.write("  --mode  description\n  --model  description\n  --thinking  description\n  --tools  description\n  --no-session  description\n  --no-extensions  description\n  --no-skills  description\n  --no-prompt-templates  description\n  --no-mcp  description\n  --no-approve  description\n");
+  process.exit(0);
+}
 const config = JSON.parse(readFileSync(process.env.PM_FAKE_PI_CONFIG, "utf8"));
 const marker = process.env.PM_FAKE_PI_MARKER;
 function log(value) {
@@ -121,7 +126,7 @@ process.on("exit", (code) => log({ event: "exit", code }));
 log({
   event: "start",
   pid: process.pid,
-  argv: process.argv.slice(2),
+  argv: args,
   cwd: process.cwd(),
   initialEntries: readdirSync(process.cwd()).sort(),
 });

@@ -251,7 +251,11 @@ test("jobs passes a linked worktree common Git directory into the shared sandbox
   );
   chmodSync(git, 0o755);
   const pi = join(bin, "pi");
-  writeFileSync(pi, `#!${process.execPath}\n`, { mode: 0o755 });
+  writeFileSync(
+    pi,
+    `#!${process.execPath}\nif (process.argv[2] === "--help") { process.stdout.write("  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n"); process.exit(0); }\n`,
+    { mode: 0o755 },
+  );
   chmodSync(pi, 0o755);
   const bwrap = join(bin, "bwrap");
   writeFileSync(

@@ -746,6 +746,7 @@ test("sandbox none launches pi directly without requiring bwrap", async (t) => {
     pi,
     `#!${process.execPath}\n` +
       [
+        "if (process.argv[2] === '--help') { process.stdout.write('  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n'); process.exit(0); }",
         "const records = [",
         "  { type: 'agent_start' },",
         "  { type: 'message_end', message: { role: 'assistant', provider: 'fake', model: 'model', stopReason: 'stop', content: [{ type: 'text', text: 'direct' }], usage: {} } },",

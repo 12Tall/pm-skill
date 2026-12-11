@@ -5,7 +5,7 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 345 |  |  |  |  |
+| 计划版本 | 348 |  |  |  |  |
 | UTC 日期 | 2026-12-11 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
@@ -13,7 +13,7 @@
 | 节点状态 | 计划中 |  |  |  | 1 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 1 |
-| 节点状态 | 已完成 |  |  |  | 184 |
+| 节点状态 | 已完成 |  |  |  | 185 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
@@ -22,7 +22,7 @@
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | — |
-| └─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 计划中 | — |
+| └─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 计划中 | — |
 
 ## 全部任务
 
@@ -49,7 +49,7 @@
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | — |
 | ├─&nbsp;Claude Code真实连接MCP服务测试 | 已完成 | — |
 | ├─&nbsp;pause\-more兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
-| ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 计划中 | — |
+| ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 已完成 | — |
 | ├─&nbsp;为纯数据协议增加只读预检CLI | 已完成 | 5 |
 | ├─&nbsp;queue\-pause兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;README开始使用加入可直接运行的命令 | 已完成 | 1 |
@@ -62,6 +62,7 @@
 | │&nbsp;&nbsp;├─&nbsp;实现 src/cgroup\-freeze\.js 与 run/jobs/queue \-\-cgroup\-root 及自测 | 已完成 | — |
 | │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | — |
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
+| ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 计划中 | — |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |

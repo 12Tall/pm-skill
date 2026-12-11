@@ -706,6 +706,7 @@ function installProcessPrograms(work) {
       "  return { pid: process.pid, ppid: Number(fields[1]), pgrp: Number(fields[2]), sid: Number(fields[3]), startTime: fields[19] };",
       "}",
       "const args = process.argv.slice(2);",
+      "if (args[0] === '--help') { process.stdout.write('  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n'); process.exit(0); }",
       "const separator = args.lastIndexOf('--');",
       "const name = separator >= 0 ? args[separator + 1] : 'pi-job';",
       "const modelIndex = args.indexOf('--model');",
@@ -753,6 +754,7 @@ function installBasicPi(work) {
       "  return { pid: process.pid, ppid: Number(fields[1]), pgrp: Number(fields[2]), sid: Number(fields[3]), startTime: fields[19] };",
       "}",
       "const args = process.argv.slice(2);",
+      "if (args[0] === '--help') { process.stdout.write('  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n'); process.exit(0); }",
       "const separator = args.lastIndexOf('--');",
       "const name = separator >= 0 ? args[separator + 1] : 'basic';",
       "const work = process.cwd();",
@@ -919,6 +921,7 @@ function bwrapAvailability() {
       pi,
       [
         `#!${process.execPath}`,
+        "if (process.argv[2] === '--help') { process.stdout.write('  --mode  description\\n  --model  description\\n  --thinking  description\\n  --tools  description\\n  --no-session  description\\n  --no-extensions  description\\n  --no-skills  description\\n  --no-prompt-templates  description\\n  --no-mcp  description\\n  --no-approve  description\\n'); process.exit(0); }",
         "for (const record of [",
         "  { type: 'agent_start' },",
         "  { type: 'message_end', message: { role: 'assistant', provider: 'fake', model: 'model', stopReason: 'stop', content: [{ type: 'text', text: 'probe' }], usage: {} } },",

@@ -17,6 +17,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { StringDecoder } from "node:string_decoder";
 import { EFFORT_LEVELS } from "./task-models.js";
+import { probePiOptions, requiredPiOptions } from "./pi-help.js";
 import {
   freezeProcessTree,
   readProcessIdentity,
@@ -821,6 +822,10 @@ function defaultLaunch(task, argv, gitDir) {
   if (pi === null) {
     throw codedError("CLI_UNAVAILABLE", "worker CLI is unavailable");
   }
+  const probe = probePiOptions(pi, requiredPiOptions(argv));
+  if (!probe.ok) {
+    throw codedError("PI_UNSUPPORTED", probe.detail);
+  }
   if (task.sandbox === "none") {
     return { command: pi, args: argv };
   }
@@ -1375,7 +1380,11 @@ export async function runWorker(taskValue, optionsValue = {}) {
           : defaultLaunch(task, argv, options.gitDir);
         invocation = validateInvocation(launched);
       } catch (error) {
-        if (error?.code === "SANDBOX_UNAVAILABLE" || error?.code === "CLI_UNAVAILABLE") {
+        if (
+          error?.code === "SANDBOX_UNAVAILABLE" ||
+          error?.code === "CLI_UNAVAILABLE" ||
+          error?.code === "PI_UNSUPPORTED"
+        ) {
           throw error;
         }
         spawnFailed = true;
