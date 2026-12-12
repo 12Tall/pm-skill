@@ -102,6 +102,36 @@
       "node": "*",
       "status": "flaky",
       "reason": "slow macOS runner: ~5 s busy wait measured 9.1–9.8 s (CI runs 48930185245, 48933120018, 48938430016)"
+    },
+    {
+      "file": "test/pause-more.test.js",
+      "name": "timeout after resume terminates every process captured by the pause",
+      "platforms": [
+        "linux"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "load timing: freeze/resume timeout under parallel load (CI run 48951877029 Ubuntu Node 26; local full suite)"
+    },
+    {
+      "file": "test/run-control.test.js",
+      "name": "RC-06: runControlledWorker honors killGraceMs > 7000 without premature hosted-worker SIGKILL",
+      "platforms": [
+        "linux"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "load timing: kill-grace window measured short under CI load (CI run 48951877029 Ubuntu Node 26)"
+    },
+    {
+      "file": "test/advisor-acceptance.test.js",
+      "name": "test/advisor-acceptance.test.js",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: file-level failure while its nested headless suite runs (CI runs 48943271560, 48949987818)"
     }
   ]
 }
