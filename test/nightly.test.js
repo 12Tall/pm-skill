@@ -393,11 +393,11 @@ test("pack is reproducible, reads committed blobs, filters payloads, and extract
   assert.equal(existsSync(join(extract, "pm-skill", "docs", "project.sqlite")), false);
 
   const notes = readFileSync(join(outOne, "NOTES.md"), "utf8");
-  assert.match(notes, /&lt;unsafe&gt;/u);
-  assert.match(notes, /&commat;team/u);
-  assert.match(notes, /&num;123/u);
+  assert.match(notes, /## 新功能（1）/u);
+  assert.match(notes, /<unsafe> @team #123 \\| table/u);
+  assert.match(notes, /\| 提交 \| 上一版 \| 改动文件数 \| 提交数 \|/u);
   assert.doesNotMatch(notes, /NIGHTLY-AUTHOR-MUST-NOT-LEAK|nightly-author@example\.invalid/u);
-  assert.match(notes, /截图：不适用/u);
+  assert.match(notes, /由提交标题自动生成，效果未另行核验。/u);
   assert.equal(parseSuccess(runCli(["verify", "--dir", outOne, "--commit", commit])).ok, true);
 });
 
@@ -477,7 +477,7 @@ test("verify is read-only and rejects commit mismatch, missing, extra, hard-link
   assert.equal(packed.assets.length, 4);
 });
 
-test("NOTES limits commit rows to 100 and states the omitted count without leaking authors", (t) => {
+test("NOTES lists every commit without leaking authors", (t) => {
   const fixture = initializeRepository(t);
   let previous = fixture.initial;
   for (let index = 0; index < 103; index += 1) {
@@ -493,10 +493,10 @@ test("NOTES limits commit rows to 100 and states the omitted count without leaki
     "pack", "--repo", fixture.repo, "--ref", previous, "--out", out,
   ], { env: fixture.gitEnv, timeout: 120000 }));
   const notes = readFileSync(join(out, "NOTES.md"), "utf8");
-  const rows = notes.split("\n").filter((line) => line.includes("由提交标题自动生成，效果未另行核验 |"));
-  assert.equal(rows.length, 100);
-  assert.match(notes, /较早提交省略：4 个。/u);
-  assert.doesNotMatch(notes, /@nobody|NIGHTLY-AUTHOR-MUST-NOT-LEAK|nightly-author@example\.invalid/u);
+  assert.equal((notes.match(/history \d+ @nobody #\d+/gu) ?? []).length, 103);
+  assert.match(notes, /## 其它（104）/u);
+  assert.doesNotMatch(notes, /省略/u);
+  assert.doesNotMatch(notes, /NIGHTLY-AUTHOR-MUST-NOT-LEAK|nightly-author@example\.invalid/u);
 });
 
 test("workflow has pinned actions, isolated test credentials, required groups, and expression-free run blocks", () => {

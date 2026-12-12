@@ -1813,7 +1813,7 @@ test("verify catches missing, extra, byte-tampered, wrong-commit, and internally
   });
 });
 
-test("NOTES.md escapes hostile subjects, states its limits, supports no-baseline text, and leaks no author identity", { timeout: 120_000 }, (t) => {
+test("NOTES.md preserves complete subjects, escapes table pipes, supports no-baseline text, and leaks no author identity", { timeout: 120_000 }, (t) => {
   const { fixture, commit: previous } = createMinimumRepository(t, "hostile-notes");
   const hostile =
     "Fix | <script>alert(1)</script> @octocat #123 [click](https://evil.invalid) ![img](x) `code` *bold* _em_";
@@ -1853,26 +1853,11 @@ test("NOTES.md escapes hostile subjects, states its limits, supports no-baseline
   );
   assertPack(payload, { dir: out, commit, previous, tag });
   const notes = readFileSync(join(out, "NOTES.md"), "utf8");
-  assert.match(notes, /改进点/u);
-  assert.match(notes, /改进前/u);
-  assert.match(notes, /改进后/u);
-  assert.match(notes, /证据\/限制/u);
+  assert.match(notes, /## 其它（2）/u);
   assert.match(notes, /由提交标题自动生成，效果未另行核验/u);
-  assert.match(notes, /截图：不适用/u);
-  assert.ok(notes.includes(previous.slice(0, 12)));
-  assert.doesNotMatch(notes, /(?<!\\)<script>/u);
-  assert.doesNotMatch(notes, /(?<!\\)<!--comment-->/u);
-  assert.doesNotMatch(notes, /(?<!\\)@octocat/u);
-  assert.doesNotMatch(notes, /(?<!\\)@team/u);
-  assert.doesNotMatch(notes, /(?<!\\)#123/u);
-  assert.doesNotMatch(notes, /(?<!\\)#456/u);
-  assert.equal(notes.includes("[click](https://evil.invalid)"), false);
-  assert.equal(notes.includes("[label](javascript:alert(1))"), false);
-  assert.equal(notes.includes("![img](x)"), false);
-  assert.equal(notes.includes("Fix | "), false);
-  for (const retained of ["script", "octocat", "123", "click", "team", "456", "label"]) {
-    assert.ok(notes.includes(retained), `escaped notes lost ${retained}`);
-  }
+  assert.ok(notes.includes(previous));
+  assert.ok(notes.includes("Fix \\| <script>alert(1)</script> @octocat #123 [click](https://evil.invalid) ![img](x) `code` *bold* _em_"));
+  assert.ok(notes.includes("Second <!--comment--> @team #456 [label](javascript:alert(1))"));
   const packageBytes = allPackageBytes(out, tag).toString("utf8");
   for (const forbidden of [AUTHOR_NAME, AUTHOR_EMAIL]) {
     assert.equal(packageBytes.includes(forbidden), false, `package leaked ${forbidden}`);
@@ -1897,7 +1882,7 @@ test("NOTES.md escapes hostile subjects, states its limits, supports no-baseline
   assert.match(readFileSync(join(firstOut, "NOTES.md"), "utf8"), /无基准/u);
 });
 
-test("NOTES.md caps history at 100 commits and reports the exact omitted count", { timeout: 180_000 }, (t) => {
+test("NOTES.md lists all commits in a long history", { timeout: 180_000 }, (t) => {
   const { fixture, commit: previous } = createMinimumRepository(t, "long-history");
   let commit = previous;
   for (let index = 1; index <= 105; index += 1) {
@@ -1937,8 +1922,9 @@ test("NOTES.md caps history at 100 commits and reports the exact omitted count",
     "long history pack",
   );
   const notes = readFileSync(join(out, "NOTES.md"), "utf8");
-  assert.equal((notes.match(/bulk-subject-\d{3}/gu) ?? []).length, 100);
-  assert.match(notes, /(?:省略[^\n\d]*5|5[^\n]*省略)/u);
+  assert.equal((notes.match(/bulk-subject-\d{3}/gu) ?? []).length, 105);
+  assert.match(notes, /## 其它（105）/u);
+  assert.doesNotMatch(notes, /省略/u);
   const packageBytes = allPackageBytes(out, tag).toString("utf8");
   assert.equal(packageBytes.includes(AUTHOR_NAME), false);
   assert.equal(packageBytes.includes(AUTHOR_EMAIL), false);

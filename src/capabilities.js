@@ -286,6 +286,8 @@ export const CAPABILITIES = Object.freeze([
     "src/git-cli.js", "checks", "", null, "docs/git/actions.md"),
   cap("git.merge-gate", "git", "逐项判定合并门禁；任一项否或未知即不合并", "read", "none",
     "src/git-cli.js", "merge-gate", "", null, "docs/git/merging.md"),
+  cap("git.release-notes", "git", "生成上一版到本次的全部提交分组变更说明；不省略", "read", "none",
+    "scripts/release-notes.js", null, "--repo DIR --to REF [--from REF] [--tag TAG]", null, "docs/nightly.md"),
 
   // evolve — 自进化（仅技能自身仓库）
   cap("evolve.eligible", "evolve", "列出可自进化的叶子", "read", "none",

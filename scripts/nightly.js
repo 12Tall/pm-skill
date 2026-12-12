@@ -16,6 +16,57 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { gitEnvironment, readRepoSnapshot } from "../src/repo-snapshot.js";
 
+let renderReleaseNotes;
+try {
+  ({ renderReleaseNotes } = await import("../src/release-notes.js"));
+} catch (error) {
+  if (error?.code !== "ERR_MODULE_NOT_FOUND") throw error;
+  const groups = [
+    ["feature", "新功能"],
+    ["fix", "修复"],
+    ["docs", "文档"],
+    ["other", "其它"],
+  ];
+  const cell = (value) => String(value)
+    .replace(/\r\n|\r|\n/gu, " ")
+    .replaceAll("|", "\\|");
+  const classify = (subject) => {
+    const match = /^([a-z][a-z0-9-]*)(?:\(([^)]+)\))?!?: (.*)$/su.exec(subject);
+    if (match === null) return { group: "other", scope: null, text: subject };
+    const [, type, scope = null, text] = match;
+    return {
+      group: type === "feat" ? "feature" : type === "fix" ? "fix" : type === "docs" ? "docs" : "other",
+      scope,
+      text,
+    };
+  };
+  renderReleaseNotes = ({ tag, commit, previous, changedFiles, commits }) => {
+    const buckets = new Map(groups.map(([id]) => [id, []]));
+    for (const item of commits) {
+      const classified = classify(item.subject);
+      buckets.get(classified.group).push({ ...item, ...classified });
+    }
+    const lines = [
+      `# ${cell(tag)}`,
+      "",
+      "| 提交 | 上一版 | 改动文件数 | 提交数 |",
+      "| --- | --- | ---: | ---: |",
+      `| \`${cell(commit)}\` | ${previous === null ? "无基准" : `\`${cell(previous)}\``} | ${changedFiles} | ${commits.length} |`,
+    ];
+    if (commits.length === 0) lines.push("", "无新增提交。");
+    for (const [id, name] of commits.length === 0 ? [] : groups) {
+      const items = buckets.get(id);
+      if (items.length === 0) continue;
+      lines.push("", `## ${name}（${items.length}）`, "", "| 提交 | 范围 | 说明 |", "| --- | --- | --- |");
+      for (const item of items) {
+        lines.push(`| \`${cell(item.sha.slice(0, 12))}\` | ${item.scope === null ? "—" : cell(item.scope)} | ${cell(item.text)} |`);
+      }
+    }
+    lines.push("", "由提交标题自动生成，效果未另行核验。", "");
+    return lines.join("\n");
+  };
+}
+
 const GIT_TIMEOUT_MS = 15000;
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const MAX_ENTRIES = 20000;
@@ -539,53 +590,13 @@ function readPayloadBlobs(root, entries) {
   });
 }
 
-function markdownText(value) {
-  let text = value
-    .replace(/[\u0000-\u001f\u007f\u2028\u2029]+/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
-  if (text.length === 0) text = "（无标题）";
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("@", "&commat;")
-    .replaceAll("#", "&num;")
-    .replaceAll("|", "&#124;")
-    .replaceAll("\\", "&#92;")
-    .replaceAll("`", "&#96;")
-    .replaceAll("*", "&#42;")
-    .replaceAll("_", "&#95;")
-    .replaceAll("[", "&#91;")
-    .replaceAll("]", "&#93;")
-    .replaceAll("(", "&#40;")
-    .replaceAll(")", "&#41;")
-    .replaceAll("!", "&#33;");
-}
-
 function revisionRange(previous, commit) {
   return previous === null ? commit : `${previous}..${commit}`;
 }
 
-function revisionCount(root, range) {
+function releaseCommits(root, range) {
   const output = requireGitSuccess(
-    runGit(root, ["rev-list", "--count", range]),
-    "Git could not count release commits",
-  );
-  const text = stripLineEnding(output).toString("ascii");
-  if (!/^(?:0|[1-9]\d*)$/u.test(text)) {
-    throw codedError("GIT_FAILED", "Git returned an invalid commit count");
-  }
-  const count = Number(text);
-  if (!Number.isSafeInteger(count)) {
-    throw codedError("GIT_FAILED", "Git returned an unsupported commit count");
-  }
-  return count;
-}
-
-function recentCommits(root, range) {
-  const output = requireGitSuccess(
-    runGit(root, ["rev-list", "--max-count=100", range]),
+    runGit(root, ["rev-list", "--reverse", range]),
     "Git could not list release commits",
   );
   const text = output.toString("ascii").trim();
@@ -594,7 +605,7 @@ function recentCommits(root, range) {
   if (commits.some((value) => !SHA_PATTERN.test(value))) {
     throw codedError("GIT_FAILED", "Git returned an invalid commit list");
   }
-  return commits.reverse();
+  return commits;
 }
 
 function commitSubject(root, commit) {
@@ -606,34 +617,15 @@ function commitSubject(root, commit) {
 }
 
 function createNotes(root, commit, previous, tag, changedFiles) {
-  const range = revisionRange(previous, commit);
-  const total = revisionCount(root, range);
-  const commits = recentCommits(root, range);
-  const baseline = previous === null ? "无基准" : `\`${previous}\``;
-  const lines = [
-    `# ${tag}`,
-    "",
-    "| 提交 | 上一版 | 改动文件数 |",
-    "| --- | --- | ---: |",
-    `| \`${commit}\` | ${baseline} | ${changedFiles} |`,
-    "",
-    "| 改进点 | 改进前 | 改进后 | 证据/限制 |",
-    "| --- | --- | --- | --- |",
-  ];
-  for (const item of commits) {
-    lines.push(
-      `| ${markdownText(commitSubject(root, item))} | ${baseline} | \`${item}\` | 由提交标题自动生成，效果未另行核验 |`,
-    );
-  }
-  if (commits.length === 0) {
-    lines.push("| 无新增提交 | 无新增提交 | 无新增提交 | 由提交标题自动生成，效果未另行核验 |");
-  }
-  lines.push("", "由提交标题自动生成，效果未另行核验。", "截图：不适用");
-  if (total > commits.length) {
-    lines.push(`较早提交省略：${total - commits.length} 个。`);
-  }
-  lines.push("");
-  return Buffer.from(lines.join("\n"), "utf8");
+  const commits = releaseCommits(root, revisionRange(previous, commit))
+    .map((sha) => ({ sha, subject: commitSubject(root, sha) }));
+  return Buffer.from(renderReleaseNotes({
+    tag,
+    commit,
+    previous,
+    changedFiles,
+    commits,
+  }), "utf8");
 }
 
 function writeOctal(header, offset, length, value) {

@@ -21,6 +21,8 @@ flowchart LR
 | 功能文件 | `SKILL.md` `package.json` `src/` `hosts/` `config/` `scripts/`（不含`scripts/nightly.js`）；只改文档不发布 |
 | 标签 | `nightly-<提交日期>-<提交号前12位>`；同一提交只发布一次 |
 | 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `SHA256SUMS` |
+| NOTES.md | 列出上一版以来全部提交，按新功能/修复/文档/其它分组 |
+| 正式版 | 用`scripts/release-notes.js`生成分组变更说明，可交给`gh release create … --notes-file` |
 | 不包含 | `.pm/`、数据库、日志、会话、`AGENTS.md` |
 | 权限 | 测试步骤没有令牌；只有发布任务可写`contents` |
 | 已有的release、标签 | 从不覆盖或删除 |
