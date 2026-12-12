@@ -5,15 +5,15 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 443 |  |  |  |  |
+| 计划版本 | 449 |  |  |  |  |
 | UTC 日期 | 2026-12-12 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
-| 节点状态 | 计划中 |  |  |  | 0 |
+| 节点状态 | 计划中 |  |  |  | 1 |
 | 节点状态 | 进行中 |  |  |  | 1 |
-| 节点状态 | 受阻 |  |  |  | 2 |
-| 节点状态 | 已完成 |  |  |  | 212 |
+| 节点状态 | 受阻 |  |  |  | 1 |
+| 节点状态 | 已完成 |  |  |  | 215 |
 | 节点状态 | 已取消 |  |  |  | 2 |
 
 ## 未完成
@@ -22,7 +22,7 @@
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
-| └─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | 5 |
+| └─&nbsp;正式GitHub release v0\.3\.0（外部试用之后） | 计划中 | — |
 
 ## 全部任务
 
@@ -62,12 +62,13 @@
 | ├─&nbsp;修复本机4项既有测试失败（advisor冻结回归、host\-integration孤儿命令、dependency\-impact\-cli、headless\-capacity） | 已完成 | 3 |
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
 | ├─&nbsp;Claude Code真实连接MCP服务测试 | 已完成 | 2 |
-| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 受阻 | 5 |
+| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 已完成 | — |
 | ├─&nbsp;pause\-more兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 已完成 | 3 |
 | ├─&nbsp;为纯数据协议增加只读预检CLI | 已完成 | 5 |
 | ├─&nbsp;queue\-pause兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;README开始使用加入可直接运行的命令 | 已完成 | 1 |
+| ├─&nbsp;正式GitHub release v0\.3\.0（外部试用之后） | 计划中 | — |
 | ├─&nbsp;共享运行控制器与 run/jobs 运行中暂停（079 §4 C1） | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | 8 |
@@ -78,6 +79,8 @@
 | │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | 3 |
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
 | ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 已完成 | 1 |
+| ├─&nbsp;git\.checks\-summary/merge\-gate卡片run写明stdin输入 | 已完成 | — |
+| ├─&nbsp;runtime show/history/check在库不存在时返回NOT\_INITIALIZED且不建文件 | 已完成 | — |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |
