@@ -115,7 +115,7 @@ function mcpToolNames() {
     },
     { jsonrpc: "2.0", id: 2, method: "tools/list" },
   ];
-  const result = spawnSync(process.execPath, [mcpServerPath], {
+  const result = spawnSync(process.execPath, [mcpServerPath, "--expose", "all"], {
     cwd: repositoryRoot,
     input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
     encoding: "utf8",
@@ -129,7 +129,7 @@ function mcpToolNames() {
   const listed = responses.find((response) => response.id === 2);
   assert.equal(initialized.error, undefined);
   assert.equal(listed.error, undefined);
-  return listed.result.tools.map((tool) => tool.name);
+  return listed.result.tools.slice(4).map((tool) => tool.name);
 }
 
 function countUnescapedPipes(line) {

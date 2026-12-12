@@ -36,7 +36,7 @@ function temporaryDirectory(t) {
 }
 
 function startServer(t) {
-  const child = spawn(process.execPath, [serverPath], {
+  const child = spawn(process.execPath, [serverPath, "--expose", "all"], {
     cwd: repositoryRoot,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -133,7 +133,9 @@ test("help is one JSON line and stdin EOF exits zero", async () => {
   assert.equal(help.status, 0);
   assert.equal(help.stderr, "");
   assert.equal(help.stdout.trim().split("\n").length, 1);
-  assert.deepEqual(JSON.parse(help.stdout), { usage: "node src/mcp-server.js" });
+  assert.deepEqual(JSON.parse(help.stdout), {
+    usage: "node src/mcp-server.js [--expose meta|all]",
+  });
 
   const eof = spawnSync(process.execPath, [serverPath], {
     cwd: repositoryRoot,
@@ -164,7 +166,7 @@ test("JSON-RPC protocol, negotiation, notifications, errors, and tool catalog", 
   assert.deepEqual((await client.request("ping")).result, {});
 
   const listed = await client.request("tools/list");
-  assert.deepEqual(listed.result.tools.map(({ name }) => name), toolNames);
+  assert.deepEqual(listed.result.tools.slice(4).map(({ name }) => name), toolNames);
   for (const tool of listed.result.tools) {
     assert.ok(Array.from(tool.description).length <= 200);
     assert.equal(tool.inputSchema.type, "object");

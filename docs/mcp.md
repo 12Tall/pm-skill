@@ -48,18 +48,29 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 
 | 宿主 | 方式 | 结果 |
 | --- | --- | --- |
-| pi 1.9.1 | 临时HOME + `pi mcp list` | `connected, 14 tools` |
+| pi 1.9.1 | 临时HOME + `pi mcp list` | 当时版本：`connected, 14 tools` |
 | Claude Code 2.1.345 | `claude -p --mcp-config <文件> --strict-mcp-config`，模型 `claude-sonnet-5-5` | `connected`，14个工具 |
 | ├─&nbsp;调用 | `pm_info` `pm_doc_write` `pm_docs` `pm_doc_read` `pm_runtime_defaults` | 全部成功；CLI回读文档一致 |
 | └─&nbsp;错误 | `pm_apply`使用过期revision | `isError`，`STALE_REVISION` |
 | Antigravity CLI 1.5.28 | `agy mcp add` + `agy -p`，经日志包装器记录 stdio | 启动服务并完成握手 |
-| ├─&nbsp;握手 | `server/discover` → `-32601`；回退 `initialize` 2025-11-25 | 成功；随后 `tools/list` 得到14个工具 |
+| ├─&nbsp;握手 | `server/discover` → `-32601`；回退 `initialize` 2025-11-25 | 当时版本：`tools/list` 得到14个工具 |
 | ├─&nbsp;暴露方式 | agy 内置 `call_mcp_tool`、`list_resources`、`read_resource` | 不逐个声明工具 |
 | └─&nbsp;工具调用 | 模型额度为0（429，约2026-12-16重置） | 未测 |
 
 ## 工具
 
-| 工具 | 必填 | 可选 | 写库 |
+| 工具 | 输入 | 结果 | 写库？ |
+| --- | --- | --- | --- |
+| `pm_roles` | `all?` | 角色、作用、同意规则 | 否 |
+| `pm_caps` | `role` | 该角色的能力 | 否 |
+| `pm_cap` | `id` | 能力详情、可调用状态、参数 schema | 否 |
+| `pm_call` | `capability`、`arguments` | 对应兼容工具的结果 | 可能 |
+
+`--expose all` 会在四个元工具后增加原有14个工具。
+
+### 兼容工具
+
+| 工具 | 必填 | 可选 | 写库？ |
 | --- | --- | --- | --- |
 | `pm_info` | `project` | — | 否 |
 | `pm_brief` | `project` | — | 否 |

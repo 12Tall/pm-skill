@@ -3,6 +3,12 @@ import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 
+import { CAPABILITIES } from "./capabilities.js";
+import {
+  describeCapability,
+  listCapabilities,
+  listRoles,
+} from "./capability-query.js";
 import { run as runRuntimeCli } from "./cli.js";
 import { DOCUMENT_KIND_VALUES } from "./document-store.js";
 import { run as runProjectCli } from "./project-cli.js";
@@ -20,7 +26,7 @@ const PACKAGE_VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 const INSTRUCTIONS =
-  "| 用途 | 规则 |\n| --- | --- |\n| 查询 | 传入目标项目绝对路径；结果来自现有计划库。 |\n| 写入 | pm_apply 与 pm_doc_write 要求当前 revision；冲突返回 STALE_REVISION。 |\n| 边界 | 不提供建档、运行配置确认、恢复或结构升级。 |";
+  "| 步骤 | 规则 |\n| --- | --- |\n| 1 | `pm_roles` 列角色。 |\n| 2 | `pm_caps` 按角色列能力。 |\n| 3 | `pm_cap` 查能力、命令与参数 schema。 |\n| 4 | 先调用 `pm_cap`，再用 `pm_call` 执行可调用能力。 |\n| 边界 | 不提供 init、confirm、restore 或 upgrade。 |";
 
 function objectSchema(properties, required = []) {
   return {
@@ -48,7 +54,7 @@ function annotations(readOnly) {
   };
 }
 
-const TOOLS = [
+const LEGACY_TOOLS = [
   {
     name: "pm_info",
     title: "项目信息",
@@ -181,7 +187,43 @@ const TOOLS = [
   },
 ];
 
+const META_TOOLS = [
+  {
+    name: "pm_roles",
+    title: "角色列表",
+    description: "列出角色、作用等级、同意等级与下一步。",
+    inputSchema: objectSchema({ all: { type: "boolean" } }),
+    annotations: annotations(true),
+  },
+  {
+    name: "pm_caps",
+    title: "角色能力",
+    description: "列出指定角色的能力。",
+    inputSchema: objectSchema({ role: stringProperty }, ["role"]),
+    annotations: annotations(true),
+  },
+  {
+    name: "pm_cap",
+    title: "能力详情",
+    description: "读取能力详情、可调用状态与参数 schema。",
+    inputSchema: objectSchema({ id: stringProperty }, ["id"]),
+    annotations: annotations(true),
+  },
+  {
+    name: "pm_call",
+    title: "调用能力",
+    description: "按能力 ID 调用其 MCP 工具；应先读取 pm_cap。",
+    inputSchema: objectSchema({
+      capability: stringProperty,
+      arguments: { type: "object" },
+    }, ["capability", "arguments"]),
+    annotations: annotations(false),
+  },
+];
+
+const TOOLS = [...META_TOOLS, ...LEGACY_TOOLS];
 const TOOLS_BY_NAME = new Map(TOOLS.map((tool) => [tool.name, tool]));
+const LEGACY_TOOLS_BY_NAME = new Map(LEGACY_TOOLS.map((tool) => [tool.name, tool]));
 
 function codedError(code, message) {
   const error = new Error(message);
@@ -206,6 +248,7 @@ function valueMatchesSchema(value, schema) {
     return Number.isSafeInteger(value) &&
       (schema.minimum === undefined || value >= schema.minimum);
   }
+  if (schema.type === "boolean") return typeof value === "boolean";
   if (schema.type === "null") return value === null;
   if (schema.type === "object") return isPlainObject(value);
   return true;
@@ -295,6 +338,33 @@ async function callTool(name, rawArguments) {
     const args = validateArguments(tool, rawArguments ?? {});
     let result;
     switch (name) {
+      case "pm_roles":
+        result = listRoles(args);
+        break;
+      case "pm_caps":
+        result = listCapabilities(args.role);
+        break;
+      case "pm_cap": {
+        const capability = describeCapability(args.id);
+        const mapped = capability.mcp === null ? null : LEGACY_TOOLS_BY_NAME.get(capability.mcp);
+        result = {
+          ...capability,
+          callable: capability.mcp !== null,
+          arguments: mapped?.inputSchema ?? null,
+        };
+        break;
+      }
+      case "pm_call": {
+        const capability = CAPABILITIES.find((candidate) => candidate.id === args.capability);
+        if (!capability) throw codedError("INVALID_ARGUMENT", "unknown capability");
+        if (capability.mcp === null) {
+          throw codedError(
+            "NOT_CALLABLE",
+            "capability has no MCP handler; run the command from pm_cap",
+          );
+        }
+        return callTool(capability.mcp, args.arguments);
+      }
       case "pm_info":
         result = await runProjectCli(projectArgs("info", args));
         break;
@@ -380,7 +450,7 @@ function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
-async function handleRequest(request) {
+async function handleRequest(request, expose) {
   if (!isPlainObject(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string") {
     return rpcError(null, -32600, "invalid request");
   }
@@ -406,7 +476,11 @@ async function handleRequest(request) {
     case "ping":
       return { jsonrpc: "2.0", id, result: {} };
     case "tools/list":
-      return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
+      return {
+        jsonrpc: "2.0",
+        id,
+        result: { tools: expose === "all" ? TOOLS : META_TOOLS },
+      };
     case "tools/call": {
       if (!isPlainObject(request.params) || typeof request.params.name !== "string") {
         return rpcError(id, -32602, "invalid tools/call params");
@@ -424,7 +498,7 @@ function writeResponse(response) {
   if (response !== null) process.stdout.write(`${JSON.stringify(response)}\n`);
 }
 
-export async function runServer(input = process.stdin) {
+export async function runServer(input = process.stdin, expose = "meta") {
   const lines = createInterface({ input, crlfDelay: Infinity });
   for await (const line of lines) {
     let request;
@@ -434,12 +508,12 @@ export async function runServer(input = process.stdin) {
       writeResponse(rpcError(null, -32700, "parse error"));
       continue;
     }
-    writeResponse(await handleRequest(request));
+    writeResponse(await handleRequest(request, expose));
   }
 }
 
 function helpPayload() {
-  return { usage: "node src/mcp-server.js" };
+  return { usage: "node src/mcp-server.js [--expose meta|all]" };
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
@@ -447,14 +521,23 @@ if (isMain) {
   const argv = process.argv.slice(2);
   if (argv.length === 1 && argv[0] === "--help") {
     process.stdout.write(`${JSON.stringify(helpPayload())}\n`);
-  } else if (argv.length > 0) {
-    process.stderr.write(`${JSON.stringify({ error: { code: "INVALID_ARGUMENT", message: "no arguments are accepted" } })}\n`);
-    process.exitCode = 1;
   } else {
-    process.stdout.on("error", (error) => {
-      if (error.code === "EPIPE") process.exit(0);
-      throw error;
-    });
-    await runServer();
+    let expose = "meta";
+    const valid = argv.length === 0 ||
+      (argv.length === 2 && argv[0] === "--expose" && ["meta", "all"].includes(argv[1]));
+    if (!valid) {
+      process.stderr.write(`${JSON.stringify({ error: {
+        code: "INVALID_ARGUMENT",
+        message: "usage: node src/mcp-server.js [--expose meta|all]",
+      } })}\n`);
+      process.exitCode = 1;
+    } else {
+      if (argv.length === 2) expose = argv[1];
+      process.stdout.on("error", (error) => {
+        if (error.code === "EPIPE") process.exit(0);
+        throw error;
+      });
+      await runServer(process.stdin, expose);
+    }
   }
 }

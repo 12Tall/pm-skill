@@ -46,7 +46,7 @@ async function initProject(base, name) {
 
 class RpcPeer {
   constructor() {
-    this.child = spawn(process.execPath, [SERVER], {
+    this.child = spawn(process.execPath, [SERVER, "--expose", "all"], {
       cwd: ROOT,
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -190,7 +190,9 @@ test("E-MCP-SERVER black-box acceptance", async (t) => {
     assert.equal(child.status, 0);
     const lines = child.stdout.trimEnd().split("\n");
     assert.equal(lines.length, 1);
-    assert.deepEqual(JSON.parse(lines[0]), { usage: "node src/mcp-server.js" });
+    assert.deepEqual(JSON.parse(lines[0]), {
+      usage: "node src/mcp-server.js [--expose meta|all]",
+    });
   });
 
   await t.test("协议 | initialize 支持版本原样协商，未知版本回退最新", async () => {
@@ -231,7 +233,7 @@ test("E-MCP-SERVER black-box acceptance", async (t) => {
     const id = nextId++;
     const response = await peer.send({ jsonrpc: "2.0", id, method: "tools/list" });
     assert.equal(response.id, id);
-    listedTools = response.result.tools;
+    listedTools = response.result.tools.slice(4);
     assert.deepEqual(listedTools.map((tool) => tool.name), TOOL_NAMES);
     for (const tool of listedTools) {
       assert.equal(typeof tool.title, "string");
