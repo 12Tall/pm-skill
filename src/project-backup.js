@@ -28,6 +28,7 @@ import { ensureOwnerExtension } from "./owner-store.js";
 import { ensureKindExtension } from "./kind-store.js";
 import { ensureDocumentExtension } from "./document-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
+import { ensureLabelExtension } from "./label-store.js";
 import { ensureLedgerExtension } from "./ledger.js";
 import { sameFileIdentity } from "./file-identity.js";
 import {
@@ -610,6 +611,19 @@ function validateIntakeSchema(db, names) {
   }
 }
 
+function validateLabelSchema(db, names) {
+  const present = names.some((name) =>
+    sqliteIdentifierKey(name).startsWith("pm_project_label_"),
+  );
+  if (!present) return;
+  try {
+    ensureLabelExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("label schema is invalid");
+  }
+}
+
 function validateLedgerSchema(db) {
   try {
     ensureLedgerExtension(db);
@@ -774,6 +788,7 @@ function inspectBackup(path) {
     validateKindSchema(db, names);
     validateDocumentSchema(db, names);
     validateIntakeSchema(db, names);
+    validateLabelSchema(db, names);
     validateLedgerSchema(db);
     validateRuntimeSchema(db, names);
   } catch (error) {

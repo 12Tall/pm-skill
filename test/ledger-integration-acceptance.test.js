@@ -1276,6 +1276,7 @@ test("project CLI help and argument prevalidation expose only record and records
       "kind-preview",
       "kind-confirm",
       "kinds",
+      "labels",
       "intake",
     ],
     "help.commands",

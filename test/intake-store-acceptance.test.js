@@ -1356,6 +1356,7 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
     "kind-preview",
     "kind-suggest",
     "kinds",
+    "labels",
     "next",
     "owners",
     "progress",

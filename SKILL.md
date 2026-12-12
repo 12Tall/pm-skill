@@ -55,7 +55,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- |
 | `<技能目录>` | 已审查提交的干净目录，见[上手指南](docs/getting-started.md) |
 | 项目 | `--project <根目录>`须显式；库在`<根目录>/.pm/project.sqlite`；先确认Git已忽略`.pm/`；`init`输出`gitIgnored:false`时停下请用户加入`.gitignore` |
-| 原话 | 每个新请求先存（`plan.apply`的`input.add`；之前只读计划库`info`/`brief`/`next`），再读其它文件、跑命令或派工；再澄清、定事实、改计划；不覆盖、不改写 |
+| 原话 | 每个新请求先存（`plan.apply`的`input.add`与`label.set`；之前只读计划库`info`/`brief`/`next`），再读其它文件、跑命令或派工；再澄清、定事实、改计划；不覆盖、不改写 |
 | 歧义 | 逐项问用户；建议 ≠ 用户决定；不假装已理解或已获授权 |
 | 完成 | 无核验证据不标`done`；子智能体自报 ≠ 实测 |
 | 新请求 | 先存入计划；冲突时只暂停受影响部分，说明冲突由用户决定；不用取消冒充暂停 |

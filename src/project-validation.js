@@ -13,6 +13,8 @@ const NODE_STATES = new Set([
 ]);
 const WORKLOAD_POINTS = new Set([1, 2, 3, 5, 8]);
 const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
+const INPUT_LABELS = new Set(["feature", "bug", "docs", "question", "other"]);
+const LABEL_ACTORS = new Set(["agent", "user"]);
 const LEDGER_KINDS = new Set(["issue", "risk"]);
 const TASK_KIND_SET = new Set(TASK_KINDS);
 const DOCUMENT_KINDS = new Set([
@@ -95,6 +97,7 @@ const CHANGE_OPS = Object.freeze([
   "workload.confirm",
   "workload.revoke",
   "intake.set",
+  "label.set",
   "owner.set",
   "owner.clear",
   "kind.set",
@@ -296,6 +299,14 @@ function enumValue(value, allowed, name) {
 
 export function validateIntakeDisposition(value, name = "disposition") {
   return enumValue(value, INTAKE_DISPOSITIONS, name);
+}
+
+export function validateInputLabel(value, name = "label") {
+  return enumValue(value, INPUT_LABELS, name);
+}
+
+export function validateLabelActor(value, name = "by") {
+  return enumValue(value, LABEL_ACTORS, name);
 }
 
 function denseDataArray(value, name, { minimum = 0, maximum } = {}) {
@@ -692,6 +703,31 @@ function validateChange(value, index) {
         reason: normalizeIntakeReason(value.reason, `${name}.reason`),
         inputId: entityId(value.inputId, `${name}.inputId`),
       };
+    }
+    case "label.set": {
+      exactKeys(
+        value,
+        ["op", "inputId", "label", "by"],
+        ["sourceInputId"],
+        name,
+      );
+      const by = validateLabelActor(value.by, `${name}.by`);
+      if (Object.hasOwn(value, "sourceInputId") !== (by === "user")) {
+        throw invalid(`${name}.sourceInputId is invalid for ${name}.by`);
+      }
+      const result = {
+        op: value.op,
+        inputId: entityId(value.inputId, `${name}.inputId`),
+        label: validateInputLabel(value.label, `${name}.label`),
+        by,
+      };
+      if (by === "user") {
+        result.sourceInputId = entityId(
+          value.sourceInputId,
+          `${name}.sourceInputId`,
+        );
+      }
+      return result;
     }
     case "owner.set":
       exactKeys(value, ["op", "nodeId", "owner", "inputId"], [], name);

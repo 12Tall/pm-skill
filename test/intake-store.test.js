@@ -889,6 +889,7 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
     "kind-preview",
     "kind-suggest",
     "kinds",
+    "labels",
     "next",
     "owners",
     "progress",

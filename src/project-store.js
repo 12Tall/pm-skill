@@ -12,7 +12,9 @@ import { DatabaseSync } from "node:sqlite";
 import {
   normalizeOwnerLabel,
   validateBatch,
+  validateInputLabel,
   validateIntakeDisposition,
+  validateLabelActor,
   validateProject,
 } from "./project-validation.js";
 import {
@@ -66,6 +68,12 @@ import {
   finalizeIntakeChanges,
   readIntake,
 } from "./intake-store.js";
+import {
+  applyLabelChange,
+  ensureLabelExtension,
+  finalizeLabelChanges,
+  readLabels,
+} from "./label-store.js";
 import {
   applyLedgerChange,
   ensureLedgerExtension,
@@ -1088,6 +1096,7 @@ export class ProjectStore {
         ensureKindExtension(db);
         ensureDocumentExtension(db);
         ensureIntakeExtension(db);
+        ensureLabelExtension(db);
         ensureLedgerExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
@@ -1153,6 +1162,7 @@ export class ProjectStore {
         ensureKindExtension(this.#db);
         ensureDocumentExtension(this.#db);
         ensureIntakeExtension(this.#db);
+        ensureLabelExtension(this.#db);
         ensureLedgerExtension(this.#db);
       });
     } catch (error) {
@@ -1185,6 +1195,7 @@ export class ProjectStore {
       let kindExtensionPresent = ensureKindExtension(this.#db);
       let documentExtensionPresent = ensureDocumentExtension(this.#db);
       let intakeExtensionPresent = ensureIntakeExtension(this.#db);
+      let labelExtensionPresent = ensureLabelExtension(this.#db);
       let ledgerExtensionPresent = ensureLedgerExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
@@ -1240,6 +1251,13 @@ export class ProjectStore {
             revision,
             intakeExtensionPresent,
           );
+        } else if (change.op.startsWith("label.")) {
+          labelExtensionPresent = applyLabelChange(
+            this.#db,
+            change,
+            revision,
+            labelExtensionPresent,
+          );
         } else if (change.op.startsWith("ledger.")) {
           ledgerExtensionPresent = applyLedgerChange(
             this.#db,
@@ -1262,6 +1280,7 @@ export class ProjectStore {
       finalizeKindChanges(this.#db, revision, kindExtensionPresent);
       finalizeDocumentChanges(this.#db, revision, documentExtensionPresent);
       finalizeIntakeChanges(this.#db, revision, intakeExtensionPresent);
+      finalizeLabelChanges(this.#db, revision, labelExtensionPresent);
       const now = new Date().toISOString();
       this.#db
         .prepare(
@@ -1505,6 +1524,22 @@ export class ProjectStore {
       ensureSupportedSchema(this.#db);
       const extensionPresent = ensureIntakeExtension(this.#db);
       return readIntake(this.#db, disposition, extensionPresent);
+    });
+  }
+
+  labels(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["label", "by"], "labels options");
+    const label = Object.hasOwn(checked, "label")
+      ? validateInputLabel(checked.label, "label")
+      : null;
+    const by = Object.hasOwn(checked, "by")
+      ? validateLabelActor(checked.by, "by")
+      : null;
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureLabelExtension(this.#db);
+      return readLabels(this.#db, { label, by }, extensionPresent);
     });
   }
 

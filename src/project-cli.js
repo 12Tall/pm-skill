@@ -11,7 +11,9 @@ import { gitIgnored } from "./git-ignored.js";
 import {
   normalizeOwnerLabel,
   validateBatch,
+  validateInputLabel,
   validateIntakeDisposition,
+  validateLabelActor,
   validateProject,
 } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -83,6 +85,10 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "disposition"],
   },
+  labels: {
+    required: ["project"],
+    allowed: ["project", "label", "by"],
+  },
   dependencies: {
     required: ["project"],
     allowed: ["project", "file", "stored"],
@@ -145,6 +151,7 @@ function helpPayload() {
       "kind-confirm": "--project ROOT --file PROPOSAL_JSON|- --input ID --expected-revision N --actor NAME [--only ID[,ID...]]",
       kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
+      labels: "--project ROOT [--label L] [--by agent|user]",
       record: "--project ROOT --id RECORD_ID",
       records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
       docs: "--project ROOT [--kind KIND] [--node ID]",
@@ -503,6 +510,16 @@ function prepare(command, options) {
         );
       }
       return { execute: ({ store }) => store.intake(query) };
+    }
+    case "labels": {
+      const query = {};
+      if (Object.hasOwn(options, "label")) {
+        query.label = validateInputLabel(options.label, "label");
+      }
+      if (Object.hasOwn(options, "by")) {
+        query.by = validateLabelActor(options.by, "by");
+      }
+      return { execute: ({ store }) => store.labels(query) };
     }
     case "dependencies": {
       if (querySource(options) === "stored") {

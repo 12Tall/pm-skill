@@ -35,6 +35,7 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | --- | --- | --- |
 | 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
 | 新请求 | 只读计划库（`info`/`brief`/`next`）后第一步`input.add`，再读其它文件、跑命令或派工 | 先做事，事后补记 |
+| 标签 | 保存用户输入时，同批添加`label.set`且`by=agent`；用户可用新原话纠正 | 改写原话；把代理标签当用户决定 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
 | 界面改动 | 任务会改用户界面时，提供`ux.catalog`/`ux.prepare`与`review`角色的UX检查，请用户决定 | 自动派UX检查；不说明就跳过 |
 | 风险改动前 | 先`backup.create`；恢复须用户同意 | 手工复制正在使用的`project.sqlite` |
@@ -52,6 +53,7 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | --- | --- | --- |
 | 批次 | `expectedRevision` `actor` `reason` `changes`（1..200项） | |
 | ├─&nbsp;`input.add` | `id` `kind`（user/observation） `text` `source` | |
+| ├─&nbsp;`label.set` | `inputId` `label` `by`；`by=user`时另需`sourceInputId` | |
 | ├─&nbsp;`fact.set` | `key` `value` `certainty` `inputId` | |
 | ├─&nbsp;`question.add` | `id` `text` `inputId` | |
 | ├─&nbsp;`question.answer` | `id` `answerInputId` `decision` | |

@@ -1361,6 +1361,7 @@ test("CLI help, prevalidation, record/records success and failure use strict one
     "kind-preview",
     "kind-suggest",
     "kinds",
+    "labels",
     "next",
     "owners",
     "progress",

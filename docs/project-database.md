@@ -349,6 +349,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `workload.propose` `workload.confirm` `workload.revoke` | [工作量协议](workload.md) |
 | `dependency.add` `dependency.remove` | [保存依赖](#保存依赖) |
 | `owner.set` `owner.clear` | [负责人](#负责人) |
+| `label.set` | [用户输入标签](labels.md) |
 | `kind.set` `kind.clear` | [计划节点的任务类型](#计划节点的任务类型) |
 | `doc.add` `doc.update` `doc.remove` | [文档与文件索引](#文档与文件索引) |
 | `ledger.add` `ledger.update` `ledger.close` | [问题/风险台账](ledger.md) |
