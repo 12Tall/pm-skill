@@ -257,26 +257,52 @@ function renderSummary(input, counts) {
 }
 
 function renderPercentageGapReasons(input) {
-  const rows = [];
+  const entries = [];
   for (const root of input.roots) {
     const { progress } = root;
     if (progress.status === "missing_weights") {
-      rows.push([
-        root.title,
-        "缺已确认权重",
-        String(progress.missingWeightIds.length),
-        { raw: "`workload.propose`后由用户`workload.confirm`" },
-      ]);
+      entries.push({
+        reason: "缺已确认权重",
+        leafCount: progress.missingWeightIds.length,
+        row: [
+          root.title,
+          "缺已确认权重",
+          String(progress.missingWeightIds.length),
+          { raw: "`workload.propose`后由用户`workload.confirm`" },
+        ],
+      });
     } else if (progress.status === "scope_conflict") {
-      rows.push([
-        root.title,
-        "范围冲突",
-        String(progress.scopeConflictIds.length),
-        "取消冲突叶子或恢复已取消祖先",
-      ]);
+      entries.push({
+        reason: "范围冲突",
+        leafCount: progress.scopeConflictIds.length,
+        row: [
+          root.title,
+          "范围冲突",
+          String(progress.scopeConflictIds.length),
+          "取消冲突叶子或恢复已取消祖先",
+        ],
+      });
     }
   }
-  if (rows.length === 0) return null;
+  if (entries.length === 0) return null;
+
+  const rows = entries.slice(0, 10).map((entry) => entry.row);
+  if (entries.length > 10) {
+    const remaining = entries.slice(10);
+    const reasons = ["缺已确认权重", "范围冲突"].filter((reason) =>
+      remaining.some((entry) => entry.reason === reason),
+    );
+    const leafCount = remaining.reduce(
+      (sum, entry) => sum + entry.leafCount,
+      0,
+    );
+    rows.push([
+      `其余${remaining.length}个根节点`,
+      reasons.join("、"),
+      String(leafCount),
+      { raw: "逐个查看：`project-cli progress --root ID`" },
+    ]);
+  }
 
   const lines = [
     "| 根节点 | 原因 | 叶子数 | 下一步 |",

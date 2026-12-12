@@ -390,6 +390,110 @@ test("scope conflicts explain the conflicting leaf count in root order", () => {
   );
 });
 
+test("more than ten missing-weight roots keep ten rows and summarize the rest in write and show", () => {
+  const roots = Array.from({ length: 12 }, (_, index) => ({
+    id: `ROOT-${index + 1}`,
+    title: `Root ${index + 1}`,
+    progress: {
+      status: "missing_weights",
+      missingWeightIds: Array.from(
+        { length: index < 10 ? 1 : index - 8 },
+        (__, leafIndex) => `M-${index + 1}-${leafIndex + 1}`,
+      ),
+      scopeConflictIds: [],
+    },
+  }));
+  const input = { revision: 5, date: "2026-12-13", nodes: [], roots };
+
+  for (const markdown of [renderProgressFile(input), renderProgressSummary(input)]) {
+    const section = markdown.slice(
+      markdown.indexOf("## 没有百分比的原因"),
+      markdown.indexOf("## 未完成"),
+    );
+    for (let index = 1; index <= 10; index += 1) {
+      assert.match(
+        section,
+        new RegExp(`\\| Root ${index} \\| 缺已确认权重 \\| 1 \\|`, "u"),
+      );
+    }
+    assert.doesNotMatch(section, /\| Root 11 \|/u);
+    assert.doesNotMatch(section, /\| Root 12 \|/u);
+    assert.match(
+      section,
+      /\| 其余2个根节点 \| 缺已确认权重 \| 5 \| 逐个查看：`project-cli progress --root ID` \|/u,
+    );
+  }
+});
+
+test("exactly ten gap roots keep the uncapped table bytes in write and show", () => {
+  const roots = Array.from({ length: 10 }, (_, index) => ({
+    id: `ROOT-${index + 1}`,
+    title: `Root ${index + 1}`,
+    progress: {
+      status: index % 2 === 0 ? "missing_weights" : "scope_conflict",
+      missingWeightIds: index % 2 === 0 ? [`M-${index + 1}`] : [],
+      scopeConflictIds: index % 2 === 0 ? [] : [`C-${index + 1}`],
+    },
+  }));
+  const expected = [
+    "| 根节点 | 原因 | 叶子数 | 下一步 |",
+    "| --- | --- | ---: | --- |",
+    ...roots.map((root) =>
+      root.progress.status === "missing_weights"
+        ? `| ${root.title} | 缺已确认权重 | 1 | \`workload.propose\`后由用户\`workload.confirm\` |`
+        : `| ${root.title} | 范围冲突 | 1 | 取消冲突叶子或恢复已取消祖先 |`,
+    ),
+  ].join("\n");
+  const input = { revision: 6, date: "2026-12-13", nodes: [], roots };
+
+  for (const markdown of [renderProgressFile(input), renderProgressSummary(input)]) {
+    const start = markdown.indexOf("| 根节点 | 原因 | 叶子数 | 下一步 |");
+    const end = markdown.indexOf("\n\n## 未完成", start);
+    assert.equal(markdown.slice(start, end), expected);
+    assert.doesNotMatch(markdown, /其余\d+个根节点/u);
+  }
+});
+
+test("summarized reasons use fixed order when the remainder mixes both reasons", () => {
+  const roots = Array.from({ length: 10 }, (_, index) => ({
+    id: `VISIBLE-${index + 1}`,
+    title: `Visible ${index + 1}`,
+    progress: {
+      status: "missing_weights",
+      missingWeightIds: [`M-${index + 1}`],
+      scopeConflictIds: [],
+    },
+  }));
+  roots.push(
+    {
+      id: "REST-CONFLICT",
+      title: "Rest conflict",
+      progress: {
+        status: "scope_conflict",
+        missingWeightIds: [],
+        scopeConflictIds: ["C-1", "C-2", "C-3"],
+      },
+    },
+    {
+      id: "REST-MISSING",
+      title: "Rest missing",
+      progress: {
+        status: "missing_weights",
+        missingWeightIds: ["M-11", "M-12"],
+        scopeConflictIds: [],
+      },
+    },
+  );
+  const input = { revision: 7, date: "2026-12-13", nodes: [], roots };
+
+  for (const markdown of [renderProgressFile(input), renderProgressSummary(input)]) {
+    assert.match(
+      markdown,
+      /\| 其余2个根节点 \| 缺已确认权重、范围冲突 \| 5 \| 逐个查看：`project-cli progress --root ID` \|/u,
+    );
+  }
+});
+
 test("ready and empty roots keep the previous write and show bytes", () => {
   const input = {
     revision: 5,
