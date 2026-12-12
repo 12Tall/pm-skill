@@ -15,7 +15,7 @@ flowchart LR
 
 | 要求 | 值 |
 | --- | --- |
-| Node.js | ≥ 22.13.0（Linux x64已验证22.13.0、26.13.1；Windows只经CI；macOS CI于2026-12-12停止） |
+| Node.js | ≥ 22.13.0（Linux x64已验证22.13.0、26.13.1；Windows只经CI；macOS只在`full`档CI、仅供参考） |
 | 依赖 | 无，不需要`npm install` |
 | 来源 | 已审查的提交，不是随意的HEAD，也不是开发工作区 |
 

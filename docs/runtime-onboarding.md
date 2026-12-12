@@ -43,7 +43,7 @@
 | Antigravity CLI 1.5.26 | 自动发现、派工、队列暂停因账号额度用完（429）未测；70%实际触发与新session使用现场继续见[压缩限制](compaction-limit.md#限制) |
 | 交互式UI中的技能流程 | 未测 |
 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主未测；可配置不等于已支持 |
-| 系统 | 本机仅Linux x64；Windows只经CI；macOS不再测试（CI于2026-12-12停止）；版本见[README](../README.md#运行要求与验证范围) |
+| 系统 | 本机仅Linux x64；Windows只经CI；macOS只在`full`档CI、仅供参考；版本见[README](../README.md#运行要求与验证范围) |
 
 ## 首次确认流程
 

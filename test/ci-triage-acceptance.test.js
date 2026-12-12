@@ -216,13 +216,20 @@ test('W2 plan job has tier matrices, advisory flags, runner, and timeout', () =>
     assert.ok(match, `${tier} matrix is missing`);
     return JSON.parse(match[1]).include;
   };
-  const pairs = (include) => include.map(({ os, node }) => `${os}/${node}`).sort();
-  const expected = ['ubuntu-24.04/22.13.0', 'ubuntu-24.04/26.13.1', 'windows-latest/22.13.0', 'windows-latest/26.13.1'];
-  assert.deepEqual(pairs(tierMatrix('standard')), expected);
-  assert.deepEqual(pairs(tierMatrix('full')), expected);
-  assert.deepEqual(tierMatrix('full'), tierMatrix('standard'));
-  assert.doesNotMatch(text, /macos-latest/);
-  assert.doesNotMatch(text, /advisory["']?\s*:\s*true/i);
+  const standard = [
+    { os: 'ubuntu-24.04', node: '22.13.0', advisory: false },
+    { os: 'ubuntu-24.04', node: '26.13.1', advisory: false },
+    { os: 'windows-latest', node: '22.13.0', advisory: false },
+    { os: 'windows-latest', node: '26.13.1', advisory: false },
+  ];
+  const full = [
+    ...standard,
+    { os: 'macos-latest', node: '22.13.0', advisory: true },
+    { os: 'macos-latest', node: '26.13.1', advisory: true },
+  ];
+  assert.deepEqual(tierMatrix('standard'), standard);
+  assert.deepEqual(tierMatrix('full'), full);
+  assert.match(text, /# macOS 默认临时目录经过 \/var → \/private\/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。\n\s*if \[ "\$RUNNER_OS" = "macOS" \]; then export TMPDIR="\$RUNNER_TEMP\/"; fi/);
   assert.match(text, /windows-latest[^\n]*advisory["']?\s*:\s*false/i);
   assert.match(text, /ubuntu-24\.04[^\n]*advisory["']?\s*:\s*false/i);
 });

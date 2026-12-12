@@ -165,4 +165,4 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的[压缩上限](../docs/compaction-limit.md#扩展到其它宿主) |
 | 未测：Antigravity CLI 1.5.26 | 发现、派工、队列暂停；见[宿主](../docs/runtime-onboarding.md#未测范围) |
 | └─&nbsp;压缩 | 70%实际触发和新session使用现场继续；见[压缩限制](../docs/compaction-limit.md#限制) |
-| 未测 | Codex及三宿主以外宿主；Windows只经CI；macOS不再测试（CI于2026-12-12停止）；见[README索引](../README.md#还不能做什么) |
+| 未测 | Codex及三宿主以外宿主；Windows只经CI；macOS只在`full`档CI、仅供参考；见[README索引](../README.md#还不能做什么) |
