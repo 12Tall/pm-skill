@@ -672,3 +672,21 @@ test("R8 search is re-applied when a row's relative time text changes", async ()
   assert.equal(row.hidden, true, "the row no longer matches the search text");
   assert.ok(app.document.getElementById("calls-count").textContent.includes("0 / 1"));
 });
+
+test("R9 cached rows hidden by search still age, so they reappear when the search matches", async () => {
+  const clock = { now: Date.parse("2026-12-12T12:00:00.000Z") };
+  let calls = { calls: [] };
+  const app = await runApp({ hash: "#calls", clock, payload: payloadWith({ "/api/calls": () => calls }) });
+  const search = app.document.getElementById("calls-search");
+  search.value = "1分钟前";
+  search.dispatch("input");
+  calls = { calls: [{ id: 7, ts: "2026-12-12T12:00:00.000Z", client: "c", tool: "gamma", project: "/g", ok: 1, duration_ms: 1, args_excerpt: "a", result_excerpt: "b" }] };
+  await app.tick();
+  assert.equal(rowWithText(app.document, "gamma"), undefined, "a fresh call does not match yet");
+  clock.now += 65_000;
+  await app.tick();
+  const row = rowWithText(app.document, "gamma");
+  assert.ok(row, "the row is attached once its time text matches");
+  assert.equal(row.hidden, false);
+  assert.ok(app.document.getElementById("calls-count").textContent.includes("1 / 1"));
+});

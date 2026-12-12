@@ -153,9 +153,14 @@ function browserApp() {
   // then re-apply any active search, since it matches the visible text.
   function refreshTimes(nowMs) {
     let changed = false;
-    for (const node of document.querySelectorAll("[data-ts]")) {
-      const text = formatRelative(node.getAttribute("data-ts"), nowMs);
-      if (node.textContent !== text) { node.textContent = text; changed = true; }
+    // Every cached row, attached or not: rows hidden by a search must age too, or it never matches them.
+    for (const section of ["calls", "runs", "conversations"]) {
+      for (const row of state.rows[section].values()) {
+        for (const node of row.querySelectorAll("[data-ts]")) {
+          const text = formatRelative(node.getAttribute("data-ts"), nowMs);
+          if (node.textContent !== text) { node.textContent = text; changed = true; }
+        }
+      }
     }
     if (!changed) return;
     for (const section of ["calls", "runs", "conversations"]) {
