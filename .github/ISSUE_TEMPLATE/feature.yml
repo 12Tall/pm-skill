@@ -1,0 +1,19 @@
+name: "Feature / 功能"
+description: "建议新功能 / Suggest a feature"
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: "需求 / Need"
+      description: "要解决什么问题？ / What problem should this solve?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "方案 / Proposal"
+      description: "期望的行为 / Expected behavior"
+    validations:
+      required: true

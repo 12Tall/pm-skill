@@ -1,0 +1,17 @@
+name: "Question / 问题"
+description: "询问用法 / Ask how to use the project"
+title: "[Question] "
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: "问题 / Question"
+      description: "你想了解什么？ / What would you like to know?"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: "背景 / Context"
+      description: "已尝试的做法 / What have you tried?"

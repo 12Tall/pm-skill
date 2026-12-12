@@ -235,6 +235,7 @@ test("I8 executable entry files are represented or explicitly exempt", () => {
     "scripts/seed-project.js",
     "scripts/ci-fs-probe.js",
     "scripts/ci-triage.js",
+    "scripts/label-rules.js",
   ]);
   const registered = new Set(CAPABILITIES.map((capability) => capability.entry.path));
   const missing = matchingEntryFiles().filter(

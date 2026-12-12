@@ -8,6 +8,7 @@
 | --- | --- |
 | 本地开发、改动、自审、提交、Draft PR | [开发与提交前自审](../docs/git/development.md) |
 | Issue、PR、审查结论、标签、负责人、评论 | [Issue与PR处置](../docs/git/triage.md) |
+| Issue与PR自动类型标签 | [GitHub类型标签](../docs/git/labels.md) |
 | Actions检查、日志、触发、重跑、取消 | [GitHub Actions](../docs/git/actions.md) |
 | 任务所属PR的默认合并 | [默认合并规则](../docs/git/merging.md) |
 | 新登录、Token或权限变化 | [平台认证](../docs/git/authentication.md) |
