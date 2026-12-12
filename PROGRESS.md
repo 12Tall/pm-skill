@@ -5,15 +5,15 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 378 |  |  |  |  |
+| 计划版本 | 398 |  |  |  |  |
 | UTC 日期 | 2026-12-12 |  |  |  |  |
-| 根节点 | 技能可用性与后续改进计划 | 321 | 328 | 97.87% |  |
+| 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
 | 节点状态 | 计划中 |  |  |  | 0 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 2 |
-| 节点状态 | 已完成 |  |  |  | 193 |
+| 节点状态 | 已完成 |  |  |  | 200 |
 | 节点状态 | 已取消 |  |  |  | 2 |
 
 ## 未完成
@@ -148,13 +148,20 @@
 | │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 已完成 | 2 |
 | │&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 已完成 | 3 |
-| └─&nbsp;项目自管理 | 已完成 |  |
-| &nbsp;&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
-| &nbsp;&nbsp;&nbsp;└─&nbsp;分批核对历史记录与工作量缺口 | 已完成 |  |
-| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;增强指南未采纳建议评审 | 已完成 | 2 |
-| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
-| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
-| &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
+| ├─&nbsp;项目自管理 | 已完成 |  |
+| │&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
+| │&nbsp;&nbsp;└─&nbsp;分批核对历史记录与工作量缺口 | 已完成 |  |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;增强指南未采纳建议评审 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
+| │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
+| └─&nbsp;角色\-能力路由重构与gh\-skill融合 | 已完成 |  |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;角色\-能力注册表与只读查询CLI | 已完成 | — |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;MCP渐进暴露：元工具与按能力调用 | 已完成 | — |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;SKILL\.md瘦身为角色路由 | 已完成 | — |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;导入gh\-skill为git角色 | 已完成 | — |
+| &nbsp;&nbsp;&nbsp;├─&nbsp;确定性git助手：CI汇总与合并门禁 | 已完成 | — |
+| &nbsp;&nbsp;&nbsp;└─&nbsp;目标项目单库化 | 已完成 | — |
 | pm\-skill 项目管理技能 | 已完成 |  |
 | ├─&nbsp;文档统一写明未实现与未测的能力 | 已完成 | 2 |
 | ├─&nbsp;已验收历史切片补录（不重复现有核心任务） | 已完成 |  |
