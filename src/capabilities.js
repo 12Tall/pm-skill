@@ -224,6 +224,8 @@ export const CAPABILITIES = Object.freeze([
     "src/usage-cli.js", "calls", "[--limit N] [--project PATH] [--tool NAME]", null, "docs/monitor.md"),
   cap("monitor.conversations", "report", "用到本技能的对话轮（读本机Claude Code与pi会话，已脱敏、截断）", "read", "user",
     "src/monitor-cli.js", "conversations", "[--limit N] [--since ISO] [--host claude-code|pi]", null, "docs/monitor.md"),
+  cap("monitor.serve", "report", "本机网页预览MCP调用与对话记录（仅127.0.0.1，5秒刷新）", "read", "user",
+    "src/monitor-cli.js", "serve", "[--port N]", null, "docs/monitor.md"),
 
   // admin — 维护
   cap("project.init", "admin", "未建档且用户同意时，用真实名称与目标建档", "write", "user",

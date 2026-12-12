@@ -261,7 +261,7 @@ function createCollector(host, file) {
   };
 }
 
-async function scanFile(host, file, maxFileBytes) {
+async function scanFile(host, file, maxFileBytes, after = null) {
   let stat;
   try {
     stat = await lstat(file);
@@ -269,6 +269,9 @@ async function scanFile(host, file, maxFileBytes) {
     return { turns: [], skipped: { file, reason: "unreadable" } };
   }
   if (stat.isSymbolicLink() || !stat.isFile()) return { turns: [], skipped: null };
+  // Records are never newer than the file's last write, so an older file has no turn since
+  // `after`. A future `after` hints at clock skew; then mtime is not trusted.
+  if (after !== null && after <= Date.now() && stat.mtimeMs < after) return { turns: [], skipped: null };
   if (stat.size > maxFileBytes) {
     return { turns: [], skipped: { file, reason: "oversized" } };
   }
@@ -310,7 +313,7 @@ export async function scanConversations({
 
   for (const [key, host] of HOSTS) {
     for (const file of await sessionFiles(roots[key])) {
-      const result = await scanFile(host, file, maxFileBytes);
+      const result = await scanFile(host, file, maxFileBytes, after);
       for (const turn of result.turns) turns.push(turn);
       if (result.skipped !== null) skipped.push(result.skipped);
     }

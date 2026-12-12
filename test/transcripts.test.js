@@ -228,3 +228,20 @@ test("a file with many turns is appended without argument spreading", async (t) 
   assert.equal(result.turns.length, 1200);
   assert.deepEqual(result.skipped, []);
 });
+
+test("with since, files last modified before it are skipped without reading", async (t) => {
+  const { utimesSync } = await import("node:fs");
+  const roots = rootsAt(temporaryDirectory(t));
+  const file = sessionFile(roots.claudeCode, "project", "old.jsonl", [
+    { type: "user", timestamp: "2026-12-12T10:00:00Z", sessionId: "o1", cwd: "/work/o", message: { content: "x" } },
+    { type: "assistant", timestamp: "2026-12-12T10:00:01Z", sessionId: "o1", cwd: "/work/o", message: { content: [
+      { type: "tool_use", id: "o1", name: "mcp__pm-skill__pm_brief", input: {} },
+    ] } },
+  ]);
+  const old = new Date("2020-01-01T00:00:00Z");
+  utimesSync(file, old, old);
+  assert.equal((await scanConversations({ roots })).turns.length, 1);
+  const result = await scanConversations({ roots, since: "2025-01-01T00:00:00Z" });
+  assert.deepEqual(result.turns, []);
+  assert.deepEqual(result.skipped, []);
+});

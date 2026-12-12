@@ -4,10 +4,13 @@ import {
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
+import { startMonitorServer } from "./monitor-server.js";
 import { scanConversations, transcriptRoots } from "./transcripts.js";
+import { usageLogPath } from "./usage-log.js";
 
 const COMMANDS = {
   conversations: new Set(["limit", "since", "host"]),
+  serve: new Set(["port"]),
 };
 
 function invalid(message) {
@@ -21,6 +24,7 @@ function helpPayload() {
     usage: "node src/monitor-cli.js <command> [options]",
     commands: {
       conversations: "conversations [--limit N] [--since ISO] [--host claude-code|pi]",
+      serve: "serve [--port N]",
     },
   };
 }
@@ -66,6 +70,14 @@ function limitValue(value) {
   return number;
 }
 
+function portValue(value) {
+  if (value === undefined) return 0;
+  if (!/^(?:0|[1-9][0-9]*)$/u.test(value)) throw invalid("port is invalid");
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number > 65535) throw invalid("port is invalid");
+  return number;
+}
+
 function sinceValue(value) {
   if (value === undefined) return null;
   if (!Number.isFinite(Date.parse(value))) throw invalid("since is invalid");
@@ -83,6 +95,13 @@ export async function run(argv, { env = process.env, home } = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return helpPayload();
   const roots = transcriptRoots({ env, ...(home === undefined ? {} : { home }) });
+  if (parsed.command === "serve") {
+    return startMonitorServer({
+      port: portValue(parsed.options.port),
+      usagePath: usageLogPath({ env }),
+      roots,
+    });
+  }
   return scanConversations({
     roots: selectedRoots(roots, parsed.options.host),
     limit: limitValue(parsed.options.limit),
@@ -98,10 +117,34 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
+function waitForStop(server) {
+  return new Promise((resolve, reject) => {
+    let stopping = false;
+    const stop = () => {
+      if (stopping) return;
+      stopping = true;
+      process.removeListener("SIGINT", stop);
+      process.removeListener("SIGTERM", stop);
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+}
+
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   try {
-    process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);
+    const result = await run(process.argv.slice(2));
+    if (result?.server) {
+      process.stdout.write(`${JSON.stringify({ url: result.url })}\n`);
+      await waitForStop(result.server);
+    } else {
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+    }
   } catch (error) {
     printFailure(error);
     process.exitCode = 1;
