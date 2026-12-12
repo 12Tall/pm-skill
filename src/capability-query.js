@@ -61,10 +61,13 @@ export function describeCapability(id) {
   if (!capability) throw invalid("unknown capability");
 
   const { entry } = capability;
-  const base = `node ${commandPath(entry.path)}`;
-  const run = entry.args === null
-    ? null
-    : `${base}${entry.command ? ` ${entry.command}` : ""}${entry.args ? ` ${entry.args}` : ""}`;
+  const external = entry.path === null;
+  const base = external ? `${entry.tool} ${entry.command}` : `node ${commandPath(entry.path)}`;
+  const run = external
+    ? `${base}${entry.args ? ` ${entry.args}` : ""}`
+    : entry.args === null
+      ? null
+      : `${base}${entry.command ? ` ${entry.command}` : ""}${entry.args ? ` ${entry.args}` : ""}`;
 
   return {
     id: capability.id,
@@ -75,7 +78,7 @@ export function describeCapability(id) {
     consent: capability.consent,
     consentMeaning: CONSENT[capability.consent],
     run,
-    help: entry.args === null ? null : `${base} --help`,
+    help: external ? `${base} --help` : entry.args === null ? null : `${base} --help`,
     mcp: capability.mcp,
     doc: commandPath(capability.doc),
   };

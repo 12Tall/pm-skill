@@ -16,6 +16,7 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const rolesCliPath = resolve(repositoryRoot, "src/roles-cli.js");
 const mcpServerPath = resolve(repositoryRoot, "src/mcp-server.js");
 const capabilityIdPattern = /^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$/;
+const externalEntryTools = new Set(["git", "gh", "tea", "glab"]);
 const queryKeys = [
   "id",
   "role",
@@ -188,7 +189,12 @@ test("I4 summaries, effects, and consent values satisfy the registry", () => {
 
 test("I5 entry paths and documentation are regular repository files", () => {
   for (const capability of CAPABILITIES) {
-    regularFile(capability.entry.path);
+    if (capability.entry.path === null) {
+      assert.equal(externalEntryTools.has(capability.entry.tool), true, capability.id);
+    } else {
+      assert.equal(Object.hasOwn(capability.entry, "tool"), false, capability.id);
+      regularFile(capability.entry.path);
+    }
     regularFile(capability.doc);
   }
 });
@@ -196,7 +202,7 @@ test("I5 entry paths and documentation are regular repository files", () => {
 test("I6 each help output covers all registered commands and argument text", () => {
   const byPath = new Map();
   for (const capability of CAPABILITIES) {
-    if (capability.entry.args === null) continue;
+    if (capability.entry.path === null || capability.entry.args === null) continue;
     const rows = byPath.get(capability.entry.path) ?? [];
     rows.push(capability);
     byPath.set(capability.entry.path, rows);
@@ -239,7 +245,7 @@ test("I8 executable entry files are represented or explicitly exempt", () => {
 test("I9 structured help command keys are represented by registry rows", () => {
   const paths = new Set(
     CAPABILITIES
-      .filter((capability) => capability.entry.args !== null)
+      .filter((capability) => capability.entry.path !== null && capability.entry.args !== null)
       .map((capability) => capability.entry.path),
   );
   for (const entryPath of paths) {
@@ -263,6 +269,15 @@ test("I9 structured help command keys are represented by registry rows", () => {
         assert.equal(registered.has(firstWord), true, `${entryPath}: ${field}.${key}`);
       }
     }
+  }
+});
+
+test("I11 external entries belong to the git role and use git documentation", () => {
+  for (const capability of CAPABILITIES) {
+    if (capability.entry.path !== null) continue;
+    assert.equal(capability.doc.startsWith("docs/git/"), true, capability.id);
+    assert.equal(capability.role, "git", capability.id);
+    assert.equal(new Set(["read", "file", "external"]).has(capability.effect), true, capability.id);
   }
 });
 
@@ -473,7 +488,7 @@ test("I10 every run command carries all required options of some help variant", 
   const failures = [];
   for (const capability of CAPABILITIES) {
     const { path, command, args } = capability.entry;
-    if (args === null) continue;
+    if (path === null || args === null) continue;
     const variants = helpVariants(helpFor(path).stdout, command);
     if (variants.length === 0) {
       failures.push(`${capability.id}: no help variant found`);

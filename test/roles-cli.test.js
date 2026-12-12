@@ -50,6 +50,11 @@ test("null and empty args produce the specified cards", () => {
     `node ${SKILL_ROOT}/src/ux-cli.js catalog`);
 });
 
+test("external capability card uses the registered tool command", () => {
+  assert.equal(describeCapability("gh.pr-checks").run,
+    "gh pr checks PR -R OWNER/REPO --json name,state,bucket,link");
+});
+
 test("query results are fresh", () => {
   const first = listRoles({ all: true });
   first.roles[0].title = "changed";

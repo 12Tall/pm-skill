@@ -131,3 +131,14 @@ test("S8 router keeps rules every role needs", () => {
     assert.ok(skill.includes(text), text);
   }
 });
+
+// S9 (main agent, after P4a review round 1): gh-skill confirmation-scope rules
+// must survive the merge into the git role.
+test("S9 git card keeps confirmation-scope rules", () => {
+  const card = readFileSync(join(repositoryRoot, "roles", "git.md"), "utf8");
+  const faq = readFileSync(join(repositoryRoot, "docs", "git", "faq.md"), "utf8");
+  for (const text of ["| 逐阶段确认 |", "| 简短“OK” |", "| 任务完成后 |", "| 明确有界的请求 |"]) {
+    assert.ok(card.includes(text), text);
+  }
+  assert.ok(faq.includes("分别询问是否提交、是否push"), "faq commit/push question");
+});

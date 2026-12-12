@@ -1,6 +1,6 @@
 ---
 name: pm-skill
-description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用推荐recommended两档（任意宿主免重配），也可选team/current，确认8类模型或登记命令。可用pi或任意CLI命令派无头子智能体，自选时限、并发、多任务与循环。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
+description: 跨智能体工具的项目与计划管理：将需求、来源、事实和逐项澄清存入每项目独立的SQLite计划树；记录验收证据，确认叶子工作量后确定性汇总进度，按需恢复简报。首次使用推荐recommended两档（任意宿主免重配），也可选team/current，确认8类模型或登记命令。可用pi或任意CLI命令派无头子智能体，自选时限、并发、多任务与循环；Git与GitHub/Gitea/GitLab的Issue、PR、Actions与提交前自审。适用于立项、需求整理、计划调整、派子智能体、批量或循环任务、验收与改进交付预览；nightly发布仅用于技能自身仓库。
 compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验收报告）；宿主须能读取文件、运行命令并与用户交互。子智能体与自动压缩需要宿主适配。
 ---
 
@@ -21,6 +21,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `review` 验收 | 证据绑定、基线对比、声明预检、UX检查、只读顾问、改进交付 | [roles/review.md](roles/review.md) |
 | `report` 视图 | 树形表格、离线网页、甘特、排期、预测、进度快照 | [roles/report.md](roles/report.md) |
 | `admin` 维护 | 建档、备份恢复、结构升级、安装更新技能目录 | [roles/admin.md](roles/admin.md) |
+| `git` 代码平台 | Git、GitHub/Gitea/GitLab的Issue、PR、Actions、提交前自审 | [roles/git.md](roles/git.md) |
 
 `evolve`仅用于技能自身仓库：`roles --all`才列出。
 
