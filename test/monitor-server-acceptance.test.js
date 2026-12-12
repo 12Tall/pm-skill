@@ -337,8 +337,8 @@ test("S6 page assets are external and client code avoids unsafe DOM APIs", async
   assert.doesNotMatch(htmlResponse.text, /\sstyle\s*=/iu);
   assert.doesNotMatch(htmlResponse.text, /\son[a-z]+\s*=/iu);
   assert.match(htmlResponse.text, /\/app\.css/u);
-  assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /汇总/u);
-  assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /最近调用/u);
+  assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /总览/u);
+  assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /MCP调用/u);
   assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /对话记录/u);
   assert.match(`${htmlResponse.text}\n${scriptResponse.text}`, /暂停/u);
   assert.match(scriptResponse.text, /5000/u);

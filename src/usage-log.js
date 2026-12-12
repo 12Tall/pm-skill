@@ -359,12 +359,20 @@ export function readRuns(path, {
   }
 }
 
-export function summarizeRuns(path) {
+// Optional filters match readRuns; totals always cover every matching row.
+export function summarizeRuns(path, { since, kind, source } = {}) {
+  checkedSource(source);
   const db = openReadOnly(path);
   try {
     if (!hasTable(db, "headless_runs")) return emptyRunSummary();
     const columns = tableColumns(db, "headless_runs");
     const sourceColumn = columns.has("source") ? "source" : "NULL";
+    const filters = [];
+    const values = [];
+    if (since !== undefined) { filters.push("ts >= ?"); values.push(since); }
+    if (kind !== undefined) { filters.push("kind = ?"); values.push(kind); }
+    if (source !== undefined) { filters.push(`${sourceColumn} = ?`); values.push(source); }
+    const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
     const totals = db.prepare(`
       SELECT COUNT(*) AS total,
         COALESCE(SUM(ok), 0) AS ok,
@@ -373,7 +381,8 @@ export function summarizeRuns(path) {
         MIN(ts) AS first,
         MAX(ts) AS last
       FROM headless_runs
-    `).get();
+      ${where}
+    `).get(...values);
     if (totals.total === 0) return emptyRunSummary();
     return {
       total: totals.total,
@@ -386,17 +395,19 @@ export function summarizeRuns(path) {
           AVG(duration_ms) AS avgMs,
           COALESCE(SUM(cost), 0) AS cost
         FROM headless_runs
+        ${where}
         GROUP BY kind, model
         ORDER BY count DESC, kind ASC, model ASC
-      `).all().map((row) => ({ ...row })),
+      `).all(...values).map((row) => ({ ...row })),
       bySource: db.prepare(`
         SELECT ${sourceColumn} AS source, COUNT(*) AS count,
           SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failed,
           COALESCE(SUM(cost), 0) AS cost
         FROM headless_runs
+        ${where}
         GROUP BY ${sourceColumn}
         ORDER BY count DESC, source ASC
-      `).all().map((row) => ({ ...row })),
+      `).all(...values).map((row) => ({ ...row })),
       first: totals.first,
       last: totals.last,
     };
@@ -405,9 +416,11 @@ export function summarizeRuns(path) {
   }
 }
 
-export function summarize(path) {
+export function summarize(path, { since } = {}) {
   const db = openReadOnly(path);
   try {
+    const where = since === undefined ? "" : "WHERE ts >= ?";
+    const values = since === undefined ? [] : [since];
     const totals = db.prepare(`
       SELECT COUNT(*) AS total,
         COALESCE(SUM(ok), 0) AS ok,
@@ -415,7 +428,8 @@ export function summarize(path) {
         MIN(ts) AS first,
         MAX(ts) AS last
       FROM mcp_calls
-    `).get();
+      ${where}
+    `).get(...values);
     if (totals.total === 0) return { ...EMPTY_SUMMARY };
     return {
       total: totals.total,
@@ -426,21 +440,24 @@ export function summarize(path) {
           SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failed,
           AVG(duration_ms) AS avgMs
         FROM mcp_calls
+        ${where}
         GROUP BY tool
         ORDER BY count DESC, tool ASC
-      `).all().map((row) => ({ ...row })),
+      `).all(...values).map((row) => ({ ...row })),
       byProject: db.prepare(`
         SELECT project, COUNT(*) AS count
         FROM mcp_calls
+        ${where}
         GROUP BY project
         ORDER BY count DESC, project ASC
-      `).all().map((row) => ({ ...row })),
+      `).all(...values).map((row) => ({ ...row })),
       byClient: db.prepare(`
         SELECT client, COUNT(*) AS count
         FROM mcp_calls
+        ${where}
         GROUP BY client
         ORDER BY count DESC, client ASC
-      `).all().map((row) => ({ ...row })),
+      `).all(...values).map((row) => ({ ...row })),
       first: totals.first,
       last: totals.last,
     };
