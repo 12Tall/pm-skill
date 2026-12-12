@@ -5,15 +5,15 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 451 |  |  |  |  |
+| 计划版本 | 464 |  |  |  |  |
 | UTC 日期 | 2026-12-12 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
-| 节点状态 | 计划中 |  |  |  | 0 |
+| 节点状态 | 计划中 |  |  |  | 1 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 1 |
-| 节点状态 | 已完成 |  |  |  | 216 |
+| 节点状态 | 已完成 |  |  |  | 219 |
 | 节点状态 | 已取消 |  |  |  | 2 |
 
 ## 未完成
@@ -21,7 +21,8 @@
 | 任务 | 状态 | 点数 |
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
-| └─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| └─&nbsp;正式GitHub release v0\.3\.1（试用建议三项之后） | 计划中 | — |
 
 ## 全部任务
 
@@ -30,16 +31,17 @@
 | 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;progress\-cli \-\-help未列出show命令 | 已取消 | — |
 | ├─&nbsp;沙箱HOME位于/home下时缺少\-\-tmpfs挂载（headless\-acceptance在TMPDIR=/home/\.\.\.时失败） | 已完成 | 2 |
-| ├─&nbsp;Windows备份测试锁竞态（测试助手COMMIT无busy\_timeout） | 已完成 | — |
-| ├─&nbsp;修复R\-ROLES在Windows CI上的12项新失败 | 已完成 | — |
-| ├─&nbsp;CI full档加回macOS（仅供参考，不阻断） | 已完成 | — |
-| ├─&nbsp;删除两份过时文档（保留ux来源原文） | 已完成 | — |
-| ├─&nbsp;清理本机\.pm/历史产物、已合并远端分支 | 已完成 | — |
+| ├─&nbsp;Windows备份测试锁竞态（测试助手COMMIT无busy\_timeout） | 已完成 | 1 |
+| ├─&nbsp;修复R\-ROLES在Windows CI上的12项新失败 | 已完成 | 2 |
+| ├─&nbsp;CI full档加回macOS（仅供参考，不阻断） | 已完成 | 2 |
+| ├─&nbsp;删除两份过时文档（保留ux来源原文） | 已完成 | 1 |
+| ├─&nbsp;清理本机\.pm/历史产物、已合并远端分支 | 已完成 | 1 |
 | ├─&nbsp;文档漂移修复与配置收尾 | 已完成 | 1 |
 | ├─&nbsp;文档中Windows/macOS由“未测”改为“只经CI” | 已完成 | 1 |
 | ├─&nbsp;README首屏只讲核心流程与上手，高级功能移入链接文档 | 已完成 | 3 |
 | ├─&nbsp;README只面向技能用户；开发内容移至docs/development\.md，AGENTS\.md改指向 | 已完成 | 2 |
-| ├─&nbsp;交付时一并生成并提交进度与甘特HTML | 已完成 | — |
+| ├─&nbsp;外部试用建议2–6的文档规则（派工输出、备份、worker契约、UI任务UX、原话先存） | 已完成 | 2 |
+| ├─&nbsp;交付时一并生成并提交进度与甘特HTML | 已完成 | 3 |
 | ├─&nbsp;docs/tasks、reports、designs共102个历史文件全文入库并从仓库删除，入站链接改为GitHub固定提交链接 | 已完成 | 3 |
 | ├─&nbsp;批次键错误指明具体键，SKILL\.md补批次字段表 | 已完成 | 2 |
 | ├─&nbsp;GitHub Actions测试矩阵：ubuntu/macos/windows × Node 22\.13\.0/26\.13\.1（仅手动触发） | 已完成 | 3 |
@@ -61,13 +63,14 @@
 | ├─&nbsp;修复本机4项既有测试失败（advisor冻结回归、host\-integration孤儿命令、dependency\-impact\-cli、headless\-capacity） | 已完成 | 3 |
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
 | ├─&nbsp;Claude Code真实连接MCP服务测试 | 已完成 | 2 |
-| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 已完成 | — |
+| ├─&nbsp;2–3个外部真实项目试用并登记问题 | 已完成 | 5 |
 | ├─&nbsp;pause\-more兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;用pi \-\-help探测所需参数：缺参数报PI\_UNSUPPORTED，真实pi测试按help跳过 | 已完成 | 3 |
 | ├─&nbsp;为纯数据协议增加只读预检CLI | 已完成 | 5 |
 | ├─&nbsp;queue\-pause兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;README开始使用加入可直接运行的命令 | 已完成 | 1 |
-| ├─&nbsp;正式GitHub release v0\.3\.0（外部试用之后） | 已完成 | — |
+| ├─&nbsp;正式GitHub release v0\.3\.0（外部试用之后） | 已完成 | 2 |
+| ├─&nbsp;正式GitHub release v0\.3\.1（试用建议三项之后） | 计划中 | — |
 | ├─&nbsp;共享运行控制器与 run/jobs 运行中暂停（079 §4 C1） | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | 8 |
@@ -78,8 +81,10 @@
 | │&nbsp;&nbsp;└─&nbsp;C2 Linux cgroup v2 暂停独立黑盒验收与双版本全量回归 | 已完成 | 3 |
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
 | ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 已完成 | 1 |
-| ├─&nbsp;git\.checks\-summary/merge\-gate卡片run写明stdin输入 | 已完成 | — |
-| ├─&nbsp;runtime show/history/check在库不存在时返回NOT\_INITIALIZED且不建文件 | 已完成 | — |
+| ├─&nbsp;init输出gitIgnored（true/false/null） | 已完成 | 2 |
+| ├─&nbsp;进度文件与progress show说明没有百分比的原因与下一步 | 已完成 | 2 |
+| ├─&nbsp;git\.checks\-summary/merge\-gate卡片run写明stdin输入 | 已完成 | 1 |
+| ├─&nbsp;runtime show/history/check在库不存在时返回NOT\_INITIALIZED且不建文件 | 已完成 | 2 |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;补齐T019负向边界 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;分离默认回归与显式项目流程测试 | 已完成 | 3 |
@@ -163,19 +168,19 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
-| ├─&nbsp;监视MCP使用与相关对话（本机Web预览） | 已完成 | — |
-| ├─&nbsp;无头派工记录与监视页面“无头派工” | 已完成 | — |
-| ├─&nbsp;jobs与queue派工也记入无头派工记录 | 已完成 | — |
-| ├─&nbsp;监视页面UX：修正刷新、可读格式、总览与导航、趋势图 | 已完成 | — |
+| ├─&nbsp;监视MCP使用与相关对话（本机Web预览） | 已完成 | 8 |
+| ├─&nbsp;无头派工记录与监视页面“无头派工” | 已完成 | 3 |
+| ├─&nbsp;jobs与queue派工也记入无头派工记录 | 已完成 | 3 |
+| ├─&nbsp;监视页面UX：修正刷新、可读格式、总览与导航、趋势图 | 已完成 | 5 |
 | ├─&nbsp;角色\-能力路由重构与gh\-skill融合 | 已完成 |  |
-| │&nbsp;&nbsp;├─&nbsp;角色\-能力注册表与只读查询CLI | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;MCP渐进暴露：元工具与按能力调用 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;SKILL\.md瘦身为角色路由 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;导入gh\-skill为git角色 | 已完成 | — |
-| │&nbsp;&nbsp;├─&nbsp;确定性git助手：CI汇总与合并门禁 | 已完成 | — |
-| │&nbsp;&nbsp;└─&nbsp;目标项目单库化 | 已完成 | — |
-| ├─&nbsp;每次release写明全部变更（分组、不省略） | 已完成 | — |
-| └─&nbsp;print\-before\-log测试不依赖运行速度（同一文件记录输出顺序） | 已完成 | — |
+| │&nbsp;&nbsp;├─&nbsp;角色\-能力注册表与只读查询CLI | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;MCP渐进暴露：元工具与按能力调用 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;SKILL\.md瘦身为角色路由 | 已完成 | 2 |
+| │&nbsp;&nbsp;├─&nbsp;导入gh\-skill为git角色 | 已完成 | 3 |
+| │&nbsp;&nbsp;├─&nbsp;确定性git助手：CI汇总与合并门禁 | 已完成 | 3 |
+| │&nbsp;&nbsp;└─&nbsp;目标项目单库化 | 已完成 | 5 |
+| ├─&nbsp;每次release写明全部变更（分组、不省略） | 已完成 | 3 |
+| └─&nbsp;print\-before\-log测试不依赖运行速度（同一文件记录输出顺序） | 已完成 | 1 |
 | pm\-skill 项目管理技能 | 已完成 |  |
 | ├─&nbsp;文档统一写明未实现与未测的能力 | 已完成 | 2 |
 | ├─&nbsp;已验收历史切片补录（不重复现有核心任务） | 已完成 |  |
