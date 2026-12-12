@@ -22,6 +22,7 @@ export function listRoles({ all = false } = {}) {
       id: role.id,
       title: role.title,
       when: role.when,
+      card: commandPath(role.card),
       capabilities: CAPABILITIES.filter((capability) => capability.role === role.id).length,
     })),
     effects: { ...EFFECTS },
@@ -41,6 +42,7 @@ export function listCapabilities(roleId) {
       title: role.title,
       when: role.when,
       selfOnly: role.selfOnly,
+      card: commandPath(role.card),
     },
     capabilities: CAPABILITIES.filter((capability) => capability.role === roleId)
       .map((capability) => ({

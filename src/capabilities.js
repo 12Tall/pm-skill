@@ -29,12 +29,12 @@ export const CONSENT = Object.freeze({
 });
 
 export const ROLES = Object.freeze([
-  { id: "pm", title: "计划", when: "需求原话、澄清、计划树、文档、工作量与进度、台账、追踪", selfOnly: false },
-  { id: "dispatch", title: "派工", when: "运行配置、任务类型与模型、无头子智能体、队列、压缩上限", selfOnly: false },
-  { id: "review", title: "验收", when: "证据绑定、基线对比、声明预检、UX检查、只读顾问、改进对比", selfOnly: false },
-  { id: "report", title: "视图", when: "树形表格、离线网页、甘特、排期、预测、进度快照", selfOnly: false },
-  { id: "admin", title: "维护", when: "建档、备份恢复、结构升级、安装更新技能目录", selfOnly: false },
-  { id: "evolve", title: "自进化", when: "仅技能自身仓库：自进化循环与nightly发布", selfOnly: true },
+  { id: "pm", title: "计划", when: "需求原话、澄清、计划树、文档、工作量与进度、台账、追踪", selfOnly: false, card: "roles/pm.md" },
+  { id: "dispatch", title: "派工", when: "运行配置、任务类型与模型、无头子智能体、队列、压缩上限", selfOnly: false, card: "roles/dispatch.md" },
+  { id: "review", title: "验收", when: "证据绑定、基线对比、声明预检、UX检查、只读顾问、改进对比", selfOnly: false, card: "roles/review.md" },
+  { id: "report", title: "视图", when: "树形表格、离线网页、甘特、排期、预测、进度快照", selfOnly: false, card: "roles/report.md" },
+  { id: "admin", title: "维护", when: "建档、备份恢复、结构升级、安装更新技能目录", selfOnly: false, card: "roles/admin.md" },
+  { id: "evolve", title: "自进化", when: "仅技能自身仓库：自进化循环与nightly发布", selfOnly: true, card: "roles/evolve.md" },
 ].map((role) => Object.freeze(role)));
 
 const P = "src/project-cli.js";

@@ -15,6 +15,7 @@ flowchart LR
 | --- | --- |
 | 安装并开始 | [上手指南](docs/getting-started.md) |
 | 让智能体加载 | [SKILL.md](SKILL.md) |
+| 按角色查询能力（先角色、再能力卡） | [SKILL.md](SKILL.md#查询能力) |
 | 全部能力与边界 | [能力与边界](docs/capabilities.md) |
 | 开发本仓库 | [开发说明](docs/development.md)、[AGENTS.md](AGENTS.md) |
 

@@ -17,7 +17,12 @@ function proseScope() {
   })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
     .map((entry) => `docs/${entry.name}`);
-  return ["README.md", "SKILL.md", "AGENTS.md", ...docs].sort();
+  const roles = readdirSync(join(repositoryRoot, "roles"), {
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+    .map((entry) => `roles/${entry.name}`);
+  return ["README.md", "SKILL.md", "AGENTS.md", ...docs, ...roles].sort();
 }
 
 function readBaseline() {

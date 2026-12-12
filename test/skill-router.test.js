@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import { ROLES } from "../src/capabilities.js";
+import {
+  SKILL_ROOT,
+  listCapabilities,
+  listRoles,
+} from "../src/capability-query.js";
+
+const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const skillPath = join(repositoryRoot, "SKILL.md");
+
+function readSkill() {
+  return readFileSync(skillPath, "utf8");
+}
+
+function roleCardPaths() {
+  return readdirSync(join(repositoryRoot, "roles"))
+    .filter((name) => name.endsWith(".md"))
+    .sort()
+    .map((name) => join(repositoryRoot, "roles", name));
+}
+
+function roleTableRows(markdown) {
+  const lines = markdown.split("\n");
+  const heading = lines.indexOf("## 角色");
+  assert.notEqual(heading, -1, "SKILL.md must contain the role heading");
+  const start = lines.findIndex((line, index) => index > heading && line.startsWith("|"));
+  assert.notEqual(start, -1, "role table must exist after the role heading");
+  const table = [];
+  for (let index = start; index < lines.length && lines[index].startsWith("|"); index += 1) {
+    table.push(lines[index]);
+  }
+  assert.ok(table.length >= 2, "role table must have a header and separator");
+  return table.slice(2).map((line) => line.slice(1, -1).split("|").map((cell) => cell.trim()));
+}
+
+function frontmatter(markdown) {
+  const match = markdown.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(match, "SKILL.md must start with frontmatter");
+  return Object.fromEntries(match[1].split("\n").map((line) => {
+    const colon = line.indexOf(":");
+    assert.ok(colon > 0, `invalid frontmatter line: ${line}`);
+    return [line.slice(0, colon), line.slice(colon + 1).trim()];
+  }));
+}
+
+test("S1 SKILL.md token estimate is at most 1500", () => {
+  const chars = Array.from(readSkill());
+  const han = chars.filter((char) => {
+    const point = char.codePointAt(0);
+    return point >= 0x3400 && point <= 0x9fff;
+  }).length;
+  const estimate = han + Math.round((chars.length - han) / 3.5);
+  assert.ok(estimate <= 1500, `estimated tokens: ${estimate}`);
+});
+
+test("S2 role table lists public registry roles in order with card links", () => {
+  const expected = ROLES.filter((role) => !role.selfOnly).map((role) => role.id);
+  const rows = roleTableRows(readSkill());
+  const actual = rows.map(([role]) => role.match(/^`([^`]+)`(?:\s|$)/)?.[1]);
+  assert.deepEqual(actual, expected);
+  for (const [index, id] of expected.entries()) {
+    assert.equal(rows[index].length, 3, `${id} row must have three columns`);
+    assert.equal(rows[index][2], `[roles/${id}.md](roles/${id}.md)`);
+  }
+});
+
+test("S3 every registry role has a matching role card", () => {
+  for (const role of ROLES) {
+    assert.equal(role.card, `roles/${role.id}.md`, role.id);
+    const path = join(repositoryRoot, role.card);
+    assert.equal(existsSync(path), true, `${role.card} must exist`);
+    const text = readFileSync(path, "utf8");
+    assert.ok(text.startsWith(`# 角色卡：\`${role.id}\` ${role.title}`), role.id);
+    assert.ok(text.includes(`caps --role ${role.id}`), role.id);
+  }
+});
+
+test("S4 router contains all CLI and MCP query steps", () => {
+  const skill = readSkill();
+  for (const text of [
+    "roles-cli.js roles",
+    "roles-cli.js caps --role R",
+    "roles-cli.js cap --id X",
+    "pm_roles",
+    "pm_caps",
+    "pm_cap",
+    "pm_call",
+  ]) {
+    assert.ok(skill.includes(text), text);
+  }
+});
+
+test("S5 router and role cards contain no HTML comments", () => {
+  for (const path of [skillPath, ...roleCardPaths()]) {
+    assert.equal(readFileSync(path, "utf8").includes("<!--"), false, path);
+  }
+});
+
+test("S6 role query results expose absolute card paths", () => {
+  const listed = listRoles({ all: true }).roles;
+  assert.deepEqual(listed.map(({ id }) => id), ROLES.map(({ id }) => id));
+  for (const role of ROLES) {
+    const expected = `${SKILL_ROOT}/roles/${role.id}.md`;
+    assert.equal(listed.find(({ id }) => id === role.id)?.card, expected, role.id);
+    assert.equal(listCapabilities(role.id).role.card, expected, role.id);
+  }
+});
+
+test("S7 frontmatter has only the required keys and skill name", () => {
+  const metadata = frontmatter(readSkill());
+  assert.deepEqual(Object.keys(metadata), ["name", "description", "compatibility"]);
+  assert.equal(metadata.name, "pm-skill");
+});
+
+// S8 (main agent, after review round 1): cross-role rules must stay in the
+// router, because an agent reads only its own role card.
+test("S8 router keeps rules every role needs", () => {
+  const skill = readFileSync(join(repositoryRoot, "SKILL.md"), "utf8");
+  for (const text of [
+    "| `<技能目录>` | 已审查提交的干净目录",
+    "有上下级的数据用树形表格",
+    "| 上下文压缩 |",
+    "压缩后先读brief",
+  ]) {
+    assert.ok(skill.includes(text), text);
+  }
+});
