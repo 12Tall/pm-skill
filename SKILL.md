@@ -47,6 +47,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 1 | `project.info` | 核实是用户要管理的项目；`NOT_INITIALIZED`时用户同意才`project.init`；其它错误停止 |
 | 2 | `runtime.show` | 无、v1或有变化：读`dispatch`角色卡的首次配置 |
 | 3 | `progress-file.show` | 每次加载运行；输出原样展示；失败时说明原因并继续 |
+| 4 | `skill.check-update` | 每次加载；有新版则问是否更新；查不到则说明并继续 |
 
 ## 始终遵守
 

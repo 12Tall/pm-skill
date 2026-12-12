@@ -146,6 +146,14 @@ const PUBLIC_CLIS = [
     expectedMissing: ["--project"],
   },
   {
+    cli: "src/release-check-cli.js",
+    sampleCommand: "check",
+    expectedCommands: ["check"],
+    expectedOptions: ["--skill", "--remote", "--timeout"],
+    missingArgs: ["check", "--timeout"],
+    expectedMissing: [],
+  },
+  {
     cli: "src/forecast-cli.js",
     sampleCommand: "forecast",
     expectedCommands: ["forecast"],
@@ -195,7 +203,7 @@ const PUBLIC_CLIS = [
   },
 ];
 
-test("all 15 public CLIs list static allowed commands, options, and missing required options without echoing secrets", () => {
+test("all 16 public CLIs list static allowed commands, options, and missing required options without echoing secrets", () => {
   const secretCmd = "SECRET_CMD_TOKEN_9911";
   const secretOpt = "SECRET_OPT_TOKEN_9922";
 
@@ -215,10 +223,12 @@ test("all 15 public CLIs list static allowed commands, options, and missing requ
       assert.ok(optMsg.includes(opt), `${spec.cli} missing allowed option ${opt}: ${optMsg}`);
     }
 
-    const missMsg = runCli(spec.cli, spec.missingArgs);
-    assert.ok(missMsg.startsWith("required option is missing; missing: "), `${spec.cli}: ${missMsg}`);
-    for (const opt of spec.expectedMissing) {
-      assert.ok(missMsg.includes(opt), `${spec.cli} missing required option ${opt}: ${missMsg}`);
+    if (spec.expectedMissing.length > 0) {
+      const missMsg = runCli(spec.cli, spec.missingArgs);
+      assert.ok(missMsg.startsWith("required option is missing; missing: "), `${spec.cli}: ${missMsg}`);
+      for (const opt of spec.expectedMissing) {
+        assert.ok(missMsg.includes(opt), `${spec.cli} missing required option ${opt}: ${missMsg}`);
+      }
     }
   }
 });

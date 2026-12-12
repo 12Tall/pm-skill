@@ -27,6 +27,31 @@ node scripts/install.js rollback --to /绝对路径/pm-skill
 | 手工安装的旧目录 | 不会被接管；装到新目录，再改宿主的路径 |
 | 项目数据 | 在各项目的`.pm/`里，安装、更新、回滚都不碰；更新前可先[备份](backup.md) |
 
+## 检查更新
+
+```sh
+node <技能目录>/src/release-check-cli.js check [--skill DIR] [--remote URL] [--timeout SECONDS]
+```
+
+| 状态 | `reason` | 处理 |
+| --- | --- | --- |
+| `update_available` | `null` | 显示当前版与最新版，询问是否执行仍须用户同意的`skill.update` |
+| `current` | `null` | 最新正式版不高于本地版；输出一行后继续 |
+| `unknown` | `no_version` | `package.json`的`version`不是精确的`X.Y.Z` |
+| `unknown` | `no_remote` | 未传`--remote`，且技能目录不是Git工作树或没有`origin` |
+| `unknown` | `git_missing` | 找不到`git`命令 |
+| `unknown` | `timeout` | 检查超过时限；默认10秒，`--timeout`可设1至120秒 |
+| `unknown` | `remote_error` | 远端不可达或`git ls-remote`失败 |
+| `unknown` | `no_release_tags` | 远端没有符合`vX.Y.Z`且数字无前导零的正式标签 |
+
+| 规则 | 说明 |
+| --- | --- |
+| 远端 | 优先用`--remote`；否则读取技能Git工作树的`origin` |
+| 命令 | 运行`git ls-remote --tags --refs <remote>`；使用清理后的Git环境，禁用提示，SSH使用批处理模式 |
+| 标签 | 仅比较`vX.Y.Z`；忽略`nightly-*`及其它标签；三段数字按数值比较 |
+| 结果 | 任一检查结果都退出0并输出一行JSON；参数错误退出1并只向stderr输出一行JSON |
+| 文件 | 检查不写入、创建或删除文件，也不使用缓存 |
+
 ## 错误
 
 | 错误 | 处理 |
