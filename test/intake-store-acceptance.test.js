@@ -1257,7 +1257,7 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
   );
   exactKeys(
     initializedPayload,
-    ["id", "name", "objective", "revision", "createdAt", "updatedAt", "dbPath"],
+    ["id", "name", "objective", "revision", "createdAt", "updatedAt", "dbPath", "gitIgnored"],
     "intake CLI init",
   );
   assert.equal(initializedPayload.revision, 1);

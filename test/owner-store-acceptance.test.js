@@ -1330,7 +1330,7 @@ test("owners CLI is strict, prevalidates apply files, supports Unicode paths, em
   );
   exactKeys(
     initializedPayload,
-    ["id", "name", "objective", "revision", "createdAt", "updatedAt", "dbPath"],
+    ["id", "name", "objective", "revision", "createdAt", "updatedAt", "dbPath", "gitIgnored"],
     "owner CLI init",
   );
   assert.equal(initializedPayload.name, "中文负责人项目");
