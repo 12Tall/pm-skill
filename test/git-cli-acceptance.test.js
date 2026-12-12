@@ -263,7 +263,7 @@ test("R1 registry rows exist after glab.mr-view and merge-gate card runs the loc
     summary: "把gh pr checks的JSON分桶并给出确定结论；无检查≠通过",
     effect: "read",
     consent: "none",
-    entry: { path: "src/git-cli.js", command: "checks", args: "" },
+    entry: { path: "src/git-cli.js", command: "checks", args: "< CHECKS_JSON" },
     mcp: null,
     doc: "docs/git/actions.md",
   });
@@ -273,7 +273,7 @@ test("R1 registry rows exist after glab.mr-view and merge-gate card runs the loc
     summary: "逐项判定合并门禁；任一项否或未知即不合并",
     effect: "read",
     consent: "none",
-    entry: { path: "src/git-cli.js", command: "merge-gate", args: "" },
+    entry: { path: "src/git-cli.js", command: "merge-gate", args: "< GATE_JSON" },
     mcp: null,
     doc: "docs/git/merging.md",
   });
@@ -285,5 +285,5 @@ test("R1 registry rows exist after glab.mr-view and merge-gate card runs the loc
   });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
-  assert.equal(JSON.parse(result.stdout).run, `node ${root}/src/git-cli.js merge-gate`);
+  assert.equal(JSON.parse(result.stdout).run, `node ${root}/src/git-cli.js merge-gate < GATE_JSON`);
 });

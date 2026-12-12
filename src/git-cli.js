@@ -16,8 +16,8 @@ function helpPayload() {
   return {
     usage: "node src/git-cli.js <checks|merge-gate> < stdin.json",
     commands: {
-      checks: "checks",
-      "merge-gate": "merge-gate",
+      checks: "checks < CHECKS_JSON",
+      "merge-gate": "merge-gate < GATE_JSON",
     },
   };
 }

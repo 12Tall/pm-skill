@@ -293,9 +293,9 @@ export const CAPABILITIES = Object.freeze([
   externalCap("glab.mr-view", "GitLab有限只读预览：查MR与流水线", "external", "user",
     "glab", "mr view", "MR", "docs/git/gitlab.md"),
   cap("git.checks-summary", "git", "把gh pr checks的JSON分桶并给出确定结论；无检查≠通过", "read", "none",
-    "src/git-cli.js", "checks", "", null, "docs/git/actions.md"),
+    "src/git-cli.js", "checks", "< CHECKS_JSON", null, "docs/git/actions.md"),
   cap("git.merge-gate", "git", "逐项判定合并门禁；任一项否或未知即不合并", "read", "none",
-    "src/git-cli.js", "merge-gate", "", null, "docs/git/merging.md"),
+    "src/git-cli.js", "merge-gate", "< GATE_JSON", null, "docs/git/merging.md"),
   cap("git.release-notes", "git", "生成上一版到本次的全部提交分组变更说明；不省略", "read", "none",
     "scripts/release-notes.js", null, "--repo DIR --to REF [--from REF] [--tag TAG]", null, "docs/nightly.md"),
 
