@@ -34,7 +34,10 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | 步骤 | 做 | 不做 |
 | --- | --- | --- |
 | 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
+| 新请求 | 只读计划库（`info`/`brief`/`next`）后第一步`input.add`，再读其它文件、跑命令或派工 | 先做事，事后补记 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
+| 界面改动 | 任务会改用户界面时，提供`ux.catalog`/`ux.prepare`与`review`角色的UX检查，请用户决定 | 自动派UX检查；不说明就跳过 |
+| 风险改动前 | 先`backup.create`；恢复须用户同意 | 手工复制正在使用的`project.sqlite` |
 | 问题/风险 | 用户提出时先保存原话，再用`ledger.add`登记；关闭前取得真实结论与依据 | 因关联任务完成而自动关闭；自行补写来源、结论或依据 |
 | 定事实 | 见下表 | 把建议当用户决定 |
 | 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |

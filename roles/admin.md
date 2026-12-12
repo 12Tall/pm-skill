@@ -16,7 +16,7 @@
 | --- | --- |
 | 安装、加载、首次操作 | [上手指南](../docs/getting-started.md) |
 | 更新或回滚技能目录 | [安装、更新与回滚](../docs/install.md)；提交由用户选定 |
-| 备份或恢复计划数据库 | [备份与恢复](../docs/backup.md)；`restore --replace`须用户明确同意 |
+| 备份或恢复计划数据库 | [备份与恢复](../docs/backup.md)；风险改动前用`backup.create`；`restore --replace`须用户明确同意；绝不手工复制正在使用的`project.sqlite` |
 | 检查或升级数据库结构 | [结构版本升级](../docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 已交付与候选的区别 | [README](../README.md#还不能做什么) |
 
