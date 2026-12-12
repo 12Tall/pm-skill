@@ -7,6 +7,7 @@ import { ensurePrivateDirectoryTree, stateRoot } from "./state-dir.js";
 
 const SCHEMA_VERSION = "1";
 const DEFAULT_LIMIT = 200;
+const RUN_SOURCES = new Set(["run", "jobs", "queue"]);
 
 const EMPTY_SUMMARY = Object.freeze({
   total: 0,
@@ -19,15 +20,10 @@ const EMPTY_SUMMARY = Object.freeze({
   last: null,
 });
 
-const EMPTY_RUN_SUMMARY = Object.freeze({
-  total: 0,
-  ok: 0,
-  failed: 0,
-  cost: 0,
-  byKind: [],
-  first: null,
-  last: null,
-});
+// A fresh object per call: callers may mutate the arrays.
+export function emptyRunSummary() {
+  return { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null };
+}
 
 function boundedText(value, maximum) {
   if (value === undefined || value === null) return null;
@@ -38,6 +34,17 @@ function hasTable(db, name) {
   return db.prepare(
     "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
   ).get(name) !== undefined;
+}
+
+function tableColumns(db, name) {
+  return new Set(db.prepare(`PRAGMA table_info(${name})`).all().map((row) => row.name));
+}
+
+function checkedSource(value) {
+  if (value !== undefined && !RUN_SOURCES.has(value)) {
+    throw usageError("source must be run, jobs, or queue");
+  }
+  return value;
 }
 
 function checkedLimit(value) {
@@ -139,7 +146,9 @@ export function openUsageLog(options = {}) {
         output_tokens INTEGER,
         cost REAL,
         prompt_excerpt TEXT NOT NULL,
-        output_excerpt TEXT NOT NULL
+        output_excerpt TEXT NOT NULL,
+        source TEXT,
+        job_name TEXT
       );
       CREATE INDEX IF NOT EXISTS headless_runs_ts ON headless_runs(ts);
     `);
@@ -153,6 +162,13 @@ export function openUsageLog(options = {}) {
       const error = new Error("usage log schema version is not supported");
       error.code = "UNSUPPORTED_SCHEMA_VERSION";
       throw error;
+    }
+    const runColumns = tableColumns(db, "headless_runs");
+    if (!runColumns.has("source")) {
+      db.exec("ALTER TABLE headless_runs ADD COLUMN source TEXT");
+    }
+    if (!runColumns.has("job_name")) {
+      db.exec("ALTER TABLE headless_runs ADD COLUMN job_name TEXT");
     }
     if ((options.platform ?? process.platform) !== "win32") chmodSync(path, 0o600);
   } catch (error) {
@@ -176,8 +192,8 @@ export function openUsageLog(options = {}) {
     INSERT INTO headless_runs (
       ts, kind, via, model, effort, mode, node, project, ok, reason,
       exit_code, signal, duration_ms, input_tokens, output_tokens, cost,
-      prompt_excerpt, output_excerpt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      prompt_excerpt, output_excerpt, source, job_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const trimRuns = db.prepare(`
     DELETE FROM headless_runs
@@ -217,6 +233,7 @@ export function openUsageLog(options = {}) {
         error.code = "INVALID_STATE";
         throw error;
       }
+      const source = checkedSource(entry.source ?? "run");
       const result = insertRun.run(
         entry.ts,
         entry.kind ?? null,
@@ -236,6 +253,8 @@ export function openUsageLog(options = {}) {
         entry.cost ?? null,
         excerpt(entry.prompt, 1024),
         excerpt(entry.output, 1024),
+        source,
+        boundedText(entry.job_name, 200),
       );
       const id = Number(result.lastInsertRowid);
       if (id % 1000 === 0) trimRuns.run();
@@ -290,8 +309,10 @@ export function readRuns(path, {
   limit = DEFAULT_LIMIT,
   kind,
   since,
+  source,
 } = {}) {
   checkedLimit(limit);
+  checkedSource(source);
   const filters = [];
   const values = [];
   if (kind !== undefined) {
@@ -302,14 +323,22 @@ export function readRuns(path, {
     filters.push("ts >= ?");
     values.push(since);
   }
-  const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
   const db = openReadOnly(path);
   try {
     if (!hasTable(db, "headless_runs")) return [];
+    const columns = tableColumns(db, "headless_runs");
+    if (source !== undefined) {
+      if (!columns.has("source")) return [];
+      filters.push("source = ?");
+      values.push(source);
+    }
+    const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+    const sourceColumn = columns.has("source") ? "source" : "NULL AS source";
+    const jobNameColumn = columns.has("job_name") ? "job_name" : "NULL AS job_name";
     return db.prepare(`
       SELECT id, ts, kind, via, model, effort, mode, node, project, ok,
         reason, exit_code, signal, duration_ms, input_tokens, output_tokens,
-        cost, prompt_excerpt, output_excerpt
+        cost, prompt_excerpt, output_excerpt, ${sourceColumn}, ${jobNameColumn}
       FROM headless_runs
       ${where}
       ORDER BY id DESC
@@ -323,7 +352,9 @@ export function readRuns(path, {
 export function summarizeRuns(path) {
   const db = openReadOnly(path);
   try {
-    if (!hasTable(db, "headless_runs")) return { ...EMPTY_RUN_SUMMARY };
+    if (!hasTable(db, "headless_runs")) return emptyRunSummary();
+    const columns = tableColumns(db, "headless_runs");
+    const sourceColumn = columns.has("source") ? "source" : "NULL";
     const totals = db.prepare(`
       SELECT COUNT(*) AS total,
         COALESCE(SUM(ok), 0) AS ok,
@@ -333,7 +364,7 @@ export function summarizeRuns(path) {
         MAX(ts) AS last
       FROM headless_runs
     `).get();
-    if (totals.total === 0) return { ...EMPTY_RUN_SUMMARY };
+    if (totals.total === 0) return emptyRunSummary();
     return {
       total: totals.total,
       ok: totals.ok,
@@ -347,6 +378,14 @@ export function summarizeRuns(path) {
         FROM headless_runs
         GROUP BY kind, model
         ORDER BY count DESC, kind ASC, model ASC
+      `).all().map((row) => ({ ...row })),
+      bySource: db.prepare(`
+        SELECT ${sourceColumn} AS source, COUNT(*) AS count,
+          SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failed,
+          COALESCE(SUM(cost), 0) AS cost
+        FROM headless_runs
+        GROUP BY ${sourceColumn}
+        ORDER BY count DESC, source ASC
       `).all().map((row) => ({ ...row })),
       first: totals.first,
       last: totals.last,

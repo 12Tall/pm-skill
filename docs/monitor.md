@@ -47,7 +47,7 @@
 | --- | --- |
 | `node src/usage-cli.js summary` | 总数、成功与失败、工具、项目、客户端汇总 |
 | `node src/usage-cli.js calls [--limit N] [--project PATH] [--tool NAME]` | 最近调用，按新到旧输出 JSON |
-| `node src/usage-cli.js runs [--limit N] [--kind K]` | 最近无头派工，按新到旧输出 JSON |
+| `node src/usage-cli.js runs [--limit N] [--kind K] [--source run\|jobs\|queue]` | 最近无头派工，按新到旧输出 JSON |
 
 ## 无头派工记录
 
@@ -55,13 +55,15 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 范围 | 仅记录 `headless-cli.js run` 完成的派工 |
-| 不记录 | `jobs`、`queue`、`control`、`node-prompt` |
+| 范围 | 记录 `run`、`jobs` 与已启动后完成的 `queue` 派工；每个完成任务一行 |
+| 不记录 | `control`、`node-prompt`、队列恢复中断、丢弃或从未启动的任务 |
+| 来源 | `source` 为 `run`、`jobs` 或 `queue`；`job_name` 是任务名，`run` 为 `NULL` |
 | 调度 | 类型、途径、模型、强度、模式、节点与项目 |
 | 结果 | 成功、原因、退出码、信号、耗时、令牌与费用 |
 | 提示 | 提示文本脱敏后截断到 1024 字节 |
 | 输出 | 输出文件前 64 KiB 脱敏后截断到 1024 字节 |
-| 影响 | 记录失败只写一行警告，不改变结果、输出文件或退出码 |
+| 队列钩子 | `runQueue` 的可选 `onJobResult` 在状态保存与输出后执行；异常被隔离 |
+| 影响 | 记录失败只写一行警告，不改变流、结果、输出文件、队列状态或退出码 |
 
 ### 存储与停用
 
@@ -69,7 +71,7 @@
 | --- | --- |
 | 表 | `usage.sqlite` 中的 `headless_runs` |
 | 保留 | 每 1000 次写入检查一次，仅保留最新 100000 条 |
-| 旧库 | 没有 `headless_runs` 表时按空记录处理 |
+| 旧库 | 写入打开时补加 `source`、`job_name`；只读查询兼容尚未迁移的 T-103 表 |
 | 停用 | `PM_SKILL_USAGE_LOG=0` 不创建或写入数据库 |
 
 ## 对话记录
@@ -126,7 +128,7 @@
 | `/app.css` | 页面样式 |
 | `/api/summary` | MCP调用汇总 |
 | `/api/calls` | 最近MCP调用；支持`limit`、`tool`、`project`、`since` |
-| `/api/runs` | 无头派工汇总与记录；支持`limit`、`kind`、`since` |
+| `/api/runs` | 无头派工汇总与记录；支持`limit`、`kind`、`source`、`since` |
 | `/api/conversations` | 对话记录；支持`limit`、`since`、`host` |
 
 ### 安全规则
@@ -147,7 +149,7 @@
 | --- | --- |
 | 1 | MCP 汇总与按工具统计 |
 | 2 | 最近调用 |
-| 3 | 无头派工汇总、类型筛选与脱敏摘要 |
+| 3 | 无头派工汇总、类型与来源筛选、来源/任务名及脱敏摘要 |
 | 4 | 对话记录 |
 
 ### 刷新

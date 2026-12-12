@@ -16,6 +16,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 
 import { run as runHeadless } from "../src/headless-cli.js";
+import { runQueue } from "../src/headless-queue.js";
 import { startMonitorServer } from "../src/monitor-server.js";
 import { RuntimeStore } from "../src/store.js";
 import { run as runUsage } from "../src/usage-cli.js";
@@ -129,6 +130,8 @@ test("run records a redacted successful dispatch without changing its result or 
   assert.equal(readFileSync(out, "utf8"), enabledOut);
   const rows = readRuns(usageLogPath({ env: { PM_SKILL_STATE_DIR: state } }));
   assert.equal(rows.length, 1);
+  assert.equal(rows[0].source, "run");
+  assert.equal(rows[0].job_name, null);
   assert.equal(rows[0].kind, "write");
   assert.equal(rows[0].via, "pi");
   assert.equal(rows[0].model, "fake/write-model");
@@ -192,16 +195,24 @@ test("run readers, summaries, usage CLI, and old databases have stable shapes", 
     ts: "2026-12-12T11:00:00.000Z", kind: "test", via: "agent", model: "m2",
     effort: "low", mode: "read-only", ok: false, reason: "failed",
     exit_code: 1, duration_ms: 3000, cost: 1.5, prompt: "p2", output: "",
+    source: "queue", job_name: "queued-test",
   });
   log.close();
   const path = usageLogPath({ env });
   assert.deepEqual(readRuns(path, { kind: "write" }).map((row) => row.kind), ["write"]);
   assert.equal(readRuns(path, { since: "2026-12-12T10:30:00Z" }).length, 1);
+  assert.deepEqual(readRuns(path, { source: "queue" }).map((row) => row.job_name), ["queued-test"]);
+  assert.throws(() => readRuns(path, { source: "bad" }), (error) => error?.code === "INVALID_ARGUMENT");
   const summary = summarizeRuns(path);
   assert.deepEqual({ total: summary.total, ok: summary.ok, failed: summary.failed, cost: summary.cost }, {
     total: 2, ok: 1, failed: 1, cost: 2,
   });
+  assert.deepEqual(summary.bySource, [
+    { source: "queue", count: 1, failed: 1, cost: 1.5 },
+    { source: "run", count: 1, failed: 0, cost: 0.5 },
+  ]);
   assert.equal((await runUsage(["runs", "--kind", "test"], { env })).runs.length, 1);
+  assert.equal((await runUsage(["runs", "--source", "queue"], { env })).runs.length, 1);
   assert.equal((await runUsage(["summary"], { env })).runs.total, 2);
 
   const old = join(temporaryDirectory(t), "old.sqlite");
@@ -210,7 +221,7 @@ test("run readers, summaries, usage CLI, and old databases have stable shapes", 
   db.close();
   assert.deepEqual(readRuns(old), []);
   assert.deepEqual(summarizeRuns(old), {
-    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null,
+    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null,
   });
 });
 
@@ -227,17 +238,185 @@ test("monitor exposes run rows with validation, security headers, and safe app c
   const roots = { claudeCode: join(state, "claude"), pi: join(state, "pi") };
   const started = await startMonitorServer({ usagePath: usageLogPath({ env }), roots });
   t.after(() => new Promise((resolve) => started.server.close(resolve)));
-  const response = await httpJson(started.url, "/api/runs?kind=review&limit=1");
+  const response = await httpJson(started.url, "/api/runs?kind=review&source=run&limit=1");
   assert.equal(response.status, 200);
   assert.equal(JSON.parse(response.body).runs.length, 1);
   assert.equal((await httpJson(started.url, "/api/runs?limit=0")).status, 400);
+  assert.equal((await httpJson(started.url, "/api/runs?source=bad")).status, 400);
   const port = new URL(started.url).port;
   assert.equal((await httpJson(started.url, "/api/runs", `evil:${port}`)).status, 421);
   assert.equal(response.headers["x-content-type-options"], "nosniff");
+  const page = (await httpJson(started.url, "/")).body;
+  assert.match(page, /source-filter/u);
+  assert.match(page, /来源/u);
   const script = (await httpJson(started.url, "/app.js")).body;
   for (const banned of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"]) {
     assert.equal(script.includes(banned), false, banned);
   }
+});
+
+test("jobs records one row per streamed result with snapshotted prompts", async (t) => {
+  const state = temporaryDirectory(t);
+  const root = temporaryDirectory(t, "pm-headless-jobs-log-");
+  const cwd = join(root, "work");
+  const jobsFile = join(root, "jobs.json");
+  const promptFile = join(root, "prompt.txt");
+  const outDir = join(root, "out");
+  mkdirSync(cwd);
+  writeFileSync(promptFile, "prompt from file");
+  writeFileSync(jobsFile, JSON.stringify({
+    jobs: [
+      {
+        name: "inline",
+        cwd,
+        command: [process.execPath, "-e", ""],
+        prompt: "inline prompt",
+        timeoutSeconds: 0,
+      },
+      {
+        name: "file-job",
+        cwd,
+        command: [process.execPath, "-e", ""],
+        promptFile,
+        timeoutSeconds: 0,
+      },
+    ],
+  }));
+  const lines = [];
+  const outcome = await runHeadless(
+    ["jobs", "--file", jobsFile, "--out-dir", outDir, "--concurrency", "2"],
+    {
+      env: { PM_SKILL_STATE_DIR: state },
+      writeLine: (entry) => lines.push(structuredClone(entry)),
+      runWorker: async (task) => workerResult(task, task.prompt === "prompt from file"
+        ? { ok: false, reason: "model_error", exitCode: 7, text: "file output" }
+        : { text: "inline output" }),
+    },
+  );
+  assert.equal(outcome.exitCode, 2);
+  assert.equal(lines.length, 2);
+  const rows = readRuns(usageLogPath({ env: { PM_SKILL_STATE_DIR: state } }));
+  assert.equal(rows.length, 2);
+  const byName = new Map(rows.map((row) => [row.job_name, row]));
+  assert.equal(byName.get("inline").source, "jobs");
+  assert.equal(byName.get("inline").prompt_excerpt, "inline prompt");
+  assert.equal(byName.get("inline").output_excerpt, "inline output");
+  assert.equal(byName.get("file-job").prompt_excerpt, "prompt from file");
+  assert.equal(byName.get("file-job").reason, "model_error");
+});
+
+test("queue records completed jobs and isolates a throwing result hook", async (t) => {
+  const state = temporaryDirectory(t);
+  const root = temporaryDirectory(t, "pm-headless-queue-log-");
+  const cwd = join(root, "work");
+  const dir = join(root, "queue");
+  const jobsFile = join(root, "jobs.json");
+  mkdirSync(cwd);
+  writeFileSync(jobsFile, JSON.stringify({
+    jobs: ["one", "two"].map((name) => ({
+      name,
+      cwd,
+      command: [process.execPath, "-e", ""],
+      prompt: `${name} prompt`,
+      timeoutSeconds: 0,
+      writes: [],
+    })),
+  }));
+  const outcome = await runHeadless(
+    ["queue", "start", "--dir", dir, "--file", jobsFile, "--concurrency", "2", "--exit-when-idle"],
+    {
+      env: { PM_SKILL_STATE_DIR: state },
+      writeLine: () => {},
+      runWorker: async (task) => workerResult(task, {
+        text: `${task.prompt} output`,
+        durationMs: task.prompt.startsWith("one") ? 21 : 22,
+        model: "fake/queue",
+        usage: { input: 3, output: 4, cacheRead: 0, cacheWrite: 0, cost: 0.75 },
+      }),
+    },
+  );
+  assert.equal(outcome.exitCode, 0);
+  const rows = readRuns(usageLogPath({ env: { PM_SKILL_STATE_DIR: state } }), { source: "queue" });
+  assert.equal(rows.length, 2);
+  assert.deepEqual(new Set(rows.map((row) => row.job_name)), new Set(["one", "two"]));
+  assert.equal(rows[0].model, "fake/queue");
+  assert.equal(rows[0].input_tokens, 3);
+  assert.match(rows[0].prompt_excerpt, / prompt$/u);
+
+  const isolatedDir = join(root, "isolated-queue");
+  const isolated = await runQueue(
+    {
+      dir: isolatedDir,
+      jobs: {
+        jobs: [{
+          name: "safe",
+          cwd,
+          command: [process.execPath, "-e", ""],
+          prompt: "safe prompt",
+          timeoutSeconds: 0,
+          writes: [],
+        }],
+      },
+      exitWhenIdle: true,
+      onJobResult: async () => { throw new Error("log failed"); },
+    },
+    { runWorker: async (task) => workerResult(task, { text: "safe output" }) },
+  );
+  assert.equal(isolated.exitCode, 0);
+  assert.equal(isolated.status.jobs[0].state, "done");
+});
+
+test("T-103 databases migrate on write-open while unmigrated read-only access remains compatible", (t) => {
+  const state = temporaryDirectory(t);
+  const env = { PM_SKILL_STATE_DIR: state };
+  const path = usageLogPath({ env });
+  const db = new DatabaseSync(path);
+  db.exec(`
+    CREATE TABLE pm_usage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    INSERT INTO pm_usage_meta VALUES ('schema_version', '1');
+    CREATE TABLE headless_runs (
+      id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT, via TEXT, model TEXT,
+      effort TEXT, mode TEXT, node TEXT, project TEXT, ok INTEGER NOT NULL,
+      reason TEXT, exit_code INTEGER, signal TEXT, duration_ms INTEGER NOT NULL,
+      input_tokens INTEGER, output_tokens INTEGER, cost REAL,
+      prompt_excerpt TEXT NOT NULL, output_excerpt TEXT NOT NULL
+    );
+    INSERT INTO headless_runs (
+      ts, ok, duration_ms, prompt_excerpt, output_excerpt
+    ) VALUES ('2026-12-12T00:00:00.000Z', 1, 1, 'old prompt', 'old output');
+  `);
+  db.close();
+  const log = openUsageLog({ env });
+  log.close();
+  const migrated = new DatabaseSync(path, { readOnly: true });
+  const columns = migrated.prepare("PRAGMA table_info(headless_runs)").all().map((row) => row.name);
+  migrated.close();
+  assert.equal(columns.includes("source"), true);
+  assert.equal(columns.includes("job_name"), true);
+  assert.equal(readRuns(path)[0].source, null);
+
+  const unmigrated = join(temporaryDirectory(t), "unmigrated.sqlite");
+  const old = new DatabaseSync(unmigrated);
+  old.exec(`
+    CREATE TABLE headless_runs (
+      id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT, via TEXT, model TEXT,
+      effort TEXT, mode TEXT, node TEXT, project TEXT, ok INTEGER NOT NULL,
+      reason TEXT, exit_code INTEGER, signal TEXT, duration_ms INTEGER NOT NULL,
+      input_tokens INTEGER, output_tokens INTEGER, cost REAL,
+      prompt_excerpt TEXT NOT NULL, output_excerpt TEXT NOT NULL
+    );
+    INSERT INTO headless_runs (
+      ts, ok, duration_ms, prompt_excerpt, output_excerpt
+    ) VALUES ('2026-12-12T00:00:00.000Z', 1, 1, 'p', 'o');
+  `);
+  old.close();
+  assert.deepEqual(
+    { source: readRuns(unmigrated)[0].source, job_name: readRuns(unmigrated)[0].job_name },
+    { source: null, job_name: null },
+  );
+  assert.deepEqual(summarizeRuns(unmigrated).bySource, [
+    { source: null, count: 1, failed: 0, cost: 0 },
+  ]);
 });
 
 test("the logged prompt is the one the dispatch consumed, even if the worker rewrites or deletes the file", async (t) => {
@@ -314,4 +493,21 @@ test("the CLI prints the dispatch result before logging, so a locked usage DB ca
   assert.equal(await exited, 0);
   assert.doesNotMatch(stderr, /USAGE_LOG_FAILED/u);
   assert.equal(readRuns(usageLogPath({ env })).length, 1);
+});
+
+test("empty run summaries always include bySource and never share arrays", async (t) => {
+  const { summarizeRuns } = await import("../src/usage-log.js");
+  const state = temporaryDirectory(t);
+  const env = { PM_SKILL_STATE_DIR: state };
+  openUsageLog({ env }).close();
+  const path = usageLogPath({ env });
+  const first = summarizeRuns(path);
+  assert.deepEqual(first.bySource, []);
+  first.byKind.push({ kind: "polluted" });
+  first.bySource.push({ source: "polluted" });
+  const second = summarizeRuns(path);
+  assert.deepEqual(second.byKind, []);
+  assert.deepEqual(second.bySource, []);
+  const usage = await runUsage(["summary"], { env: { PM_SKILL_STATE_DIR: join(state, "missing") } });
+  assert.deepEqual(usage.runs.bySource, []);
 });

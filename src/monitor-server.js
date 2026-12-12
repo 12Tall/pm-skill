@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 
 import {
+  emptyRunSummary,
   readCalls,
   readRuns,
   summarize,
@@ -17,16 +18,6 @@ const EMPTY_SUMMARY = Object.freeze({
   byTool: [],
   byProject: [],
   byClient: [],
-  first: null,
-  last: null,
-});
-
-const EMPTY_RUN_SUMMARY = Object.freeze({
-  total: 0,
-  ok: 0,
-  failed: 0,
-  cost: 0,
-  byKind: [],
   first: null,
   last: null,
 });
@@ -60,7 +51,7 @@ const PAGE = `<!doctype html>
 <section aria-labelledby="summary-title"><h2 id="summary-title">汇总</h2><div id="tiles" class="tiles"></div></section>
 <section aria-labelledby="tools-title"><h2 id="tools-title">按工具</h2><div class="table-wrap"><table><thead><tr><th>工具</th><th>次数</th><th>失败</th><th>平均毫秒</th></tr></thead><tbody id="tools"></tbody></table></div></section>
 <section aria-labelledby="calls-title"><div class="section-head"><h2 id="calls-title">最近调用</h2><label>工具筛选 <input id="tool-filter" type="search" autocomplete="off"></label></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>客户端</th><th>工具</th><th>项目</th><th>成功</th><th>毫秒</th><th>参数 / 结果</th></tr></thead><tbody id="calls"></tbody></table></div></section>
-<section aria-labelledby="runs-title"><div class="section-head"><h2 id="runs-title">无头派工</h2><label>类型筛选 <select id="kind-filter"><option value="">全部</option>${KIND_OPTIONS}</select></label></div><div id="run-tiles" class="tiles"></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>类型</th><th>模型</th><th>强度</th><th>模式</th><th>成功</th><th>秒</th><th>费用</th><th>摘要</th></tr></thead><tbody id="runs"></tbody></table></div></section>
+<section aria-labelledby="runs-title"><div class="section-head"><h2 id="runs-title">无头派工</h2><div class="filters"><label>类型筛选 <select id="kind-filter"><option value="">全部</option>${KIND_OPTIONS}</select></label><label>来源筛选 <select id="source-filter"><option value="">全部</option><option value="run">run</option><option value="jobs">jobs</option><option value="queue">queue</option></select></label></div></div><div id="run-tiles" class="tiles"></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>来源</th><th>类型</th><th>模型</th><th>强度</th><th>模式</th><th>成功</th><th>秒</th><th>费用</th><th>摘要</th></tr></thead><tbody id="runs"></tbody></table></div></section>
 <section aria-labelledby="conversations-title"><div class="section-head"><h2 id="conversations-title">对话记录</h2><div class="filters"><label>时间范围 <select id="window"><option value="3600000">1小时</option><option value="86400000" selected>24小时</option><option value="604800000">7天</option><option value="">全部</option></select></label><label>宿主 <select id="host"><option value="">全部</option><option value="claude-code">Claude Code</option><option value="pi">pi</option></select></label></div></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>宿主</th><th>项目</th><th>用户文本</th><th>调用</th></tr></thead><tbody id="conversations"></tbody></table></div><p id="skipped"></p></section>
 </main>
 <script src="/app.js" defer></script>
@@ -157,6 +148,7 @@ function showRuns(payload) {
   for (const run of payload.runs) {
     const row = element("tr");
     cell(row, run.ts);
+    cell(row, (run.source ?? "—") + (run.job_name ? ": " + run.job_name : ""));
     cell(row, run.kind);
     cell(row, run.model);
     cell(row, run.effort);
@@ -217,6 +209,8 @@ async function refresh() {
   const summaryQuery = new URLSearchParams({ runs: "100" });
   const kind = byId("kind-filter").value;
   if (kind) summaryQuery.set("kind", kind);
+  const source = byId("source-filter").value;
+  if (source) summaryQuery.set("source", source);
   try {
     const [summary, calls, conversations] = await Promise.all([
       getJson("/api/summary?" + summaryQuery),
@@ -257,6 +251,7 @@ byId("window").addEventListener("change", refresh);
 byId("host").addEventListener("change", refresh);
 byId("tool-filter").addEventListener("change", refresh);
 byId("kind-filter").addEventListener("change", refresh);
+byId("source-filter").addEventListener("change", refresh);
 refresh();
 schedule();
 `;
@@ -349,6 +344,14 @@ function boundedInteger(value, fallback, minimum, maximum, name) {
   return number;
 }
 
+function runSource(value) {
+  if (value === undefined) return undefined;
+  if (!["run", "jobs", "queue"].includes(value)) {
+    throw invalid("source must be run, jobs, or queue");
+  }
+  return value;
+}
+
 function timestamp(value) {
   if (value === undefined) return undefined;
   if (value.length === 0 || !Number.isFinite(Date.parse(value))) {
@@ -426,10 +429,12 @@ export function createMonitorServer({
         return;
       }
       if (url.pathname === "/api/summary") {
-        const query = singleValues(url.searchParams, new Set(["runs", "kind"]));
+        const query = singleValues(url.searchParams, new Set(["runs", "kind", "source"]));
         const summary = existsSync(usagePath) ? summarize(usagePath) : { ...EMPTY_SUMMARY };
         if (query.runs === undefined) {
-          if (query.kind !== undefined) throw invalid("kind requires runs");
+          if (query.kind !== undefined || query.source !== undefined) {
+            throw invalid("kind and source require runs");
+          }
           sendJson(response, method, 200, summary);
           return;
         }
@@ -437,9 +442,11 @@ export function createMonitorServer({
           limit: boundedInteger(query.runs, 100, 1, 1000, "runs"),
         };
         if (query.kind !== undefined) options.kind = query.kind;
+        const source = runSource(query.source);
+        if (source !== undefined) options.source = source;
         const headless = existsSync(usagePath)
           ? { summary: summarizeRuns(usagePath), runs: readRuns(usagePath, options) }
-          : { summary: { ...EMPTY_RUN_SUMMARY }, runs: [] };
+          : { summary: emptyRunSummary(), runs: [] };
         sendJson(response, method, 200, { ...summary, headless });
         return;
       }
@@ -457,16 +464,18 @@ export function createMonitorServer({
         return;
       }
       if (url.pathname === "/api/runs") {
-        const query = singleValues(url.searchParams, new Set(["limit", "kind", "since"]));
+        const query = singleValues(url.searchParams, new Set(["limit", "kind", "since", "source"]));
         const options = {
           limit: boundedInteger(query.limit, 100, 1, 1000, "limit"),
         };
         if (query.kind !== undefined) options.kind = query.kind;
+        const source = runSource(query.source);
+        if (source !== undefined) options.source = source;
         const since = timestamp(query.since);
         if (since !== undefined) options.since = since;
         const summary = existsSync(usagePath)
           ? summarizeRuns(usagePath)
-          : { ...EMPTY_RUN_SUMMARY };
+          : emptyRunSummary();
         const runs = existsSync(usagePath) ? readRuns(usagePath, options) : [];
         sendJson(response, method, 200, { summary, runs });
         return;

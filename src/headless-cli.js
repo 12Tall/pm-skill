@@ -577,6 +577,17 @@ async function runMany(parsed, deps) {
   }
   const source = readJobsDocument(options.file);
   const jobs = validateJobs(source.value, { baseDir: source.baseDir });
+  const prompts = new Map(jobs.jobs.map((job) => {
+    if (Object.hasOwn(job, "prompt")) return [job.name, job.prompt ?? ""];
+    if (!Object.hasOwn(job, "promptFile")) return [job.name, ""];
+    try {
+      return [job.name, readPrompt(job.promptFile)];
+    } catch {
+      return [job.name, ""];
+    }
+  }));
+  const jobsByName = new Map(jobs.jobs.map((job) => [job.name, job]));
+  const recorder = createUsageRunRecorder(deps);
   const runner = deps.runJobs ?? runJobs;
   const hasControlDir = Object.hasOwn(options, "control-dir");
   const warningSink = (message) => {
@@ -586,40 +597,69 @@ async function runMany(parsed, deps) {
       process.stderr.write(`${message}\n`);
     }
   };
-  const result = await runner(
-    jobs,
-    {
-      outDir: options["out-dir"],
-      concurrency: integerValue(options.concurrency, 1, "concurrency", {
-        positive: true,
-      }),
-      repeat: integerValue(options.repeat, 1, "repeat"),
-      intervalSeconds: secondsValue(options.interval, 0, "interval"),
-      maxTimeSeconds: Object.hasOwn(options, "max-time")
-        ? secondsValue(options["max-time"], null, "max-time")
-        : null,
-      stopOnFail: options["stop-on-fail"] === true,
-      onResult:
-        typeof deps.writeLine === "function"
-          ? (entry) => deps.writeLine(entry)
+  let result;
+  try {
+    result = await runner(
+      jobs,
+      {
+        outDir: options["out-dir"],
+        concurrency: integerValue(options.concurrency, 1, "concurrency", {
+          positive: true,
+        }),
+        repeat: integerValue(options.repeat, 1, "repeat"),
+        intervalSeconds: secondsValue(options.interval, 0, "interval"),
+        maxTimeSeconds: Object.hasOwn(options, "max-time")
+          ? secondsValue(options["max-time"], null, "max-time")
           : null,
-      signal: deps.signal ?? null,
-      ...(hasControlDir
-        ? {
-            controlDir: options["control-dir"],
-            ...(Object.hasOwn(options, "cgroup-root")
-              ? { cgroupRoot: options["cgroup-root"] }
-              : {}),
-            onPauseWarning: warningSink,
-          }
-        : {}),
-    },
-    {
-      ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
-      ...(typeof deps.now === "function" ? { now: deps.now } : {}),
-      ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
-    },
-  );
+        stopOnFail: options["stop-on-fail"] === true,
+        onResult: async (entry) => {
+        if (typeof deps.writeLine === "function") await deps.writeLine(entry);
+        const job = jobsByName.get(entry.name) ?? {};
+        await recorder.record({
+          ts: new Date().toISOString(),
+          kind: entry.kind ?? null,
+          via: Object.hasOwn(entry, "agent")
+            ? "agent"
+            : Object.hasOwn(job, "command") ? "command" : "pi",
+          model: entry.model ?? null,
+          effort: entry.effort ?? null,
+          mode: job.mode ?? null,
+          node: entry.node ?? null,
+          project: job.project ?? null,
+          ok: entry.ok === true,
+          reason: entry.reason ?? null,
+          exit_code: entry.exitCode ?? null,
+          signal: entry.signal ?? null,
+          duration_ms: entry.durationMs ?? 0,
+          input_tokens: entry.usage?.input ?? null,
+          output_tokens: entry.usage?.output ?? null,
+          cost: entry.usage?.cost ?? null,
+          prompt: prompts.get(entry.name) ?? "",
+          output: outputSnapshot(entry.out),
+          source: "jobs",
+          job_name: entry.name,
+          });
+        },
+        signal: deps.signal ?? null,
+        ...(hasControlDir
+          ? {
+              controlDir: options["control-dir"],
+              ...(Object.hasOwn(options, "cgroup-root")
+                ? { cgroupRoot: options["cgroup-root"] }
+                : {}),
+              onPauseWarning: warningSink,
+            }
+          : {}),
+      },
+      {
+        ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
+        ...(typeof deps.now === "function" ? { now: deps.now } : {}),
+        ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
+      },
+    );
+  } finally {
+    await recorder.close();
+  }
   const summary = result.summary;
   const exitCode = summary.failed > 0 || summary.stoppedBy === "signal" ? 2 : 0;
   return { result, exitCode };
@@ -690,6 +730,7 @@ async function runQueueCommand(parsed, deps) {
   }
 
   const runner = deps.runQueue ?? runQueue;
+  const recorder = createUsageRunRecorder(deps);
   const runOptions = {
     dir: options.dir,
     jobs,
@@ -700,6 +741,34 @@ async function runQueueCommand(parsed, deps) {
         ? (entry) => deps.writeLine(entry)
         : null,
     signal: deps.signal ?? null,
+    ...(recorder.enabled
+      ? {
+          onJobResult: (entry) => recorder.record({
+            ts: new Date().toISOString(),
+            kind: entry.kind ?? null,
+            via: Object.hasOwn(entry, "agent")
+              ? "agent"
+              : entry.model === null ? "command" : "pi",
+            model: entry.model ?? null,
+            effort: entry.effort ?? null,
+            mode: entry.mode ?? null,
+            node: entry.node ?? null,
+            project: null,
+            ok: entry.ok === true,
+            reason: entry.reason ?? null,
+            exit_code: entry.exitCode ?? null,
+            signal: entry.signal ?? null,
+            duration_ms: entry.durationMs ?? 0,
+            input_tokens: entry.usage?.input ?? null,
+            output_tokens: entry.usage?.output ?? null,
+            cost: entry.usage?.cost ?? null,
+            prompt: entry.prompt ?? "",
+            output: entry.out ?? "",
+            source: "queue",
+            job_name: entry.name,
+          }),
+        }
+      : {}),
     ...(Object.hasOwn(options, "cgroup-root")
       ? { cgroupRoot: options["cgroup-root"] }
       : {}),
@@ -715,17 +784,22 @@ async function runQueueCommand(parsed, deps) {
     };
   }
   if (automatic) runOptions.maxConcurrency = maxConcurrency;
-  const outcome = await runner(
-    runOptions,
-    {
-      ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
-      ...(typeof deps.readMachine === "function"
-        ? { readMachine: deps.readMachine }
-        : {}),
-      ...(typeof deps.now === "function" ? { now: deps.now } : {}),
-      ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
-    },
-  );
+  let outcome;
+  try {
+    outcome = await runner(
+      runOptions,
+      {
+        ...(typeof deps.runWorker === "function" ? { runWorker: deps.runWorker } : {}),
+        ...(typeof deps.readMachine === "function"
+          ? { readMachine: deps.readMachine }
+          : {}),
+        ...(typeof deps.now === "function" ? { now: deps.now } : {}),
+        ...(typeof deps.sleep === "function" ? { sleep: deps.sleep } : {}),
+      },
+    );
+  } finally {
+    await recorder.close();
+  }
   return {
     result: outcome.status,
     exitCode: outcome.exitCode,
@@ -749,6 +823,14 @@ function outputPrefix(path) {
   }
 }
 
+function outputSnapshot(path) {
+  try {
+    return outputPrefix(path);
+  } catch {
+    return "";
+  }
+}
+
 function usageWarning(deps) {
   const line = `${JSON.stringify({
     warning: {
@@ -760,6 +842,45 @@ function usageWarning(deps) {
     if (typeof deps.writeWarning === "function") deps.writeWarning(line);
     else process.stderr.write(line);
   } catch {}
+}
+
+function createUsageRunRecorder(deps) {
+  const env = deps.env ?? process.env;
+  const enabled = deps.usageLog !== undefined || env.PM_SKILL_USAGE_LOG !== "0";
+  let log = null;
+  let failed = false;
+
+  function disable() {
+    if (failed) return;
+    failed = true;
+    try {
+      log?.close();
+    } catch {}
+    log = null;
+    usageWarning(deps);
+  }
+
+  return {
+    enabled,
+    async record(entry) {
+      if (!enabled || failed) return;
+      try {
+        log ??= deps.usageLog ?? openUsageLog({ env });
+        log.recordRun(entry);
+      } catch {
+        disable();
+      }
+    },
+    async close() {
+      if (log === null) return;
+      try {
+        log.close();
+        log = null;
+      } catch {
+        disable();
+      }
+    },
+  };
 }
 
 // The prompt is read before the dispatch starts, so the log shows what the worker consumed.
@@ -797,6 +918,8 @@ function runEntry(parsed, outcome, prompt) {
     cost: result.usage?.cost ?? null,
     prompt,
     output: outcome.exitCode === 0 ? outputPrefix(result.out) : "",
+    source: "run",
+    job_name: null,
   };
 }
 

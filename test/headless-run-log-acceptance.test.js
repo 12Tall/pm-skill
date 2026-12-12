@@ -299,7 +299,7 @@ test("H6 run readers support filters, summaries, empty logs, and old databases",
   const emptyPath = usage.usageLogPath({ env: envFor(emptyState) });
   assert.deepEqual(usage.readRuns(emptyPath), []);
   assert.deepEqual(usage.summarizeRuns(emptyPath), {
-    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null,
+    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null,
   });
 
   const oldState = temporaryDirectory(t, "pm-run-old-");
@@ -311,7 +311,7 @@ test("H6 run readers support filters, summaries, empty logs, and old databases",
   db.close();
   assert.deepEqual(usage.readRuns(oldPath), []);
   assert.deepEqual(usage.summarizeRuns(oldPath), {
-    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null,
+    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null,
   });
 });
 
@@ -334,7 +334,7 @@ test("H7 usage CLI exposes runs and summary.runs, including a missing database",
   const missing = temporaryDirectory(t, "pm-run-cli-missing-");
   assert.deepEqual(JSON.parse(runUsageCli(missing, ["runs"]).stdout), { runs: [] });
   assert.deepEqual(JSON.parse(runUsageCli(missing, ["summary"]).stdout).runs, {
-    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null,
+    total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null,
   });
 });
 

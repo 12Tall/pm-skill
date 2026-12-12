@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  emptyRunSummary,
   readCalls,
   readRuns,
   summarize,
@@ -32,7 +33,7 @@ function helpPayload() {
     commands: {
       summary: "summary",
       calls: "calls [--limit N] [--project PATH] [--tool NAME]",
-      runs: "runs [--limit N] [--kind K]",
+      runs: "runs [--limit N] [--kind K] [--source S]",
     },
   };
 }
@@ -51,7 +52,7 @@ function parseArguments(argv) {
 
   const options = {};
   const allowed = command === "runs"
-    ? new Set(["limit", "kind"])
+    ? new Set(["limit", "kind", "source"])
     : new Set(["limit", "project", "tool"]);
   for (let index = 1; index < argv.length; index += 1) {
     const token = argv[index];
@@ -71,6 +72,12 @@ function parseArguments(argv) {
     if (!Number.isSafeInteger(limit) || limit < 0) throw invalid("limit is invalid");
     options.limit = limit;
   }
+  if (
+    options.source !== undefined &&
+    !new Set(["run", "jobs", "queue"]).has(options.source)
+  ) {
+    throw invalid("source must be run, jobs, or queue");
+  }
   return { command, options };
 }
 
@@ -82,7 +89,7 @@ export async function run(argv, options) {
     if (parsed.command === "summary") {
       return {
         ...EMPTY_SUMMARY,
-        runs: { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null },
+        runs: emptyRunSummary(),
       };
     }
     return parsed.command === "runs" ? { runs: [] } : [];

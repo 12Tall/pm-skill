@@ -197,7 +197,7 @@ test("summary and calls return stable empty and filtered shapes", (t) => {
   const missing = temporaryDirectory(t);
   assert.deepEqual(JSON.parse(runUsageCli(missing, ["summary"]).stdout), {
     total: 0, ok: 0, failed: 0, byTool: [], byProject: [], byClient: [], first: null, last: null,
-    runs: { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null },
+    runs: { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null },
   });
   assert.deepEqual(JSON.parse(runUsageCli(missing, ["calls"]).stdout), []);
 

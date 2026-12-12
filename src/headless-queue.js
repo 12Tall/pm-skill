@@ -2170,9 +2170,10 @@ async function runWorkerSubprocess(task, options) {
   });
 }
 
-async function executeJob(job, controller, deps, onControl, cgroupRoot) {
+async function executeJob(job, controller, deps, onControl, onPrompt, cgroupRoot) {
   const materialized = materializeTask(job);
   if (materialized.task === null) return failedResult(materialized.reason);
+  onPrompt(typeof materialized.task.prompt === "string" ? materialized.task.prompt : "");
   let gitDir = null;
   try {
     if (
@@ -2345,6 +2346,7 @@ function validateRunQueueOptions(value) {
       "maxConcurrency",
       "exitWhenIdle",
       "onState",
+      "onJobResult",
       "onPauseWarning",
       "signal",
       "cgroupRoot",
@@ -2378,6 +2380,10 @@ function validateRunQueueOptions(value) {
   if (onState !== null && typeof onState !== "function") {
     throw invalid("queue run options.onState is invalid");
   }
+  const onJobResult = options.onJobResult ?? null;
+  if (onJobResult !== null && typeof onJobResult !== "function") {
+    throw invalid("queue run options.onJobResult is invalid");
+  }
   const onPauseWarning = options.onPauseWarning ?? null;
   if (onPauseWarning !== null && typeof onPauseWarning !== "function") {
     throw invalid("queue run options.onPauseWarning is invalid");
@@ -2408,6 +2414,7 @@ function validateRunQueueOptions(value) {
     maxConcurrency,
     exitWhenIdle,
     onState,
+    onJobResult,
     onPauseWarning,
     signal,
     cgroupRoot,
@@ -2707,21 +2714,49 @@ export async function runQueue(optionsValue, depsValue = {}) {
     }
     saveState(dir, state, deps.now);
     await emit();
+    if (options.onJobResult !== null) {
+      const dispatch = Object.hasOwn(job, "dispatch") ? job.dispatch : null;
+      try {
+        await options.onJobResult({
+          name: job.name,
+          ok: job.result.ok,
+          reason: job.result.reason,
+          exitCode: job.result.exitCode,
+          signal: job.result.signal,
+          durationMs: job.result.durationMs,
+          model: job.result.model,
+          usage: { ...job.result.usage },
+          kind: dispatch?.kind ?? null,
+          effort: dispatch?.effort ?? job.task.effort ?? null,
+          node: null,
+          ...(dispatch === null ? {} : { agent: dispatch.agent }),
+          mode: job.task.mode ?? null,
+          prompt: completion.prompt ?? "",
+          out: typeof completion.result.text === "string" ? completion.result.text : "",
+        });
+      } catch {}
+    }
   }
 
   function launch(job) {
     const controller = new AbortController();
-    const record = { controller, promise: null, control: null };
+    const record = { controller, promise: null, control: null, prompt: "" };
     active.set(job.name, record);
     record.promise = executeJob(job, controller, deps, (control) => {
       record.control = control;
       wake();
+    }, (prompt) => {
+      record.prompt = prompt;
     }, options.cgroupRoot)
       .then((result) => {
-        completions.push({ name: job.name, result });
+        completions.push({ name: job.name, result, prompt: record.prompt });
       })
       .catch((error) => {
-        completions.push({ name: job.name, result: failedResult(thrownReason(error)) });
+        completions.push({
+          name: job.name,
+          result: failedResult(thrownReason(error)),
+          prompt: record.prompt,
+        });
       })
       .finally(() => wake());
   }
