@@ -447,6 +447,7 @@ test("the logged prompt is the one the dispatch consumed, even if the worker rew
 
 test("the CLI prints the dispatch result before logging, so a locked usage DB cannot delay it", async (t) => {
   const { spawn } = await import("node:child_process");
+  const { closeSync, openSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const cli = fileURLToPath(new URL("../src/headless-cli.js", import.meta.url));
   const state = temporaryDirectory(t);
@@ -457,42 +458,42 @@ test("the CLI prints the dispatch result before logging, so a locked usage DB ca
   writeFileSync(script, "process.stdout.write('worker done');\n");
   const env = { PM_SKILL_STATE_DIR: state };
   openUsageLog({ env }).close();
-  const holder = new DatabaseSync(usageLogPath({ env }));
-  holder.exec("BEGIN IMMEDIATE");
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    holder.exec("ROLLBACK");
-    holder.close();
-  };
-  t.after(release);
-  const child = spawn(process.execPath, [
-    cli, "run", "--cwd", cwd, "--out", join(root, "out.txt"), "--", process.execPath, script,
-  ], { env: { ...process.env, PM_SKILL_USAGE_LOG: "", ...env }, stdio: ["ignore", "pipe", "pipe"] });
-  const exited = new Promise((resolve) => child.once("close", (code) => resolve(code)));
-  let stdout = "";
-  let stderr = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk) => { stderr += chunk; });
-  // No wall-clock threshold: the lock is held until the result arrives. Printing first means
-  // logging starts afterwards and succeeds once released; logging first would have failed on
-  // the lock before printing (no row, one USAGE_LOG_FAILED warning).
-  const line = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("result never printed")), 60_000);
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-      if (stdout.includes("\n")) {
-        clearTimeout(timer);
-        resolve(stdout.slice(0, stdout.indexOf("\n")));
-      }
+  // stdout and stderr share one file, so its lines are in the order the CLI wrote them,
+  // however slowly this process reacts. No wall-clock threshold anywhere.
+  const transcript = join(root, "transcript.txt");
+  const fd = openSync(transcript, "w");
+  let holder = null;
+  let code;
+  try {
+    // The lock is held for the whole run, so logging always fails after its 2 s busy wait.
+    holder = new DatabaseSync(usageLogPath({ env }));
+    holder.exec("BEGIN IMMEDIATE");
+    const child = spawn(process.execPath, [
+      cli, "run", "--cwd", cwd, "--out", join(root, "out.txt"), "--", process.execPath, script,
+    ], { env: { ...process.env, PM_SKILL_USAGE_LOG: "", ...env }, stdio: ["ignore", fd, fd] });
+    code = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (status) => resolve(status));
     });
-  }).finally(release);
-  assert.equal(JSON.parse(line).ok, true);
-  assert.equal(await exited, 0);
-  assert.doesNotMatch(stderr, /USAGE_LOG_FAILED/u);
-  assert.equal(readRuns(usageLogPath({ env })).length, 1);
+  } finally {
+    closeSync(fd);
+    if (holder !== null) {
+      try {
+        holder.exec("ROLLBACK");
+      } catch {
+        // BEGIN may not have started; closing still releases the connection.
+      }
+      holder.close();
+    }
+  }
+  assert.equal(code, 0);
+  const lines = readFileSync(transcript, "utf8").split("\n").filter((line) => line.length > 0);
+  const resultIndex = lines.findIndex((line) => line.startsWith("{") && JSON.parse(line).ok === true);
+  const warningIndex = lines.findIndex((line) => line.includes("USAGE_LOG_FAILED"));
+  assert.ok(resultIndex >= 0, `no result line: ${lines.join(" | ")}`);
+  assert.ok(warningIndex >= 0, `logging should fail while the DB stays locked: ${lines.join(" | ")}`);
+  assert.ok(resultIndex < warningIndex, `the result must come before the logging warning: ${lines.join(" | ")}`);
+  assert.equal(readRuns(usageLogPath({ env })).length, 0);
 });
 
 test("empty run summaries always include bySource and never share arrays", async (t) => {
