@@ -34,6 +34,22 @@
 
 继续证据驱动的调查或获准修复；不得在同一未解决条件下重复尝试合并。
 
+## 确定性门禁
+
+将结构化数据传给`node src/git-cli.js merge-gate`。任一门禁为否或未知时，`argv`为`null`。
+
+| gate id | 实现的策略行 | 命令 |
+| --- | --- | --- |
+| `open-not-draft` | 1 状态 | `node src/git-cli.js merge-gate` |
+| `head-reviewed` | 1 目标、2 diff与测试 | `node src/git-cli.js merge-gate` |
+| `checks-pass` | 2 CI、2 非成功、2 无CI | `node src/git-cli.js merge-gate` |
+| `review-approved` | 3 审查 | `node src/git-cli.js merge-gate` |
+| `no-conflict` | 3 审查 | `node src/git-cli.js merge-gate` |
+| `threads-resolved` | 3 线程、3 可见性 | `node src/git-cli.js merge-gate` |
+| `merge-method` | 4 合并方式、4 未知方式 | `node src/git-cli.js merge-gate` |
+| `task-owned` | 1 目标 | `node src/git-cli.js merge-gate` |
+| `no-gated-deploy` | 5 副作用、5 配置检查 | `node src/git-cli.js merge-gate` |
+
 ## GitHub执行
 
 对获准目标，使用`gh pr view`和`gh pr checks`取得当前数据。变更前立即重查head，并用`--match-head-commit`防止合并未审修订。

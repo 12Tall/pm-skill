@@ -21,6 +21,12 @@
 
 本仓库仍按自己的`AGENTS.md`执行Node 22.13.0与26.13.1本地检查。
 
+## 确定性检查汇总
+
+| 能力 | 用法 |
+| --- | --- |
+| `git.checks-summary` | `gh pr checks`的JSON传给`node src/git-cli.js checks` |
+
 ## 诊断PR最新检查
 
 ```sh

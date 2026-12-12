@@ -282,6 +282,10 @@ export const CAPABILITIES = Object.freeze([
     "tea", "pulls create", "--base BASE --head BRANCH", "docs/git/gitea.md"),
   externalCap("glab.mr-view", "GitLab有限只读预览：查MR与流水线", "external", "user",
     "glab", "mr view", "MR", "docs/git/gitlab.md"),
+  cap("git.checks-summary", "git", "把gh pr checks的JSON分桶并给出确定结论；无检查≠通过", "read", "none",
+    "src/git-cli.js", "checks", "", null, "docs/git/actions.md"),
+  cap("git.merge-gate", "git", "逐项判定合并门禁；任一项否或未知即不合并", "read", "none",
+    "src/git-cli.js", "merge-gate", "", null, "docs/git/merging.md"),
 
   // evolve — 自进化（仅技能自身仓库）
   cap("evolve.eligible", "evolve", "列出可自进化的叶子", "read", "none",
