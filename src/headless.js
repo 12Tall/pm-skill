@@ -572,7 +572,7 @@ export function buildSandboxArgv(options) {
     "--tmpfs",
     "/home",
   );
-  if (!home.startsWith("/home/")) argv.push("--tmpfs", home);
+  argv.push("--tmpfs", home);
   const enclosingMetadata = enclosingPm(cwd);
   if (enclosingMetadata !== null) argv.push("--tmpfs", enclosingMetadata);
   argv.push("--ro-bind", nodeRoot, nodeRoot);

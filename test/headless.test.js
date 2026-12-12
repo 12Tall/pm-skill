@@ -497,6 +497,64 @@ test("buildSandboxArgv conditionally masks metadata in the required mount order"
   assert.ok(outerMask < nodeBind);
 });
 
+test("buildSandboxArgv creates HOME immediately after the /home tmpfs", () => {
+  const argv = buildSandboxArgv({
+    mode: "read-only",
+    cwd: "/tmp/project",
+    command: ["/bin/true"],
+    home: "/home/tester",
+    nodeRoot: "/usr",
+    agentDir: null,
+    gitDir: null,
+    network: false,
+  });
+  const homeRoot = argv.indexOf("/home");
+  assert.deepEqual(argv.slice(homeRoot - 1, homeRoot + 3), [
+    "--tmpfs",
+    "/home",
+    "--tmpfs",
+    "/home/tester",
+  ]);
+});
+
+test("live bubblewrap creates a writable HOME absent from the host", { timeout: 30000 }, (t) => {
+  const bwrap = findExecutable("bwrap");
+  const cwd = temporaryDirectory(t, "pm-headless-home-live-");
+  const home = `/home/pm-sandbox-home-missing-${process.pid}-${Date.now()}`;
+  assert.equal(existsSync(home), false);
+  const options = {
+    home,
+    nodeRoot: sandboxNodeRoot(),
+    agentDir: null,
+    gitDir: null,
+    network: false,
+    mode: "read-only",
+    cwd,
+    command: ["/bin/true"],
+  };
+  if (bwrap === null) {
+    t.skip("bubblewrap probe failed: executable unavailable");
+    return;
+  }
+  const probe = runSandbox(bwrap, options);
+  if (probe.status !== 0 || probe.error) {
+    t.skip(`bubblewrap probe failed with status ${String(probe.status)}`);
+    return;
+  }
+
+  const result = runSandbox(bwrap, {
+    ...options,
+    command: [
+      "/bin/sh",
+      "-c",
+      'test -d "$HOME" && touch "$HOME/w" && echo OK',
+    ],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, "OK\n");
+  assert.equal(existsSync(home), false);
+});
+
 test("live bubblewrap enforces read-only and metadata boundaries without host residue", { timeout: 30000 }, (t) => {
   const bwrap = findExecutable("bwrap");
   const parent = temporaryDirectory(t, "pm-headless-live-");
