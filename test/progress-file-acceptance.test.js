@@ -285,8 +285,10 @@ function parseMarkdownRows(table) {
 }
 
 function summaryRows(source) {
-  const beforeUnfinished = source.slice(0, source.indexOf("## 未完成"));
-  const blocks = tableBlocks(beforeUnfinished);
+  const gapHeading = source.indexOf("## 没有百分比的原因");
+  const unfinishedHeading = source.indexOf("## 未完成");
+  const summaryEnd = gapHeading === -1 ? unfinishedHeading : gapHeading;
+  const blocks = tableBlocks(source.slice(0, summaryEnd));
   assert.equal(blocks.length, 1, "expected exactly one summary table");
   return parseMarkdownRows(blocks[0]);
 }
@@ -883,15 +885,23 @@ test("write renders every contracted row, exact tree tables, deterministic UTF-8
   assert.equal(first.text.endsWith("\n\n"), false, "more than one final newline");
   assert.ok(first.text.indexOf("# 进度") > 0, "main heading missing");
   assert.ok(
-    first.text.indexOf("# 进度") < first.text.indexOf("## 未完成"),
+    first.text.indexOf("# 进度") < first.text.indexOf("## 没有百分比的原因"),
     "main heading order",
+  );
+  assert.ok(
+    first.text.indexOf("## 没有百分比的原因") <
+      first.text.indexOf("## 未完成"),
+    "gap-reason section order",
   );
   assert.ok(
     first.text.indexOf("## 未完成") < first.text.indexOf("## 全部任务"),
     "section order",
   );
 
-  const beforeSummary = first.text.slice(0, first.text.indexOf("## 未完成"));
+  const beforeSummary = first.text.slice(
+    0,
+    first.text.indexOf("## 没有百分比的原因"),
+  );
   const headingIndex = beforeSummary.split("\n").indexOf("# 进度");
   const summaryTableStart = beforeSummary.split("\n").findIndex((line) => line.startsWith("|"));
   const explanation = beforeSummary
@@ -905,6 +915,17 @@ test("write renders every contracted row, exact tree tables, deterministic UTF-8
   assert.match(explanation[0], /(?:不要|请勿).*(?:手改|手工|编辑|修改)/u);
 
   assertSummary(first.text, before.info);
+  assert.equal(
+    tableAfterHeading(first.text, "## 没有百分比的原因"),
+    [
+      "| 根节点 | 原因 | 叶子数 | 下一步 |",
+      "| --- | --- | ---: | --- |",
+      "| Missing Root 074 | 缺已确认权重 | 1 | `workload.propose`后由用户`workload.confirm` |",
+      "| Conflict Root 074 | 范围冲突 | 1 | 取消冲突叶子或恢复已取消祖先 |",
+      "",
+    ].join("\n"),
+    "gap-reason table",
+  );
   assert.equal(
     tableAfterHeading(first.text, "## 未完成"),
     expectedUnfinished,

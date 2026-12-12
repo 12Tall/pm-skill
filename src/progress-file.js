@@ -256,6 +256,46 @@ function renderSummary(input, counts) {
   return lines.join("\n");
 }
 
+function renderPercentageGapReasons(input) {
+  const rows = [];
+  for (const root of input.roots) {
+    const { progress } = root;
+    if (progress.status === "missing_weights") {
+      rows.push([
+        root.title,
+        "缺已确认权重",
+        String(progress.missingWeightIds.length),
+        { raw: "`workload.propose`后由用户`workload.confirm`" },
+      ]);
+    } else if (progress.status === "scope_conflict") {
+      rows.push([
+        root.title,
+        "范围冲突",
+        String(progress.scopeConflictIds.length),
+        "取消冲突叶子或恢复已取消祖先",
+      ]);
+    }
+  }
+  if (rows.length === 0) return null;
+
+  const lines = [
+    "| 根节点 | 原因 | 叶子数 | 下一步 |",
+    "| --- | --- | ---: | --- |",
+  ];
+  for (const row of rows) {
+    lines.push(
+      `| ${row
+        .map((cell, index) => {
+          if (typeof cell === "object") return cell.raw;
+          const value = index === 0 ? neutralizeMentions(cell) : cell;
+          return escapeMarkdownText(value);
+        })
+        .join(" | ")} |`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function revisionDate(value) {
   if (
     typeof value !== "string" ||
@@ -312,11 +352,21 @@ function summaryParts(input) {
       : renderTreeTable(planTable(input.nodes, unfinishedIds), {
           format: "markdown",
         }).slice(0, -1);
-  return { summary: renderSummary(input, counts), unfinished };
+  return {
+    summary: renderSummary(input, counts),
+    percentageGapReasons: renderPercentageGapReasons(input),
+    unfinished,
+  };
+}
+
+function percentageGapParts(percentageGapReasons) {
+  return percentageGapReasons === null
+    ? []
+    : ["", "## 没有百分比的原因", "", percentageGapReasons];
 }
 
 export function renderProgressFile(input) {
-  const { summary, unfinished } = summaryParts(input);
+  const { summary, percentageGapReasons, unfinished } = summaryParts(input);
   const all = renderTreeTable(planTable(input.nodes), {
     format: "markdown",
   }).slice(0, -1);
@@ -328,6 +378,7 @@ export function renderProgressFile(input) {
     DESCRIPTION,
     "",
     summary,
+    ...percentageGapParts(percentageGapReasons),
     "",
     "## 未完成",
     "",
@@ -343,8 +394,18 @@ export function renderProgressFile(input) {
 // The live summary shown when the skill loads: the same summary and
 // unfinished-task tables as PROGRESS.md, without the file notes or full tree.
 export function renderProgressSummary(input) {
-  const { summary, unfinished } = summaryParts(input);
-  return ["# 进度", "", summary, "", "## 未完成", "", unfinished, ""].join("\n");
+  const { summary, percentageGapReasons, unfinished } = summaryParts(input);
+  return [
+    "# 进度",
+    "",
+    summary,
+    ...percentageGapParts(percentageGapReasons),
+    "",
+    "## 未完成",
+    "",
+    unfinished,
+    "",
+  ].join("\n");
 }
 
 function pathParts(path) {

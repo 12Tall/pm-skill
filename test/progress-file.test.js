@@ -21,6 +21,7 @@ import {
   PROGRESS_MARKER,
   readProgressSnapshot,
   renderProgressFile,
+  renderProgressSummary,
   writeProgressFile,
 } from "../src/progress-file.js";
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
@@ -312,6 +313,148 @@ test("rendered snapshot has the contracted order, root progress, state counts, t
   ]) {
     assert.equal(markdown.includes(forbidden), false, `leaked ${forbidden}`);
   }
+});
+
+test("missing weights explain the leaf count and confirmation next step in write and show", () => {
+  const input = {
+    revision: 3,
+    date: "2026-12-12",
+    nodes: [],
+    roots: [
+      {
+        id: "MISSING",
+        title: "Missing @alice | <root>",
+        progress: {
+          status: "missing_weights",
+          missingWeightIds: ["A", "B"],
+          scopeConflictIds: [],
+        },
+      },
+    ],
+  };
+
+  for (const markdown of [renderProgressFile(input), renderProgressSummary(input)]) {
+    assert.match(
+      markdown,
+      /## 没有百分比的原因\n\n\| 根节点 \| 原因 \| 叶子数 \| 下一步 \|\n\| --- \| --- \| ---: \| --- \|/u,
+    );
+    assert.match(
+      markdown,
+      /\| Missing @​alice \\\| &lt;root&gt; \| 缺已确认权重 \| 2 \| `workload\.propose`后由用户`workload\.confirm` \|/u,
+    );
+    assert.ok(
+      markdown.indexOf("## 没有百分比的原因") < markdown.indexOf("## 未完成"),
+    );
+  }
+});
+
+test("scope conflicts explain the conflicting leaf count in root order", () => {
+  const input = {
+    revision: 4,
+    date: "2026-12-12",
+    nodes: [],
+    roots: [
+      {
+        id: "READY",
+        title: "Ready",
+        progress: {
+          status: "ready",
+          completedPoints: 1,
+          totalPoints: 1,
+          percentage: 100,
+          missingWeightIds: [],
+          scopeConflictIds: [],
+        },
+      },
+      {
+        id: "CONFLICT",
+        title: "Conflict root",
+        progress: {
+          status: "scope_conflict",
+          missingWeightIds: [],
+          scopeConflictIds: ["C1", "C2", "C3"],
+        },
+      },
+    ],
+  };
+
+  const markdown = renderProgressFile(input);
+  const section = markdown.slice(
+    markdown.indexOf("## 没有百分比的原因"),
+    markdown.indexOf("## 未完成"),
+  );
+  assert.doesNotMatch(section, /\| Ready \|/u);
+  assert.match(
+    section,
+    /\| Conflict root \| 范围冲突 \| 3 \| 取消冲突叶子或恢复已取消祖先 \|/u,
+  );
+});
+
+test("ready and empty roots keep the previous write and show bytes", () => {
+  const input = {
+    revision: 5,
+    date: "2026-12-12",
+    nodes: [],
+    roots: [
+      {
+        id: "READY",
+        title: "Ready",
+        progress: {
+          status: "ready",
+          completedPoints: 1,
+          totalPoints: 2,
+          percentage: 50,
+          missingWeightIds: [],
+          scopeConflictIds: [],
+        },
+      },
+      {
+        id: "EMPTY",
+        title: "Empty",
+        progress: {
+          status: "empty",
+          missingWeightIds: [],
+          scopeConflictIds: [],
+        },
+      },
+    ],
+  };
+  const summary = [
+    "| 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |",
+    "| --- | --- | ---: | ---: | ---: | ---: |",
+    "| 计划版本 | 5 |  |  |  |  |",
+    "| UTC 日期 | 2026-12-12 |  |  |  |  |",
+    "| 根节点 | Ready | 1 | 2 | 50% |  |",
+    "| 根节点 | Empty | 0 | 0 | — |  |",
+    "| 节点状态 | 计划中 |  |  |  | 0 |",
+    "| 节点状态 | 进行中 |  |  |  | 0 |",
+    "| 节点状态 | 受阻 |  |  |  | 0 |",
+    "| 节点状态 | 已完成 |  |  |  | 0 |",
+    "| 节点状态 | 已取消 |  |  |  | 0 |",
+  ].join("\n");
+  const expectedShow = ["# 进度", "", summary, "", "## 未完成", "", "无", ""].join("\n");
+  const expectedFile = [
+    PROGRESS_MARKER,
+    "# 进度",
+    "",
+    "此文件是由计划库生成的快照，不是备份，不要手改。",
+    "",
+    summary,
+    "",
+    "## 未完成",
+    "",
+    "无",
+    "",
+    "## 全部任务",
+    "",
+    "| 任务 | 状态 | 点数 |",
+    "| --- | --- | ---: |",
+    "",
+  ].join("\n");
+
+  assert.equal(renderProgressSummary(input), expectedShow);
+  assert.equal(renderProgressFile(input), expectedFile);
+  assert.doesNotMatch(expectedFile, /## 没有百分比的原因/u);
 });
 
 test("root summary assertion rejects incorrect totals and percentages", () => {

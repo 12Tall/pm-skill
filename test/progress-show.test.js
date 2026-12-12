@@ -62,6 +62,11 @@ test("show prints the live summary and unfinished tasks of PROGRESS.md without w
   const summary = fileBody.split("\n").filter((line) => line.startsWith("| "));
   for (const line of summary) assert.ok(shown.stdout.includes(line), line);
   assert.match(shown.stdout, /^# 进度\n/);
+  assert.match(shown.stdout, /\n## 没有百分比的原因\n/);
+  assert.match(
+    shown.stdout,
+    /\| Root \| 缺已确认权重 \| 2 \| `workload\.propose`后由用户`workload\.confirm` \|/u,
+  );
   assert.match(shown.stdout, /\n## 未完成\n/);
   assert.match(shown.stdout, /Open leaf/);
   assert.doesNotMatch(shown.stdout, /Finished leaf/);
