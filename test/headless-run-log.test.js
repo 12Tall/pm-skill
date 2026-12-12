@@ -293,9 +293,15 @@ test("the CLI prints the dispatch result before logging, so a locked usage DB ca
   ], { env: { ...process.env, PM_SKILL_USAGE_LOG: "", ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const exited = new Promise((resolve) => child.once("close", (code) => resolve(code)));
   let stdout = "";
+  let stderr = "";
   child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  // No wall-clock threshold: the lock is held until the result arrives. Printing first means
+  // logging starts afterwards and succeeds once released; logging first would have failed on
+  // the lock before printing (no row, one USAGE_LOG_FAILED warning).
   const line = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("result not printed while the usage DB was locked")), 1500);
+    const timer = setTimeout(() => reject(new Error("result never printed")), 60_000);
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
       if (stdout.includes("\n")) {
@@ -306,5 +312,6 @@ test("the CLI prints the dispatch result before logging, so a locked usage DB ca
   }).finally(release);
   assert.equal(JSON.parse(line).ok, true);
   assert.equal(await exited, 0);
+  assert.doesNotMatch(stderr, /USAGE_LOG_FAILED/u);
   assert.equal(readRuns(usageLogPath({ env })).length, 1);
 });
