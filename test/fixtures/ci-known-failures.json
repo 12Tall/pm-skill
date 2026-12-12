@@ -132,6 +132,16 @@
       "node": "*",
       "status": "flaky",
       "reason": "slow macOS runner: file-level failure while its nested headless suite runs (CI runs 48943271560, 48949987818)"
+    },
+    {
+      "file": "test/backup-acceptance.test.js",
+      "name": "active backup and replacement locks return BUSY without outputs, archives, or temporary files",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: helper process spawn error in the lock checks (CI runs 48939375960 Node 26, 48943271560 Node 22)"
     }
   ]
 }
