@@ -335,6 +335,10 @@ function validateOutputPath(path, markerBytes) {
 
 function writeAtomic(path, html, markerBytes) {
   validateOutputPath(path, markerBytes);
+  const expected = Buffer.from(html, "utf8");
+  if (statOrNull(path) !== null && readFileSync(path).equals(expected)) {
+    return false;
+  }
   const parent = dirname(path);
   const temporary = resolve(
     parent,
@@ -349,8 +353,12 @@ function writeAtomic(path, html, markerBytes) {
     });
     chmodSync(temporary, 0o600);
     validateOutputPath(path, markerBytes);
+    if (statOrNull(path) !== null && readFileSync(path).equals(expected)) {
+      return false;
+    }
     renameSync(temporary, path);
     renamed = true;
+    return true;
   } catch (error) {
     if (typeof error?.code === "string" && error.code !== "EEXIST") {
       if (["INVALID_ARGUMENT", "OUTPUT_EXISTS"].includes(error.code)) throw error;
@@ -497,14 +505,15 @@ function gitIgnored(path) {
   }
 }
 
-async function runExport(options) {
-  const projectDir = exactPath(options.project, "project");
-  const rootId = Object.hasOwn(options, "root")
-    ? entityId(options.root, "root")
-    : null;
-  const details = !options.noDetails;
-  const out = outputPath(options, "plan.html");
+const PLAN_CAPTURE = Symbol("plan capture");
+const GANTT_CAPTURE = Symbol("gantt capture");
 
+export async function renderPlanPage(
+  projectDir,
+  { rootId = null, details = true, generatedAt, [PLAN_CAPTURE]: capture } = {},
+) {
+  exactPath(projectDir, "project");
+  if (rootId !== null) entityId(rootId, "root");
   const { prepareSqliteCli } = await import("./sqlite-cli.js");
   prepareSqliteCli();
   const { ProjectStore } = await import("./project-store.js");
@@ -515,16 +524,60 @@ async function runExport(options) {
   } finally {
     store.close();
   }
+  const html = renderPlanHtml(snapshot, { details, generatedAt });
+  if (capture !== undefined) capture.snapshot = snapshot;
+  return { html, revision: snapshot.project.revision };
+}
 
-  const html = renderPlanHtml(snapshot, {
+export function writePlanPageFile(path, html) {
+  return writeAtomic(path, html, PLAN_MARKER_BYTES);
+}
+
+export function writeGanttPageFile(path, html) {
+  return writeAtomic(path, html, GANTT_MARKER_BYTES);
+}
+
+export function checkHtmlPageFile(path, html) {
+  const parentStat = statOrNull(dirname(path));
+  if (parentStat === null) return false;
+  if (parentStat.isSymbolicLink() || !parentStat.isDirectory()) {
+    throw invalid("output parent must be an existing non-symbolic directory");
+  }
+  const targetStat = statOrNull(path);
+  if (targetStat === null) return false;
+  if (
+    targetStat.isSymbolicLink() ||
+    !targetStat.isFile() ||
+    targetStat.nlink > 1
+  ) {
+    throw invalid("output target is unsafe");
+  }
+  try {
+    return readFileSync(path).equals(Buffer.from(html, "utf8"));
+  } catch {
+    throw invalid("existing output could not be inspected");
+  }
+}
+
+async function runExport(options) {
+  const projectDir = exactPath(options.project, "project");
+  const rootId = Object.hasOwn(options, "root")
+    ? entityId(options.root, "root")
+    : null;
+  const details = !options.noDetails;
+  const out = outputPath(options, "plan.html");
+  const capture = {};
+  const { html, revision } = await renderPlanPage(projectDir, {
+    rootId,
     details,
     generatedAt: new Date().toISOString(),
+    [PLAN_CAPTURE]: capture,
   });
-  writeAtomic(out, html, PLAN_MARKER_BYTES);
+  writePlanPageFile(out, html);
   return {
     out,
-    revision: snapshot.project.revision,
-    nodes: countNodes(snapshot.nodes),
+    revision,
+    nodes: countNodes(capture.snapshot.nodes),
     bytes: Buffer.byteLength(html, "utf8"),
     details,
     gitIgnored: gitIgnored(out),
@@ -555,38 +608,50 @@ function runRepo(options) {
   };
 }
 
-async function runGantt(options) {
-  const projectDir = exactPath(options.project, "project");
-  const rootId = Object.hasOwn(options, "root")
-    ? entityId(options.root, "root")
-    : null;
-  const pointsPerDay = pointsPerDayValue(options["points-per-day"]);
-  const hasCalendarFile = Object.hasOwn(options, "calendar-file");
-  const calendar = hasCalendarFile
-    ? "custom"
-    : options.continuous === true
-      ? "continuous"
-      : "workweek";
-  const hasTimeZone = Object.hasOwn(options, "time-zone");
+export async function renderGanttPage(
+  projectDir,
+  {
+    generatedAt,
+    rootId = null,
+    pointsPerDay = null,
+    timeZone: requestedTimeZone,
+    continuous = false,
+    calendarFile,
+    workCalendar: suppliedWorkCalendar,
+    [GANTT_CAPTURE]: capture,
+  } = {},
+) {
+  exactPath(projectDir, "project");
+  if (rootId !== null) entityId(rootId, "root");
+  if (
+    pointsPerDay !== null &&
+    (!Number.isFinite(pointsPerDay) || pointsPerDay <= 0 || pointsPerDay > 1000)
+  ) {
+    throw invalid("points-per-day is invalid");
+  }
+  const hasCalendarFile = calendarFile !== undefined;
+  const hasWorkCalendar = suppliedWorkCalendar !== undefined;
+  const custom = hasCalendarFile || hasWorkCalendar;
+  const calendar = custom ? "custom" : continuous ? "continuous" : "workweek";
+  const hasTimeZone = requestedTimeZone !== undefined;
   if (calendar === "continuous" && hasTimeZone) {
     throw invalid("time-zone cannot be used with continuous");
   }
-  if (hasCalendarFile && options.continuous === true) {
+  if (custom && continuous) {
     throw invalid("calendar-file cannot be used with continuous");
   }
-  if (hasCalendarFile && hasTimeZone) {
+  if (custom && hasTimeZone) {
     throw invalid("calendar-file cannot be used with time-zone");
   }
   const workCalendar = hasCalendarFile
-    ? readWorkCalendar(options["calendar-file"])
-    : null;
+    ? readWorkCalendar(calendarFile)
+    : hasWorkCalendar
+      ? suppliedWorkCalendar
+      : null;
   const timeZone =
     calendar === "workweek"
-      ? createWorkCalendar(
-          hasTimeZone ? options["time-zone"] : systemTimeZone(),
-        ).timeZone
+      ? createWorkCalendar(requestedTimeZone ?? systemTimeZone()).timeZone
       : null;
-  const out = outputPath(options, "gantt.html");
 
   const { prepareSqliteCli } = await import("./sqlite-cli.js");
   prepareSqliteCli();
@@ -604,7 +669,6 @@ async function runGantt(options) {
   } finally {
     store?.close();
   }
-  const generatedAt = new Date().toISOString();
   let calendarSchedule = null;
   if (calendar === "custom") {
     const { planSchedule } = await import("./schedule.js");
@@ -637,10 +701,36 @@ async function runGantt(options) {
     });
   }
   const html = renderGanttHtml(schedule, { generatedAt });
-  writeAtomic(out, html, GANTT_MARKER_BYTES);
+  if (capture !== undefined) capture.schedule = schedule;
+  return { html, revision: schedule.project.revision };
+}
+
+async function runGantt(options) {
+  const projectDir = exactPath(options.project, "project");
+  const rootId = Object.hasOwn(options, "root")
+    ? entityId(options.root, "root")
+    : null;
+  const pointsPerDay = pointsPerDayValue(options["points-per-day"]);
+  const out = outputPath(options, "gantt.html");
+  const capture = {};
+  const { html, revision } = await renderGanttPage(projectDir, {
+    generatedAt: new Date().toISOString(),
+    rootId,
+    pointsPerDay,
+    continuous: options.continuous === true,
+    ...(Object.hasOwn(options, "time-zone")
+      ? { timeZone: options["time-zone"] }
+      : {}),
+    ...(Object.hasOwn(options, "calendar-file")
+      ? { calendarFile: options["calendar-file"] }
+      : {}),
+    [GANTT_CAPTURE]: capture,
+  });
+  const { schedule } = capture;
+  writeGanttPageFile(out, html);
   return {
     out,
-    revision: schedule.project.revision,
+    revision,
     tasks: schedule.summary.tasks,
     estimated: schedule.summary.estimated,
     unscheduled: schedule.summary.unscheduled,

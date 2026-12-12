@@ -77,7 +77,8 @@
 - 任何地方（文档、报告、回复、任务说明）优先用图、示意图、公式、表格，不用大段自然语言；有上下级的数据优先用树形表格（`U-TREE-TABLE`），没有上下级的用普通表格（`U-VISUAL-FIRST`）。
 - 自进化仅是本仓库的功能（`docs/evolution.md`）；无头子智能体是通用能力，命令、时间、任务与循环由用户选择，不另加限制（`U-HEADLESS-GENERAL`）。
 - 不读取 / 打印密钥，不上传本地数据库、会话或日志。不要自行 git commit / push；由主智能体审核后执行。
-- 每次交付提交前由主智能体运行`progress-cli.js write`，将生成的`PROGRESS.md`随同提交；计划库仍不得上传。
+- 交付提交前由主智能体运行`progress-cli.js write --html-dir progress`，随同提交`PROGRESS.md`与`progress/`两份HTML（计划页无详情）；计划库不得上传。
+- 每次release都附上一版以来全部提交的分组变更说明：nightly自动生成；正式版用`scripts/release-notes.js`，可加手写摘要。
 - 子智能体只能修改任务列出的文件；该约束是协作约定，不是操作系统沙箱。
 - 改动 pi 集成前，完整阅读已安装 pi 对应的文档与相关示例。核心模块不得 import pi SDK。
 - 压缩限制（`docs/compaction-limit.md`）：

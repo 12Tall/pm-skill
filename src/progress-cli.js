@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { lstatSync, mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
@@ -12,16 +13,23 @@ import {
   renderProgressSummary,
   writeProgressFile,
 } from "./progress-file.js";
+import {
+  checkHtmlPageFile,
+  renderGanttPage,
+  renderPlanPage,
+  writeGanttPageFile,
+  writePlanPageFile,
+} from "./html-cli.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const COMMANDS = {
   write: {
     required: new Set(["project"]),
-    values: new Set(["project", "out"]),
+    values: new Set(["project", "out", "html-dir"]),
   },
   check: {
     required: new Set(["project"]),
-    values: new Set(["project", "out"]),
+    values: new Set(["project", "out", "html-dir"]),
   },
   show: {
     required: new Set(["project"]),
@@ -42,10 +50,10 @@ function invalid(message) {
 function helpPayload() {
   return {
     usage:
-      "node src/progress-cli.js write --project ROOT [--out FILE]\nnode src/progress-cli.js check --project ROOT [--out FILE]\nnode src/progress-cli.js show --project ROOT",
+      "node src/progress-cli.js write --project ROOT [--out FILE] [--html-dir DIR]\nnode src/progress-cli.js check --project ROOT [--out FILE] [--html-dir DIR]\nnode src/progress-cli.js show --project ROOT",
     commands: {
-      write: "write --project ROOT [--out FILE]",
-      check: "check --project ROOT [--out FILE]",
+      write: "write --project ROOT [--out FILE] [--html-dir DIR]",
+      check: "check --project ROOT [--out FILE] [--html-dir DIR]",
       show: "show --project ROOT",
     },
   };
@@ -109,6 +117,41 @@ function outputPath(project, out) {
     : resolve(process.cwd(), exactPath(out, "out"));
 }
 
+function statOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw invalid("html-dir could not be inspected");
+  }
+}
+
+function htmlDirectory(value, create) {
+  const directory = resolve(process.cwd(), exactPath(value, "html-dir"));
+  let stat = statOrNull(directory);
+  if (stat === null && create) {
+    const parent = dirname(directory);
+    const parentStat = statOrNull(parent);
+    if (
+      parentStat === null ||
+      parentStat.isSymbolicLink() ||
+      !parentStat.isDirectory()
+    ) {
+      throw invalid("html-dir parent must be an existing non-symbolic directory");
+    }
+    try {
+      mkdirSync(directory, { mode: 0o755 });
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw invalid("html-dir could not be created");
+    }
+    stat = statOrNull(directory);
+  }
+  if (stat !== null && (stat.isSymbolicLink() || !stat.isDirectory())) {
+    throw invalid("html-dir must be a non-symbolic directory");
+  }
+  return directory;
+}
+
 function sqliteBusy(error) {
   const primary = Number.isInteger(error?.errcode) ? error.errcode & 0xff : null;
   return (
@@ -127,8 +170,13 @@ async function expectedProgress(project, render = renderProgressFile) {
   try {
     store = new ProjectStore(project);
     const snapshot = readProgressSnapshot(store);
+    const info = store.info();
+    if (info.revision !== snapshot.revision) {
+      throw cliError("BUSY", "project changed while the progress snapshot was read");
+    }
     return {
       revision: snapshot.revision,
+      updatedAt: info.updatedAt,
       contents: render(snapshot),
     };
   } catch (error) {
@@ -138,6 +186,33 @@ async function expectedProgress(project, render = renderProgressFile) {
     throw error;
   } finally {
     store?.close();
+  }
+}
+
+async function currentRevision(project) {
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
+  let store;
+  try {
+    store = new ProjectStore(project);
+    return store.info().revision;
+  } catch (error) {
+    if (sqliteBusy(error)) {
+      throw cliError("BUSY", "project database remained busy for more than 5 seconds");
+    }
+    throw error;
+  } finally {
+    store?.close();
+  }
+}
+
+function assertSameRevision(expected, pages, finalRevision) {
+  if (
+    pages.plan.revision !== expected.revision ||
+    pages.gantt.revision !== expected.revision ||
+    finalRevision !== expected.revision
+  ) {
+    throw cliError("BUSY", "project changed while progress snapshots were rendered");
   }
 }
 
@@ -152,20 +227,64 @@ export async function run(argv) {
   }
   const out = outputPath(project, parsed.options.out);
   const expected = await expectedProgress(project);
+  const hasHtml = Object.hasOwn(parsed.options, "html-dir");
+  let html;
+  let pages;
+  if (hasHtml) {
+    html = htmlDirectory(
+      parsed.options["html-dir"],
+      parsed.command === "write",
+    );
+    const plan = await renderPlanPage(project, {
+      rootId: null,
+      details: false,
+      generatedAt: expected.updatedAt,
+    });
+    const gantt = await renderGanttPage(project, {
+      generatedAt: expected.updatedAt,
+    });
+    pages = { plan, gantt };
+    assertSameRevision(expected, pages, await currentRevision(project));
+  }
   if (parsed.command === "write") {
     const changed = writeProgressFile(out, expected.contents);
-    return {
+    const result = {
       out,
       revision: expected.revision,
       changed,
       bytes: Buffer.byteLength(expected.contents, "utf8"),
     };
+    if (hasHtml) {
+      const planPath = join(html, "plan.html");
+      const ganttPath = join(html, "gantt.html");
+      result.html = {
+        dir: html,
+        plan: {
+          changed: writePlanPageFile(planPath, pages.plan.html),
+          bytes: Buffer.byteLength(pages.plan.html, "utf8"),
+        },
+        gantt: {
+          changed: writeGanttPageFile(ganttPath, pages.gantt.html),
+          bytes: Buffer.byteLength(pages.gantt.html, "utf8"),
+        },
+      };
+    }
+    return result;
   }
-  return {
+  const progressCurrent = checkProgressFile(out, expected.contents);
+  const result = {
     out,
     revision: expected.revision,
-    current: checkProgressFile(out, expected.contents),
+    current: progressCurrent,
   };
+  if (hasHtml) {
+    result.html = {
+      plan: checkHtmlPageFile(join(html, "plan.html"), pages.plan.html),
+      gantt: checkHtmlPageFile(join(html, "gantt.html"), pages.gantt.html),
+    };
+    result.current = progressCurrent && result.html.plan && result.html.gantt;
+  }
+  return result;
 }
 
 function printFailure(error) {

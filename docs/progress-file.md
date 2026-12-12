@@ -14,8 +14,10 @@ flowchart LR
 ```sh
 node src/progress-cli.js write --project /path/to/project
 node src/progress-cli.js write --project /path/to/project --out STATUS.md
+node src/progress-cli.js write --project /path/to/project --html-dir delivery
 node src/progress-cli.js check --project /path/to/project
 node src/progress-cli.js check --project /path/to/project --out STATUS.md
+node src/progress-cli.js check --project /path/to/project --html-dir delivery
 node src/progress-cli.js show --project /path/to/project
 node src/progress-cli.js --help
 ```
@@ -25,8 +27,12 @@ node src/progress-cli.js --help
 | `write` | 默认写`ROOT/PROGRESS.md`；内容相同不重写；输出`out`、`revision`、`changed`、`bytes` | 0 |
 | `check` | 文件与当前计划版本生成内容相同则`current:true` | 0 |
 | `check` | 文件不存在或内容不同则`current:false`，不修改文件 | 2 |
-| `show` | 技能加载时用：把下表第1节标题、第2–5项从计划库实时生成，以Markdown文本输出到标准输出（不是JSON）；不含文件说明与`## 全部任务`；只读计划库，不写任何文件；不接受`--out` | 0 |
+| `show` | 技能加载时用：输出实时摘要；不含文件说明与`## 全部任务`；只读；不接受`--out` | 0 |
+| `write --html-dir DIR` | 同步写两张网页；使用计划更新时间，字节确定；计划页无详情，适合公开仓库 | 0 |
+| `check --html-dir DIR` | 重新渲染并逐字节比较两张网页；任一文件过期时`current:false` | 0或2 |
 | 错误 | 标准错误输出`{"error":{"code","message"}}` | 1 |
+
+两张网页使用同一计划版本的更新时间作为生成时刻。相同机器、时区和计划版本会生成相同字节。
 
 显式`--out`的相对路径按命令运行时的当前目录解析。输出路径及返回的`out`是解析后的绝对路径。
 
