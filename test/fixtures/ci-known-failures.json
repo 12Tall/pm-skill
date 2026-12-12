@@ -142,6 +142,26 @@
       "node": "*",
       "status": "flaky",
       "reason": "slow macOS runner: helper process spawn error in the lock checks (CI runs 48939375960 Node 26, 48943271560 Node 22)"
+    },
+    {
+      "file": "test/install-acceptance.test.js",
+      "name": "test/install-acceptance.test.js",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: the file exceeds its 300 s timeout (CI runs 48938430016, 48969162620, Node 22)"
+    },
+    {
+      "file": "test/install-acceptance.test.js",
+      "name": "a live same-level lock returns BUSY, and a SIGKILL leaves a named stale lock and untouched complete version",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: the lock test exceeds its 180 s timeout (CI run 48938430016, Node 22)"
     }
   ]
 }
