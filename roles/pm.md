@@ -39,7 +39,7 @@ brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) 
 | 定事实 | 见下表 | 把建议当用户决定 |
 | 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |
 | 计划 | 标题、分类、父级、状态、来源、验收、证据、问题 | 把parent当依赖；越过未决问题开工 |
-| 应用 | `<项目>/.pm/`下JSON批次：刚读到的`expectedRevision`、actor、reason；`apply --file`；有MCP时用`pm_apply`直接传对象，不落盘 | 手写SQL |
+| 应用 | JSON批次含刚读到的`expectedRevision`、actor、reason；用`apply --file -`从stdin传入，或用MCP `pm_apply` | 手写SQL |
 | 文本记录 | 任务说明、审查/测试报告、现场记录：`doc.add`/`doc.update`（MCP：`pm_doc_write`）存入计划库，`kind`取task/review/checkpoint/report/note | 在`.pm/`下另写Markdown |
 | 核对 | 回读`brief`/局部`tree` | 失败时报告已保存 |
 

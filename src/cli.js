@@ -44,7 +44,7 @@ function helpPayload() {
   return {
     usage: "node src/cli.js <propose|show|confirm|revoke|check|history|defaults|model> [options]",
     commands: {
-      propose: "--db PATH --config FILE",
+      propose: "--db PATH --config FILE|-",
       show: "--db PATH",
       confirm: "--db PATH --revision N --by USER --evidence TEXT",
       revoke: "--db PATH --reason TEXT",
@@ -143,10 +143,12 @@ function parseArguments(argv) {
   return { command, options };
 }
 
-function readConfig(path) {
+// fromStdin is decided from the raw argv value: only a literal "-" reads
+// stdin; a value that merely trims to "-" still names a file.
+function readConfig(path, fromStdin = false) {
   let text;
   try {
-    text = readFileSync(path, "utf8");
+    text = readFileSync(fromStdin ? 0 : path, "utf8");
   } catch {
     throw cliError("INVALID_ARGUMENT", "config file could not be read");
   }
@@ -202,7 +204,7 @@ function prepareOperation(command, options) {
   switch (command) {
     case "propose": {
       const configPath = normalizedString(options.config, "config");
-      const config = validateConfig(readConfig(configPath));
+      const config = validateConfig(readConfig(configPath, options.config === "-"));
       return { dbPath, execute: (store) => store.propose(config) };
     }
     case "show":

@@ -109,6 +109,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 生成team候选 | `node src/cli.js defaults --host <实际宿主> --preset team` |
 | 生成current候选 | `node src/cli.js defaults --host <实际宿主> --preset current` |
 | 提案 | `node src/cli.js propose --db /project/.pm/project.sqlite --config runtime-v3.json` |
+| stdin提案 | `propose --db /project/.pm/project.sqlite --config -`从stdin读取配置 |
 | 查看 / 历史 | `show --db ...` / `history --db ...` |
 | 用户确认后 | `confirm --db ... --revision 1 --by '<用户标识>' --evidence '<真实答复>'` |
 | 调用模型前 | `check --db ... --host <当前宿主> --revision 1` |

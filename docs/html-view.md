@@ -13,7 +13,8 @@ node /绝对路径/pm-skill/src/html-cli.js export --project /绝对路径/我�
 
 | 想要 | 选项 |
 | --- | --- |
-| 换位置 | `--out /路径/plan.html`（默认`<项目>/.pm/plan.html`） |
+| 默认输出 | `<项目>/.pm/plan.html`；每种视图固定一个文件，每次导出覆盖 |
+| 换位置 | `--out /路径/plan.html` |
 | 只导出一个分支 | `--root 节点ID` |
 | 给别人看，不带说明、验收、证据和问题 | `--no-details` |
 | 更新页面 | 再运行一次；页面不会自动刷新 |

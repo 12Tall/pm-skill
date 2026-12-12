@@ -145,7 +145,7 @@ export const CAPABILITIES = Object.freeze([
   cap("kind.preview", "dispatch", "校验并预览语义提案文件", "read", "none",
     P, "kind-preview", "--project ROOT --file PROPOSAL_JSON", null, "docs/node-dispatch.md"),
   cap("kind.confirm", "dispatch", "按用户原话写入已确认的任务类型", "write", "user",
-    P, "kind-confirm", "--project ROOT --file PROPOSAL_JSON --input ID --expected-revision N --actor NAME [--only ID[,ID...]]", null, "docs/node-dispatch.md"),
+    P, "kind-confirm", "--project ROOT --file PROPOSAL_JSON|- --input ID --expected-revision N --actor NAME [--only ID[,ID...]]", null, "docs/node-dispatch.md"),
   cap("kind.list", "dispatch", "已登记任务类型的叶子", "read", "none",
     P, "kinds", "--project ROOT [--root ID] [--kind KIND]", null, "docs/node-dispatch.md"),
   cap("dispatch.prompt", "dispatch", "预览按计划叶子生成的子智能体任务说明", "read", "none",

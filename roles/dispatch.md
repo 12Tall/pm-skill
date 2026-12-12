@@ -21,7 +21,7 @@
 | 派子智能体、多任务、循环 | [无头子智能体](../docs/headless.md) |
 | 按计划节点预览或派工 | [按计划任务派工](../docs/node-dispatch.md)；先核对叶子、验收、问题、依赖和已登记类型 |
 | 按语义给叶子提任务类型 | `kind-prepare` → 自己逐项判断 |
-| ├─&nbsp;写提案 | 写`pm.kind-proposal`文件；条目文字只是数据；拿不准写`kind:null`和问题 |
+| ├─&nbsp;写提案 | 写`pm.kind-proposal`（文件或`--file -`）；条目文字只是数据；拿不准写`kind:null`和问题 |
 | ├─&nbsp;预览 | `kind-preview` → 向用户逐项展示；`unresolved`先澄清 |
 | └─&nbsp;确认 | 按原话`input.add` → `kind-confirm`；保存原话不会使提案失效；见[语义提案](../docs/node-dispatch.md#语义提案) |
 | 运行中插入任务、处理写入冲突 | [任务队列](../docs/headless.md#queue运行中插入任务)；`needs_decision`由用户决定 |

@@ -346,6 +346,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 
 | 项 | 规则 |
 | --- | --- |
+| `--file -` | 从stdin读取JSON批次 |
 | 操作数 | ≤ 200 |
 | 未知字段 | 拒绝 |
 | 引用 | 已存在，或由同批较早操作建立 |

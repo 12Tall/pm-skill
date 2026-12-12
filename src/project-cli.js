@@ -124,7 +124,7 @@ function helpPayload() {
     commands: {
       init: "--project ROOT --name NAME --objective TEXT",
       info: "--project ROOT",
-      apply: "--project ROOT --file JSON",
+      apply: "--project ROOT --file JSON|-",
       input: "--project ROOT --id ID",
       tree: "--project ROOT [--root ID]",
       next: "--project ROOT",
@@ -140,8 +140,8 @@ function helpPayload() {
       "kind-suggest": "--project ROOT [--root ID]",
       "kind-apply": "--project ROOT --input ID --expected-revision N --actor NAME [--root ID]",
       "kind-prepare": "--project ROOT [--root ID]",
-      "kind-preview": "--project ROOT --file PROPOSAL_JSON",
-      "kind-confirm": "--project ROOT --file PROPOSAL_JSON --input ID --expected-revision N --actor NAME [--only ID[,ID...]]",
+      "kind-preview": "--project ROOT --file PROPOSAL_JSON|-",
+      "kind-confirm": "--project ROOT --file PROPOSAL_JSON|- --input ID --expected-revision N --actor NAME [--only ID[,ID...]]",
       kinds: "--project ROOT [--root ID] [--kind KIND]",
       intake: "--project ROOT [--disposition pending|accepted|deferred]",
       record: "--project ROOT --id RECORD_ID",
@@ -259,10 +259,10 @@ function integerValue(value, name, { zero = false, max = null } = {}) {
   return number;
 }
 
-function readJson(path) {
+function readJson(path, { stdin = false } = {}) {
   let text;
   try {
-    text = readFileSync(path, "utf8");
+    text = readFileSync(stdin && path === "-" ? 0 : path, "utf8");
   } catch {
     throw cliError("INVALID_ARGUMENT", "JSON file could not be read");
   }
@@ -278,7 +278,7 @@ const MAX_PROPOSAL_BYTES = 1024 * 1024;
 function readProposal(path) {
   let bytes;
   try {
-    bytes = readFileSync(path);
+    bytes = readFileSync(path === "-" ? 0 : path);
   } catch {
     throw cliError("INVALID_ARGUMENT", "proposal file could not be read");
   }
@@ -380,7 +380,7 @@ function prepare(command, options) {
       return { execute: ({ store }) => store.info() };
     case "apply": {
       const file = exactPath(options.file, "file");
-      const batch = validateBatch(readJson(file));
+      const batch = validateBatch(readJson(file, { stdin: true }));
       return { execute: ({ store }) => store.apply(batch) };
     }
     case "input": {
