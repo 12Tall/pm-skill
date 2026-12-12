@@ -121,6 +121,7 @@ const STATES = new Set([
   "dropped",
 ]);
 const TERMINAL_STATES = new Set(["done", "failed", "dropped"]);
+const HOOK_DRAIN_MS = 2000;
 const STATE_KEYS = [
   "contract",
   "version",
@@ -2690,6 +2691,8 @@ export async function runQueue(optionsValue, depsValue = {}) {
     return { machine: cachedMachine, now };
   }
 
+  const hookPromises = new Set();
+
   async function finalizeCompletion(completion) {
     const job = requireJob(state, completion.name);
     if (job.out === null) job.out = writeJobOutput(dir, job, completion.result);
@@ -2716,8 +2719,8 @@ export async function runQueue(optionsValue, depsValue = {}) {
     await emit();
     if (options.onJobResult !== null) {
       const dispatch = Object.hasOwn(job, "dispatch") ? job.dispatch : null;
-      try {
-        await options.onJobResult({
+      // Never await the hook here: a slow or hung hook must not stall scheduling.
+      const record = {
           name: job.name,
           ok: job.result.ok,
           reason: job.result.reason,
@@ -2733,8 +2736,12 @@ export async function runQueue(optionsValue, depsValue = {}) {
           mode: job.task.mode ?? null,
           prompt: completion.prompt ?? "",
           out: typeof completion.result.text === "string" ? completion.result.text : "",
-        });
-      } catch {}
+      };
+      const pending = Promise.resolve()
+        .then(() => options.onJobResult(record))
+        .catch(() => {});
+      hookPromises.add(pending);
+      pending.finally(() => hookPromises.delete(pending));
     }
   }
 
@@ -2983,6 +2990,16 @@ export async function runQueue(optionsValue, depsValue = {}) {
         await emit(false);
       } catch (error) {
         rememberFailure(error);
+      }
+      // Give result hooks a bounded chance to finish; a hung hook cannot hold the runner.
+      if (hookPromises.size > 0) {
+        // Referenced on purpose: an unref'd timer lets the loop drain with this await pending.
+        let timer = null;
+        await Promise.race([
+          Promise.allSettled([...hookPromises]),
+          new Promise((resolve) => { timer = setTimeout(resolve, HOOK_DRAIN_MS); }),
+        ]);
+        clearTimeout(timer);
       }
     } finally {
       process.removeListener("SIGINT", handleSignal);

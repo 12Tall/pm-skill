@@ -511,3 +511,49 @@ test("empty run summaries always include bySource and never share arrays", async
   const usage = await runUsage(["summary"], { env: { PM_SKILL_STATE_DIR: join(state, "missing") } });
   assert.deepEqual(usage.runs.bySource, []);
 });
+
+test("a hanging onJobResult hook does not stall queue scheduling or exit", { timeout: 20_000 }, async (t) => {
+  const root = temporaryDirectory(t, "pm-headless-queue-hang-");
+  const cwd = join(root, "work");
+  mkdirSync(cwd);
+  const calls = [];
+  const started = Date.now();
+  const outcome = await runQueue(
+    {
+      dir: join(root, "queue"),
+      jobs: {
+        jobs: ["first", "second"].map((name) => ({
+          name,
+          cwd,
+          command: [process.execPath, "-e", ""],
+          prompt: `${name} prompt`,
+          timeoutSeconds: 0,
+          writes: [],
+        })),
+      },
+      concurrency: 2,
+      exitWhenIdle: true,
+      onJobResult: (record) => {
+        calls.push(record.name);
+        return new Promise(() => {});
+      },
+    },
+    { runWorker: async (task) => workerResult(task, { text: "ok" }) },
+  );
+  assert.equal(outcome.exitCode, 0);
+  assert.deepEqual(outcome.status.jobs.map((job) => job.state), ["done", "done"]);
+  assert.deepEqual(new Set(calls), new Set(["first", "second"]));
+  assert.ok(Date.now() - started < 15_000, "the runner returned despite hung hooks");
+});
+
+test("adding a run column that another process already added is harmless", async (t) => {
+  const { addColumnIfMissing } = await import("../src/usage-log.js");
+  const state = temporaryDirectory(t);
+  const env = { PM_SKILL_STATE_DIR: state };
+  openUsageLog({ env }).close();
+  const db = new DatabaseSync(usageLogPath({ env }));
+  t.after(() => db.close());
+  // The column exists (as if a concurrent writer migrated first); the ALTER path must not throw.
+  assert.doesNotThrow(() => addColumnIfMissing(db, "headless_runs", "source", "TEXT", { assumeMissing: true }));
+  assert.throws(() => addColumnIfMissing(db, "headless_runs", "bad name", "TEXT"), /column/u);
+});

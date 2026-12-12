@@ -21,6 +21,21 @@ const EMPTY_SUMMARY = Object.freeze({
 });
 
 // A fresh object per call: callers may mutate the arrays.
+// Idempotent under concurrent writers: a column another process added first is not an error.
+export function addColumnIfMissing(db, table, column, type, { assumeMissing = false } = {}) {
+  if (!/^[a-z_]+$/u.test(table) || !/^[a-z_]+$/u.test(column) || !/^[A-Z]+$/u.test(type)) {
+    throw new Error("invalid column definition");
+  }
+  if (!assumeMissing && tableColumns(db, table).has(column)) return false;
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    return true;
+  } catch (error) {
+    if (/duplicate column name/iu.test(String(error?.message))) return false;
+    throw error;
+  }
+}
+
 export function emptyRunSummary() {
   return { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], bySource: [], first: null, last: null };
 }
@@ -163,13 +178,8 @@ export function openUsageLog(options = {}) {
       error.code = "UNSUPPORTED_SCHEMA_VERSION";
       throw error;
     }
-    const runColumns = tableColumns(db, "headless_runs");
-    if (!runColumns.has("source")) {
-      db.exec("ALTER TABLE headless_runs ADD COLUMN source TEXT");
-    }
-    if (!runColumns.has("job_name")) {
-      db.exec("ALTER TABLE headless_runs ADD COLUMN job_name TEXT");
-    }
+    addColumnIfMissing(db, "headless_runs", "source", "TEXT");
+    addColumnIfMissing(db, "headless_runs", "job_name", "TEXT");
     if ((options.platform ?? process.platform) !== "win32") chmodSync(path, 0o600);
   } catch (error) {
     db.close();
