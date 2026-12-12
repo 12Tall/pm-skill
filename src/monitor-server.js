@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 
-import { readCalls, summarize } from "./usage-log.js";
+import {
+  readCalls,
+  readRuns,
+  summarize,
+  summarizeRuns,
+} from "./usage-log.js";
+import { TASK_KINDS } from "./task-models.js";
 import { scanConversations } from "./transcripts.js";
 
 const EMPTY_SUMMARY = Object.freeze({
@@ -15,6 +21,16 @@ const EMPTY_SUMMARY = Object.freeze({
   last: null,
 });
 
+const EMPTY_RUN_SUMMARY = Object.freeze({
+  total: 0,
+  ok: 0,
+  failed: 0,
+  cost: 0,
+  byKind: [],
+  first: null,
+  last: null,
+});
+
 const SECURITY_HEADERS = Object.freeze({
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff",
@@ -22,6 +38,10 @@ const SECURITY_HEADERS = Object.freeze({
   "Cache-Control": "no-store",
   "X-Frame-Options": "DENY",
 });
+
+const KIND_OPTIONS = TASK_KINDS
+  .map((kind) => `<option value="${kind}">${kind}</option>`)
+  .join("");
 
 const PAGE = `<!doctype html>
 <html lang="zh-CN">
@@ -40,6 +60,7 @@ const PAGE = `<!doctype html>
 <section aria-labelledby="summary-title"><h2 id="summary-title">汇总</h2><div id="tiles" class="tiles"></div></section>
 <section aria-labelledby="tools-title"><h2 id="tools-title">按工具</h2><div class="table-wrap"><table><thead><tr><th>工具</th><th>次数</th><th>失败</th><th>平均毫秒</th></tr></thead><tbody id="tools"></tbody></table></div></section>
 <section aria-labelledby="calls-title"><div class="section-head"><h2 id="calls-title">最近调用</h2><label>工具筛选 <input id="tool-filter" type="search" autocomplete="off"></label></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>客户端</th><th>工具</th><th>项目</th><th>成功</th><th>毫秒</th><th>参数 / 结果</th></tr></thead><tbody id="calls"></tbody></table></div></section>
+<section aria-labelledby="runs-title"><div class="section-head"><h2 id="runs-title">无头派工</h2><label>类型筛选 <select id="kind-filter"><option value="">全部</option>${KIND_OPTIONS}</select></label></div><div id="run-tiles" class="tiles"></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>类型</th><th>模型</th><th>强度</th><th>模式</th><th>成功</th><th>秒</th><th>费用</th><th>摘要</th></tr></thead><tbody id="runs"></tbody></table></div></section>
 <section aria-labelledby="conversations-title"><div class="section-head"><h2 id="conversations-title">对话记录</h2><div class="filters"><label>时间范围 <select id="window"><option value="3600000">1小时</option><option value="86400000" selected>24小时</option><option value="604800000">7天</option><option value="">全部</option></select></label><label>宿主 <select id="host"><option value="">全部</option><option value="claude-code">Claude Code</option><option value="pi">pi</option></select></label></div></div><div class="table-wrap"><table><thead><tr><th>时间</th><th>宿主</th><th>项目</th><th>用户文本</th><th>调用</th></tr></thead><tbody id="conversations"></tbody></table></div><p id="skipped"></p></section>
 </main>
 <script src="/app.js" defer></script>
@@ -123,6 +144,32 @@ function showCalls(calls) {
   }
 }
 
+function showRuns(payload) {
+  const tiles = byId("run-tiles");
+  clear(tiles);
+  for (const [label, value] of [["总数", payload.summary.total], ["成功", payload.summary.ok], ["失败", payload.summary.failed], ["费用", payload.summary.cost]]) {
+    const tile = element("div", null, "tile");
+    tile.append(element("span", label), element("strong", value));
+    tiles.append(tile);
+  }
+  const body = byId("runs");
+  clear(body);
+  for (const run of payload.runs) {
+    const row = element("tr");
+    cell(row, run.ts);
+    cell(row, run.kind);
+    cell(row, run.model);
+    cell(row, run.effort);
+    cell(row, run.mode);
+    cell(row, run.ok ? "是" : "否");
+    cell(row, (run.duration_ms / 1000).toFixed(3));
+    cell(row, run.cost);
+    const extra = cell(row, "");
+    extra.append(detail("提示摘要", run.prompt_excerpt), detail("输出摘要", run.output_excerpt));
+    body.append(row);
+  }
+}
+
 function showConversations(payload) {
   const body = byId("conversations");
   clear(body);
@@ -167,15 +214,19 @@ async function refresh() {
   const callQuery = new URLSearchParams({ limit: "100" });
   const tool = byId("tool-filter").value.trim();
   if (tool) callQuery.set("tool", tool);
+  const summaryQuery = new URLSearchParams({ runs: "100" });
+  const kind = byId("kind-filter").value;
+  if (kind) summaryQuery.set("kind", kind);
   try {
     const [summary, calls, conversations] = await Promise.all([
-      getJson("/api/summary"),
+      getJson("/api/summary?" + summaryQuery),
       getJson("/api/calls?" + callQuery),
       getJson("/api/conversations?" + conversationQuery()),
     ]);
     if (current !== generation) return;
     showSummary(summary);
     showCalls(calls.calls);
+    showRuns(summary.headless ?? { summary: { total: 0, ok: 0, failed: 0, cost: 0 }, runs: [] });
     showConversations(conversations);
     byId("refreshed").textContent = "最后刷新：" + new Date().toLocaleTimeString();
     byId("error").textContent = "";
@@ -205,6 +256,7 @@ byId("pause").addEventListener("click", () => {
 byId("window").addEventListener("change", refresh);
 byId("host").addEventListener("change", refresh);
 byId("tool-filter").addEventListener("change", refresh);
+byId("kind-filter").addEventListener("change", refresh);
 refresh();
 schedule();
 `;
@@ -374,9 +426,21 @@ export function createMonitorServer({
         return;
       }
       if (url.pathname === "/api/summary") {
-        singleValues(url.searchParams, new Set());
+        const query = singleValues(url.searchParams, new Set(["runs", "kind"]));
         const summary = existsSync(usagePath) ? summarize(usagePath) : { ...EMPTY_SUMMARY };
-        sendJson(response, method, 200, summary);
+        if (query.runs === undefined) {
+          if (query.kind !== undefined) throw invalid("kind requires runs");
+          sendJson(response, method, 200, summary);
+          return;
+        }
+        const options = {
+          limit: boundedInteger(query.runs, 100, 1, 1000, "runs"),
+        };
+        if (query.kind !== undefined) options.kind = query.kind;
+        const headless = existsSync(usagePath)
+          ? { summary: summarizeRuns(usagePath), runs: readRuns(usagePath, options) }
+          : { summary: { ...EMPTY_RUN_SUMMARY }, runs: [] };
+        sendJson(response, method, 200, { ...summary, headless });
         return;
       }
       if (url.pathname === "/api/calls") {
@@ -390,6 +454,21 @@ export function createMonitorServer({
         if (since !== undefined) options.since = since;
         const calls = existsSync(usagePath) ? readCalls(usagePath, options) : [];
         sendJson(response, method, 200, { calls });
+        return;
+      }
+      if (url.pathname === "/api/runs") {
+        const query = singleValues(url.searchParams, new Set(["limit", "kind", "since"]));
+        const options = {
+          limit: boundedInteger(query.limit, 100, 1, 1000, "limit"),
+        };
+        if (query.kind !== undefined) options.kind = query.kind;
+        const since = timestamp(query.since);
+        if (since !== undefined) options.since = since;
+        const summary = existsSync(usagePath)
+          ? summarizeRuns(usagePath)
+          : { ...EMPTY_RUN_SUMMARY };
+        const runs = existsSync(usagePath) ? readRuns(usagePath, options) : [];
+        sendJson(response, method, 200, { summary, runs });
         return;
       }
       if (url.pathname === "/api/conversations") {

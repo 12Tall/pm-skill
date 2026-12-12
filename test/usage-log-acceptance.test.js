@@ -307,6 +307,8 @@ test("U6 usage CLI summarizes, filters calls, and treats a missing DB as empty",
     byClient: [],
     first: null,
     last: null,
+    // T-103: summary also reports headless runs.
+    runs: { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null },
   });
   const missingCalls = runJson(USAGE_CLI, ["calls"], missingEnv);
   assert.equal(missingCalls.status, 0, missingCalls.stderr);

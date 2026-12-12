@@ -3,6 +3,7 @@
 | 部分 | 来源 | 命令 |
 | --- | --- | --- |
 | MCP 调用记录 | 用户状态目录 `usage.sqlite` | `usage-cli.js summary` / `calls` |
+| 无头派工记录 | 用户状态目录 `usage.sqlite` | `usage-cli.js runs` |
 | 对话记录 | 本机 Claude Code 与 pi 会话文件（只读） | `monitor-cli.js conversations` |
 
 ## MCP 调用记录
@@ -38,7 +39,7 @@
 
 | 环境变量 | 效果 |
 | --- | --- |
-| `PM_SKILL_USAGE_LOG=0` | 不创建或写入 MCP 调用数据库 |
+| `PM_SKILL_USAGE_LOG=0` | 不创建或写入 MCP 调用与无头派工数据库 |
 
 ### 命令
 
@@ -46,6 +47,30 @@
 | --- | --- |
 | `node src/usage-cli.js summary` | 总数、成功与失败、工具、项目、客户端汇总 |
 | `node src/usage-cli.js calls [--limit N] [--project PATH] [--tool NAME]` | 最近调用，按新到旧输出 JSON |
+| `node src/usage-cli.js runs [--limit N] [--kind K]` | 最近无头派工，按新到旧输出 JSON |
+
+## 无头派工记录
+
+### 记录内容
+
+| 项 | 内容 |
+| --- | --- |
+| 范围 | 仅记录 `headless-cli.js run` 完成的派工 |
+| 不记录 | `jobs`、`queue`、`control`、`node-prompt` |
+| 调度 | 类型、途径、模型、强度、模式、节点与项目 |
+| 结果 | 成功、原因、退出码、信号、耗时、令牌与费用 |
+| 提示 | 提示文本脱敏后截断到 1024 字节 |
+| 输出 | 输出文件前 64 KiB 脱敏后截断到 1024 字节 |
+| 影响 | 记录失败只写一行警告，不改变结果、输出文件或退出码 |
+
+### 存储与停用
+
+| 项 | 规则 |
+| --- | --- |
+| 表 | `usage.sqlite` 中的 `headless_runs` |
+| 保留 | 每 1000 次写入检查一次，仅保留最新 100000 条 |
+| 旧库 | 没有 `headless_runs` 表时按空记录处理 |
+| 停用 | `PM_SKILL_USAGE_LOG=0` 不创建或写入数据库 |
 
 ## 对话记录
 
@@ -101,6 +126,7 @@
 | `/app.css` | 页面样式 |
 | `/api/summary` | MCP调用汇总 |
 | `/api/calls` | 最近MCP调用；支持`limit`、`tool`、`project`、`since` |
+| `/api/runs` | 无头派工汇总与记录；支持`limit`、`kind`、`since` |
 | `/api/conversations` | 对话记录；支持`limit`、`since`、`host` |
 
 ### 安全规则
@@ -114,6 +140,15 @@
 | 只读 | 每次请求只读调用数据库与会话文件，不修改来源文件 |
 | 跨域 | 不发送CORS许可响应头 |
 | 上传 | 页面和服务不上传数据 |
+
+### 页面分区
+
+| 顺序 | 分区 |
+| --- | --- |
+| 1 | MCP 汇总与按工具统计 |
+| 2 | 最近调用 |
+| 3 | 无头派工汇总、类型筛选与脱敏摘要 |
+| 4 | 对话记录 |
 
 ### 刷新
 

@@ -222,6 +222,8 @@ export const CAPABILITIES = Object.freeze([
     "src/usage-cli.js", "summary", "", null, "docs/monitor.md"),
   cap("usage.calls", "report", "列出最近的MCP调用（已脱敏、截断）", "read", "none",
     "src/usage-cli.js", "calls", "[--limit N] [--project PATH] [--tool NAME]", null, "docs/monitor.md"),
+  cap("usage.runs", "report", "列出最近的无头派工（已脱敏摘要）", "read", "none",
+    "src/usage-cli.js", "runs", "[--limit N] [--kind K]", null, "docs/monitor.md"),
   cap("monitor.conversations", "report", "用到本技能的对话轮（读本机Claude Code与pi会话，已脱敏、截断）", "read", "user",
     "src/monitor-cli.js", "conversations", "[--limit N] [--since ISO] [--host claude-code|pi]", null, "docs/monitor.md"),
   cap("monitor.serve", "report", "本机网页预览MCP调用与对话记录（仅127.0.0.1，5秒刷新）", "read", "user",

@@ -1,7 +1,10 @@
 import {
   chmodSync,
+  closeSync,
   lstatSync,
+  openSync,
   readFileSync,
+  readSync,
   realpathSync,
   statSync,
   writeFileSync,
@@ -41,6 +44,7 @@ import {
 import { assertCgroupRoot } from "./cgroup-freeze.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
+import { openUsageLog } from "./usage-log.js";
 
 const PI_RUN_OPTIONS = new Set([
   "model",
@@ -729,6 +733,89 @@ async function runQueueCommand(parsed, deps) {
   };
 }
 
+function outputPrefix(path) {
+  if (typeof path !== "string") return "";
+  let descriptor;
+  try {
+    descriptor = openSync(path, "r");
+    const buffer = Buffer.alloc(64 * 1024);
+    const length = readSync(descriptor, buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, length).toString("utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return "";
+    throw error;
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
+function usageWarning(deps) {
+  const line = `${JSON.stringify({
+    warning: {
+      code: "USAGE_LOG_FAILED",
+      message: "usage log disabled after logging failure",
+    },
+  })}\n`;
+  try {
+    if (typeof deps.writeWarning === "function") deps.writeWarning(line);
+    else process.stderr.write(line);
+  } catch {}
+}
+
+// The prompt is read before the dispatch starts, so the log shows what the worker consumed.
+function promptSnapshot(parsed) {
+  if (!Object.hasOwn(parsed.options, "prompt-file")) return "";
+  try {
+    return readPrompt(parsed.options["prompt-file"]);
+  } catch {
+    return "";
+  }
+}
+
+function runEntry(parsed, outcome, prompt) {
+  const result = outcome.result;
+  const options = parsed.options;
+  const via = parsed.kind === "command"
+    ? "command"
+    : Object.hasOwn(result, "agent") ? "agent" : "pi";
+  return {
+    ts: new Date().toISOString(),
+    kind: result.kind ?? options.kind ?? null,
+    via,
+    model: result.model ?? null,
+    effort: result.effort ?? options.effort ?? null,
+    mode: options.mode ?? null,
+    node: result.node ?? options.node ?? null,
+    project: options.project ?? null,
+    ok: result.ok === true,
+    reason: result.reason ?? null,
+    exit_code: result.exitCode ?? null,
+    signal: result.signal ?? null,
+    duration_ms: result.durationMs ?? 0,
+    input_tokens: result.usage?.input ?? null,
+    output_tokens: result.usage?.output ?? null,
+    cost: result.usage?.cost ?? null,
+    prompt,
+    output: outcome.exitCode === 0 ? outputPrefix(result.out) : "",
+  };
+}
+
+async function recordRun(parsed, outcome, prompt, deps) {
+  const env = deps.env ?? process.env;
+  if (deps.usageLog === undefined && env.PM_SKILL_USAGE_LOG === "0") return;
+  let log = null;
+  try {
+    log = deps.usageLog ?? openUsageLog({ env });
+    log.recordRun(runEntry(parsed, outcome, prompt));
+    log.close();
+  } catch {
+    try {
+      log?.close();
+    } catch {}
+    usageWarning(deps);
+  }
+}
+
 async function runControlCommand(parsed, deps) {
   const { subcommand, options } = parsed;
   if (subcommand === "status") {
@@ -753,7 +840,15 @@ async function runControlCommand(parsed, deps) {
 export async function run(argv, deps = {}) {
   const parsed = parseArguments(argv);
   if (parsed.help) return { result: helpPayload(), exitCode: 0 };
-  if (parsed.command === "run") return runOne(parsed, deps);
+  if (parsed.command === "run") {
+    const prompt = promptSnapshot(parsed);
+    const outcome = await runOne(parsed, deps);
+    const recordUsage = () => recordRun(parsed, outcome, prompt, deps);
+    // The CLI prints the result first, then logs, so a locked usage DB cannot delay it.
+    if (deps.deferUsageLog === true) return { ...outcome, recordUsage };
+    await recordUsage();
+    return outcome;
+  }
   if (parsed.command === "node-prompt") return runNodePrompt(parsed);
   if (parsed.command === "jobs") return runMany(parsed, deps);
   if (parsed.command === "control") return runControlCommand(parsed, deps);
@@ -816,18 +911,21 @@ if (isMain) {
       : null;
   try {
     const outcome = await run(argv, {
+      deferUsageLog: true,
       writeLine:
         queueWriter?.writeLine ??
         ((entry) => process.stdout.write(`${JSON.stringify(entry)}\n`)),
     });
     if (!outcome.streamOnly) {
-      process.stdout.write(
-        outcome.raw === true
-          ? outcome.result
-          : `${JSON.stringify(outcome.result)}\n`,
-      );
+      const text = outcome.raw === true
+        ? outcome.result
+        : `${JSON.stringify(outcome.result)}\n`;
+      await new Promise((resolvePromise) => {
+        process.stdout.write(text, () => resolvePromise());
+      });
     }
     process.exitCode = outcome.exitCode;
+    if (typeof outcome.recordUsage === "function") await outcome.recordUsage();
   } catch (error) {
     printFailure(error);
     process.exitCode = 1;

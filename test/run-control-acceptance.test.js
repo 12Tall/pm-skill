@@ -1,3 +1,4 @@
+process.env.PM_SKILL_USAGE_LOG = "0";
 import baseTest from "node:test";
 import { skipOnWindows } from "./platform.js";
 const test = skipOnWindows(baseTest, "running-task control relies on POSIX signals; not in the Windows core scope");

@@ -1,3 +1,4 @@
+process.env.PM_SKILL_USAGE_LOG = "0";
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";

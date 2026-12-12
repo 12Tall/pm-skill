@@ -1,7 +1,13 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { readCalls, summarize, usageLogPath } from "./usage-log.js";
+import {
+  readCalls,
+  readRuns,
+  summarize,
+  summarizeRuns,
+  usageLogPath,
+} from "./usage-log.js";
 
 const EMPTY_SUMMARY = Object.freeze({
   total: 0,
@@ -26,6 +32,7 @@ function helpPayload() {
     commands: {
       summary: "summary",
       calls: "calls [--limit N] [--project PATH] [--tool NAME]",
+      runs: "runs [--limit N] [--kind K]",
     },
   };
 }
@@ -36,14 +43,16 @@ function parseArguments(argv) {
   }
   if (argv.length === 0) throw invalid("a command is required");
   const command = argv[0];
-  if (!new Set(["summary", "calls"]).has(command)) throw invalid("unknown command");
+  if (!new Set(["summary", "calls", "runs"]).has(command)) throw invalid("unknown command");
   if (command === "summary") {
     if (argv.length !== 1) throw invalid("summary does not accept options");
     return { command, options: {} };
   }
 
   const options = {};
-  const allowed = new Set(["limit", "project", "tool"]);
+  const allowed = command === "runs"
+    ? new Set(["limit", "kind"])
+    : new Set(["limit", "project", "tool"]);
   for (let index = 1; index < argv.length; index += 1) {
     const token = argv[index];
     if (!token.startsWith("--") || token.length === 2) {
@@ -70,9 +79,18 @@ export async function run(argv, options) {
   if (parsed.help) return helpPayload();
   const path = usageLogPath(options);
   if (!existsSync(path)) {
-    return parsed.command === "summary" ? { ...EMPTY_SUMMARY } : [];
+    if (parsed.command === "summary") {
+      return {
+        ...EMPTY_SUMMARY,
+        runs: { total: 0, ok: 0, failed: 0, cost: 0, byKind: [], first: null, last: null },
+      };
+    }
+    return parsed.command === "runs" ? { runs: [] } : [];
   }
-  if (parsed.command === "summary") return summarize(path);
+  if (parsed.command === "summary") {
+    return { ...summarize(path), runs: summarizeRuns(path) };
+  }
+  if (parsed.command === "runs") return { runs: readRuns(path, parsed.options) };
   return readCalls(path, parsed.options);
 }
 

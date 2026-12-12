@@ -1,3 +1,4 @@
+process.env.PM_SKILL_USAGE_LOG = "0";
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
@@ -238,6 +239,8 @@ test("headless CLI preserves valid command argv and keeps the missing-command er
     PATH: process.env.PATH ?? "",
     HOME: root,
     LANG: "C.UTF-8",
+    // A replaced env drops the file-level opt-out; HOME does not redirect state on Windows.
+    PM_SKILL_USAGE_LOG: "0",
   };
 
   const success = spawnSync(

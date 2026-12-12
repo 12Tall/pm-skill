@@ -1,3 +1,4 @@
+process.env.PM_SKILL_USAGE_LOG = "0";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {

@@ -1,3 +1,4 @@
+process.env.PM_SKILL_USAGE_LOG = "0";
 import assert from "node:assert/strict";
 import { onCleanup } from "./cleanup.js";
 import { spawn, spawnSync } from "node:child_process";

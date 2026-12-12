@@ -19,6 +19,27 @@ const EMPTY_SUMMARY = Object.freeze({
   last: null,
 });
 
+const EMPTY_RUN_SUMMARY = Object.freeze({
+  total: 0,
+  ok: 0,
+  failed: 0,
+  cost: 0,
+  byKind: [],
+  first: null,
+  last: null,
+});
+
+function boundedText(value, maximum) {
+  if (value === undefined || value === null) return null;
+  return Array.from(String(value)).slice(0, maximum).join("");
+}
+
+function hasTable(db, name) {
+  return db.prepare(
+    "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?",
+  ).get(name) !== undefined;
+}
+
 function checkedLimit(value) {
   if (!Number.isSafeInteger(value) || value < 0) {
     const error = new Error("limit must be a non-negative safe integer");
@@ -54,7 +75,7 @@ export function usageLogPath(options) {
 export function openUsageLog(options = {}) {
   const env = options.env ?? process.env;
   if (env.PM_SKILL_USAGE_LOG === "0") {
-    return { record: () => null, close: () => {} };
+    return { record: () => null, recordRun: () => null, close: () => {} };
   }
   const root = ensurePrivateDirectoryTree(stateRoot(options));
   const path = join(root, "usage.sqlite");
@@ -99,6 +120,28 @@ export function openUsageLog(options = {}) {
         result_excerpt TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS mcp_calls_ts ON mcp_calls(ts);
+      CREATE TABLE IF NOT EXISTS headless_runs (
+        id INTEGER PRIMARY KEY,
+        ts TEXT NOT NULL,
+        kind TEXT,
+        via TEXT,
+        model TEXT,
+        effort TEXT,
+        mode TEXT,
+        node TEXT,
+        project TEXT,
+        ok INTEGER NOT NULL,
+        reason TEXT,
+        exit_code INTEGER,
+        signal TEXT,
+        duration_ms INTEGER NOT NULL,
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        cost REAL,
+        prompt_excerpt TEXT NOT NULL,
+        output_excerpt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS headless_runs_ts ON headless_runs(ts);
     `);
     db.prepare(
       "INSERT OR IGNORE INTO pm_usage_meta (key, value) VALUES ('schema_version', ?)",
@@ -129,6 +172,19 @@ export function openUsageLog(options = {}) {
       SELECT id FROM mcp_calls ORDER BY id DESC LIMIT 1 OFFSET 99999
     )
   `);
+  const insertRun = db.prepare(`
+    INSERT INTO headless_runs (
+      ts, kind, via, model, effort, mode, node, project, ok, reason,
+      exit_code, signal, duration_ms, input_tokens, output_tokens, cost,
+      prompt_excerpt, output_excerpt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const trimRuns = db.prepare(`
+    DELETE FROM headless_runs
+    WHERE id < (
+      SELECT id FROM headless_runs ORDER BY id DESC LIMIT 1 OFFSET 99999
+    )
+  `);
 
   return {
     record(entry) {
@@ -153,6 +209,36 @@ export function openUsageLog(options = {}) {
       );
       const id = Number(result.lastInsertRowid);
       if (id % 1000 === 0) trim.run();
+      return id;
+    },
+    recordRun(entry) {
+      if (closed) {
+        const error = new Error("usage log is closed");
+        error.code = "INVALID_STATE";
+        throw error;
+      }
+      const result = insertRun.run(
+        entry.ts,
+        entry.kind ?? null,
+        entry.via ?? null,
+        boundedText(entry.model, 200),
+        entry.effort ?? null,
+        entry.mode ?? null,
+        entry.node ?? null,
+        boundedText(entry.project, 1024),
+        entry.ok ? 1 : 0,
+        boundedText(entry.reason, 200),
+        entry.exit_code ?? null,
+        entry.signal ?? null,
+        entry.duration_ms,
+        entry.input_tokens ?? null,
+        entry.output_tokens ?? null,
+        entry.cost ?? null,
+        excerpt(entry.prompt, 1024),
+        excerpt(entry.output, 1024),
+      );
+      const id = Number(result.lastInsertRowid);
+      if (id % 1000 === 0) trimRuns.run();
       return id;
     },
     close() {
@@ -195,6 +281,76 @@ export function readCalls(path, {
       ORDER BY id DESC
       LIMIT ?
     `).all(...values, limit).map((row) => ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
+
+export function readRuns(path, {
+  limit = DEFAULT_LIMIT,
+  kind,
+  since,
+} = {}) {
+  checkedLimit(limit);
+  const filters = [];
+  const values = [];
+  if (kind !== undefined) {
+    filters.push("kind = ?");
+    values.push(kind);
+  }
+  if (since !== undefined) {
+    filters.push("ts >= ?");
+    values.push(since);
+  }
+  const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+  const db = openReadOnly(path);
+  try {
+    if (!hasTable(db, "headless_runs")) return [];
+    return db.prepare(`
+      SELECT id, ts, kind, via, model, effort, mode, node, project, ok,
+        reason, exit_code, signal, duration_ms, input_tokens, output_tokens,
+        cost, prompt_excerpt, output_excerpt
+      FROM headless_runs
+      ${where}
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(...values, limit).map((row) => ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
+
+export function summarizeRuns(path) {
+  const db = openReadOnly(path);
+  try {
+    if (!hasTable(db, "headless_runs")) return { ...EMPTY_RUN_SUMMARY };
+    const totals = db.prepare(`
+      SELECT COUNT(*) AS total,
+        COALESCE(SUM(ok), 0) AS ok,
+        COALESCE(SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END), 0) AS failed,
+        COALESCE(SUM(cost), 0) AS cost,
+        MIN(ts) AS first,
+        MAX(ts) AS last
+      FROM headless_runs
+    `).get();
+    if (totals.total === 0) return { ...EMPTY_RUN_SUMMARY };
+    return {
+      total: totals.total,
+      ok: totals.ok,
+      failed: totals.failed,
+      cost: totals.cost,
+      byKind: db.prepare(`
+        SELECT kind, model, COUNT(*) AS count,
+          SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failed,
+          AVG(duration_ms) AS avgMs,
+          COALESCE(SUM(cost), 0) AS cost
+        FROM headless_runs
+        GROUP BY kind, model
+        ORDER BY count DESC, kind ASC, model ASC
+      `).all().map((row) => ({ ...row })),
+      first: totals.first,
+      last: totals.last,
+    };
   } finally {
     db.close();
   }
