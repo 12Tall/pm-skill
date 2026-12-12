@@ -148,6 +148,9 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 | 手工摘要或手动压缩 | ≠ 自动策略已实现 |
 | 改宿主设置后 | 核验当前会话已加载；磁盘配置 ≠ 已生效 |
 | 本仓库`.pi/settings.json` | 仅开发用；不复制给用户 |
+| 现场：有项目数据库 | 写`checkpoint`文档，含标题、摘要表、会话摘要与JSON数据 |
+| ├─&nbsp;无项目数据库 | 写外部状态目录`checkpoints/<cwdHash>/<sessionId>.json`，不创建`.pm/` |
+| └─&nbsp;旧版文件 | `.pm/checkpoints/*.json`仅兼容读取，不再创建或更新 |
 
 ## 限制
 

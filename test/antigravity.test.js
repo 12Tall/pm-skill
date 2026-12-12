@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -28,6 +29,13 @@ import {
 const GUARD = fileURLToPath(
   new URL("../hosts/antigravity/compaction-guard.js", import.meta.url),
 );
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-antigravity-unit-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
+
+function checkpointPath(project, sessionId = "session-a") {
+  const hash = createHash("sha256").update(realpathSync(project)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
+}
 
 function temporaryDirectory(t, prefix = "pm-antigravity-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -154,7 +162,7 @@ test("the next invocation after five checkpoints saves the latest summary and te
   assert.match(messageOf(decision), /请新开session/);
   assert.match(messageOf(decision), /restore/);
 
-  const path = join(project, ".pm", "checkpoints", "session-a.json");
+  const path = checkpointPath(project);
   const saved = validateCheckpoint(JSON.parse(readFileSync(path, "utf8")));
   assert.equal(saved.compactions, 5);
   assert.equal(saved.reason, "limit");
@@ -175,9 +183,7 @@ test("a valid non-object unterminated tail fails closed and saves unknown state"
   assert.equal(decision.terminationBehavior, "terminate");
   assert.match(messageOf(decision), /次数读不出来/);
   const saved = validateCheckpoint(
-    JSON.parse(
-      readFileSync(join(project, ".pm", "checkpoints", "session-a.json"), "utf8"),
-    ),
+    JSON.parse(readFileSync(checkpointPath(project), "utf8")),
   );
   assert.equal(saved.compactions, null);
   assert.equal(saved.reason, "unknown");
@@ -203,9 +209,7 @@ test("an invalid unterminated tail is ignored, but an invalid complete line fail
   assert.equal(decision.terminationBehavior, "terminate");
   assert.match(messageOf(decision), /次数读不出来/);
   const saved = validateCheckpoint(
-    JSON.parse(
-      readFileSync(join(project, ".pm", "checkpoints", "session-a.json"), "utf8"),
-    ),
+    JSON.parse(readFileSync(checkpointPath(project), "utf8")),
   );
   assert.equal(saved.compactions, null);
   assert.equal(saved.reason, "unknown");
@@ -270,6 +274,7 @@ test("restore returns the latest checkpoint, supports exclusion, returns null, a
 
   const outside = join(temporaryDirectory(t), "outside.json");
   writeFileSync(outside, readFileSync(latest.path));
+  mkdirSync(join(project, ".pm", "checkpoints"), { recursive: true });
   symlinkSync(outside, join(project, ".pm", "checkpoints", "linked.json"));
   const failed = runCli(["restore", "--project", project]);
   assert.equal(failed.status, 1);

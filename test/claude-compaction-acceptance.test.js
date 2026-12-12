@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -27,6 +28,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLAUDE_CLI = join(ROOT, "hosts", "claude-code", "compaction-guard.js");
 const SESSION_CHECKPOINT = join(ROOT, "src", "session-checkpoint.js");
 const LIMIT = 5;
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-claude-checkpoint-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
 
 function temporaryDirectory(t, prefix = "pm-claude-compaction-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -41,6 +44,7 @@ function cleanEnv(home) {
     LANG: "C.UTF-8",
     LC_ALL: "C.UTF-8",
     TMPDIR: tmpdir(),
+    PM_SKILL_STATE_DIR: CHECKPOINT_STATE_ROOT,
   };
 }
 
@@ -106,7 +110,8 @@ function hookInput(project, transcriptPath, overrides = {}) {
 }
 
 function checkpointFile(project, sessionId) {
-  return join(project, ".pm", "checkpoints", `${sessionId}.json`);
+  const hash = createHash("sha256").update(realpathSync(project)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 
 function readCheckpoint(path) {
@@ -142,7 +147,7 @@ function writeCheckpoint(project, {
   const directory = join(project, ".pm", "checkpoints");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
-  const path = checkpointFile(project, sessionId);
+  const path = join(directory, `${sessionId}.json`);
   writeFileSync(path, `${JSON.stringify(checkpoint, null, 2)}\n`, { mode: 0o600 });
   chmodSync(path, 0o600);
   return { checkpoint, path };

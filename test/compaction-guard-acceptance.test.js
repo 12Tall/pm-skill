@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   accessSync,
   constants as fsConstants,
@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -42,8 +43,11 @@ const {
   createCheckpoint,
   validateCheckpoint,
 } = await import("../src/compaction-policy.js");
+const { readSessionCheckpoint } = await import("../src/session-checkpoint.js");
 
 const ISO_TIME = "2026-01-02T03:04:05.678Z";
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-pi-checkpoint-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
 
 function temporaryDirectory(t, prefix = "pm-compaction-guard-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -388,7 +392,8 @@ function createHarness({
 }
 
 function checkpointPath(cwd, sessionId) {
-  return join(cwd, ".pm", "checkpoints", `${sessionId}.json`);
+  const hash = createHash("sha256").update(realpathSync(cwd)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 
 function readCheckpoint(path) {
@@ -627,9 +632,9 @@ test("the sixth attempt atomically writes a valid 0600 checkpoint in a 0700 dire
     else process.env.PM_SYNTHETIC_CREDENTIAL_029 = previousCredential;
   }
 
-  const path = checkpointPath(project, sessionId);
-  assert.equal(existsSync(path), true);
-  const checkpoint = readCheckpoint(path);
+  const stored = await readSessionCheckpoint(project, sessionId);
+  assert.equal(stored.location, "db");
+  const checkpoint = stored.checkpoint;
   assert.equal(checkpoint.sessionId, sessionId);
   assert.equal(checkpoint.sessionFile, sessionFile);
   assert.equal(checkpoint.compactions, 5);
@@ -649,10 +654,7 @@ test("the sixth attempt atomically writes a valid 0600 checkpoint in a 0700 dire
   for (const secret of [oldChat, assistantText, toolOutput, fileContents, environmentValue, credentialValue]) {
     assert.doesNotMatch(serialized, new RegExp(secret));
   }
-  const directory = dirname(path);
-  assertPosixMode(statSync(directory).mode, 0o700);
-  assertPosixMode(statSync(path).mode, 0o600);
-  assert.deepEqual(readdirSync(directory), [`${sessionId}.json`]);
+  assert.equal(existsSync(join(project, ".pm", "checkpoints")), false);
   assert.equal(limitReminderCount(harness.calls), 1);
   assert.match(harness.calls.statuses.at(-1)?.value ?? "", /5\s*\/\s*5/);
   assert.deepEqual(harness.calls.forbidden, []);
@@ -881,7 +883,7 @@ test("git and project-brief subprocess inputs are not shell-interpreted", async 
   try {
     const harness = createHarness({ cwd: project, entries: limitEntries(), sessionId: "shell-args-session" });
     assert.equal((await harness.emit("session_before_compact", compactEvent()))?.cancel, true);
-    assert.equal(existsSync(checkpointPath(project, "shell-args-session")), true);
+    assert.equal((await readSessionCheckpoint(project, "shell-args-session")).location, "db");
   } finally {
     process.chdir(oldCwd);
   }
@@ -1168,6 +1170,7 @@ export default function observe(pi) {
       LC_ALL: "C.UTF-8",
       TERM: "dumb",
       TMPDIR: root,
+      PM_SKILL_STATE_DIR: CHECKPOINT_STATE_ROOT,
     },
   });
   t.after(() => {

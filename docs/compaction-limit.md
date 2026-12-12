@@ -1,6 +1,6 @@
 # pi、Antigravity CLI与Claude Code压缩次数上限
 
-每个session最多5次真实压缩；达到上限后保存现场并提醒新开session。三个宿主共用`<项目>/.pm/checkpoints/<sessionId>.json`。
+每个session最多5次真实压缩；达到上限后保存现场并提醒新开session。现场按下表存放。
 
 ```mermaid
 flowchart LR
@@ -157,7 +157,13 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 
 ## 现场
 
-`<项目>/.pm/checkpoints/<sessionId>.json`，目录权限`0700`、文件权限`0600`。
+| 条件 | 保存位置 | 规则 |
+| --- | --- | --- |
+| 有`.pm/project.sqlite` | 数据库`checkpoint`文档 | 标题、摘要表、会话摘要与JSON数据 |
+| 无项目数据库 | 外部状态目录 | `checkpoints/<cwdHash>/<sessionId>.json`，权限`0700/0600` |
+| 旧版`.pm/checkpoints/*.json` | 只读兼容 | 恢复时最后读取，不再创建或更新 |
+
+读取顺序为数据库、外部状态目录、旧版文件。数据库定位符显示为`project.sqlite#checkpoint:…`。
 
 | 包含 | 不包含 |
 | --- | --- |
@@ -180,7 +186,7 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --proj
 | 已知限制 | pi设置并发保存 | 最终复核前发现变化会拒绝；复核与改名之间的并发保存仍可能被覆盖，运行`--write`时不要同时编辑 |
 | 已知限制 | Antigravity满5次后继续同一session | 每次模型调用前停止；新开session |
 | 已知限制 | Claude Code满5次后继续同一session | 压缩取消但对话继续；上下文用完会报错；新开session |
-| 已知限制 | “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略或路径是符号链接 |
+| 已知限制 | “现场未保存” | 门禁仍拦截；常见原因是`.pm/`未被Git忽略、数据库锁定或路径不安全 |
 | 已知限制 | Claude Code会话记录 | 格式不是官方承诺；宿主升级后须重新核验 |
 | 已知限制 | Claude Code钩子崩溃 | `onFailure:"block"`；实测脚本不存在时`/compact`被取消，修好或移走钩子前不能压缩 |
 | 已知限制 | Claude Code分叉 | 记录可能继承最近一次压缩标记且无法区分，因此最多多算1次 |

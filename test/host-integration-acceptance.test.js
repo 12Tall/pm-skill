@@ -24,6 +24,7 @@ import { buildRequest, requestDigest } from "../src/advisor.js";
 import { run as runProjectCli } from "../src/project-cli.js";
 import registerCompactionGuard from "../hosts/pi/compaction-guard.js";
 import { runWorker } from "../src/headless.js";
+import { readSessionCheckpoint } from "../src/session-checkpoint.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const HEADLESS_CLI = join(ROOT, "src", "headless-cli.js");
@@ -1221,14 +1222,9 @@ test("checkpoint denial and restore leave queue bytes untouched, affect only one
   assert.equal(runningSignal.aborted, false);
   assert.deepEqual(limited.calls.forbidden, []);
 
-  const checkpointPath = join(
-    plan.project,
-    ".pm",
-    "checkpoints",
-    "limited-session-043.json",
-  );
-  assert.equal(existsSync(checkpointPath), true);
-  const checkpoint = JSON.parse(readFileSync(checkpointPath, "utf8"));
+  const stored = await readSessionCheckpoint(plan.project, "limited-session-043");
+  assert.equal(stored.location, "db");
+  const checkpoint = stored.checkpoint;
   assert.equal(checkpoint.sessionId, "limited-session-043");
   assert.equal(checkpoint.compactions, 5);
 
@@ -1282,5 +1278,5 @@ test("checkpoint denial and restore leave queue bytes untouched, affect only one
       "queued-next": "output:queued-next",
     },
   );
-  assertPlanUnchanged(plan);
+  assert.equal(planRevision(plan.dbPath), plan.revision + 1);
 });

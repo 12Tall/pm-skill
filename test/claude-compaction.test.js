@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -25,6 +26,8 @@ import { saveSessionCheckpoint } from "../src/session-checkpoint.js";
 const GUARD = fileURLToPath(
   new URL("../hosts/claude-code/compaction-guard.js", import.meta.url),
 );
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-claude-unit-checkpoint-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
 
 function temporaryDirectory(t, prefix = "pm-claude-compaction-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -70,7 +73,8 @@ function summary(text, overrides = {}) {
 }
 
 function checkpointPath(project, sessionId = "claude-session-001") {
-  return join(project, ".pm", "checkpoints", `${sessionId}.json`);
+  const hash = createHash("sha256").update(realpathSync(project)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 
 function readCheckpoint(path) {
@@ -459,6 +463,7 @@ test("restore matches Antigravity errors and other events are harmless", async (
   if (process.platform !== "win32") {
     const target = join(project, "target.json");
     writeFileSync(target, "{}\n");
+    mkdirSync(join(project, ".pm", "checkpoints"), { recursive: true });
     symlinkSync(target, join(project, ".pm", "checkpoints", "linked.json"));
     const invalid = runCli(["restore", "--project", project]);
     assert.equal(invalid.status, 1);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -32,6 +33,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ANTIGRAVITY_CLI = join(ROOT, "hosts", "antigravity", "compaction-guard.js");
 const SESSION_CHECKPOINT = join(ROOT, "src", "session-checkpoint.js");
 const HEADLESS_CLI = join(ROOT, "src", "headless-cli.js");
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-antigravity-checkpoint-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
 
 function temporaryDirectory(t, prefix = "pm-antigravity-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -46,6 +49,7 @@ function cleanEnv(home) {
     LANG: "C.UTF-8",
     LC_ALL: "C.UTF-8",
     TMPDIR: tmpdir(),
+    PM_SKILL_STATE_DIR: CHECKPOINT_STATE_ROOT,
   };
 }
 
@@ -116,7 +120,8 @@ async function checkpointModule() {
 }
 
 function checkpointFile(project, sessionId) {
-  return join(project, ".pm", "checkpoints", `${sessionId}.json`);
+  const hash = createHash("sha256").update(realpathSync(project)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 
 function assertPrivateCheckpoint(path) {

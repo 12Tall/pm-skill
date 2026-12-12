@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { assertPosixMode } from "./fs-capabilities.js";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   accessSync,
   chmodSync,
@@ -11,6 +12,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -22,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { piHelpProblem } from "./pi-help.js";
 import compactionGuard from "../hosts/pi/compaction-guard.js";
+import { readSessionCheckpoint } from "../src/session-checkpoint.js";
 import {
   MAX_COMPACTIONS,
   countCompactions,
@@ -31,6 +34,13 @@ import {
 } from "../src/compaction-policy.js";
 
 const PROJECT_CLI = fileURLToPath(new URL("../src/project-cli.js", import.meta.url));
+const CHECKPOINT_STATE_ROOT = join(tmpdir(), `pm-compaction-unit-state-${process.pid}`);
+process.env.PM_SKILL_STATE_DIR = CHECKPOINT_STATE_ROOT;
+
+function checkpointPath(root, sessionId = "session-a") {
+  const hash = createHash("sha256").update(realpathSync(root)).digest("hex").slice(0, 32);
+  return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
+}
 
 function temporaryDirectory(t, prefix = "pm-compaction-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -632,16 +642,16 @@ test("the sixth attempt saves atomically, rereads, cancels, updates one file, an
   assert.deepEqual(await harness.emit("session_before_compact", { reason: "manual" }), {
     cancel: true,
   });
-  const path = join(root, ".pm", "checkpoints", "session-a.json");
+  const path = checkpointPath(root);
   assert.equal(existsSync(path), true);
   const first = validateCheckpoint(JSON.parse(readFileSync(path, "utf8")));
   assert.equal(first.compactions, 5);
   assert.equal(first.reason, "manual");
   assert.equal(first.summary, "five");
   assert.equal(first.lastUserMessage, "continue T-029");
-  assertPosixMode(statSync(join(root, ".pm", "checkpoints")).mode, 0o700);
+  assertPosixMode(statSync(dirname(path)).mode, 0o700);
   assertPosixMode(statSync(path).mode, 0o600);
-  assert.equal(readdirSync(join(root, ".pm", "checkpoints")).length, 1);
+  assert.equal(readdirSync(dirname(path)).length, 1);
   assert.equal(harness.notices.filter((notice) => notice.type === "warning").length, 1);
   assert.match(
     harness.notices.find((notice) => notice.type === "warning").message,
@@ -655,7 +665,7 @@ test("the sixth attempt saves atomically, rereads, cancels, updates one file, an
   const second = validateCheckpoint(JSON.parse(readFileSync(path, "utf8")));
   assert.equal(second.reason, "overflow");
   assert.ok(second.createdAt > first.createdAt);
-  assert.equal(readdirSync(join(root, ".pm", "checkpoints")).length, 1);
+  assert.equal(readdirSync(dirname(path)).length, 1);
   assert.equal(harness.notices.filter((notice) => notice.type === "warning").length, 1);
 });
 
@@ -666,7 +676,7 @@ test("an unreadable count is denied and checkpointed with a null count", async (
     cancel: true,
   });
   const checkpoint = validateCheckpoint(
-    JSON.parse(readFileSync(join(root, ".pm", "checkpoints", "session-a.json"), "utf8")),
+    JSON.parse(readFileSync(checkpointPath(root), "utf8")),
   );
   assert.equal(checkpoint.compactions, null);
   assert.equal(checkpoint.reason, "threshold");
@@ -687,7 +697,7 @@ test("a Git repository whose .pm directory is not ignored never receives a check
   assert.match(harness.notices[0].message, /not ignored by Git/);
 });
 
-test("checkpoint directory and checkpoint file symlinks are refused without touching their targets", async (t) => {
+test("legacy checkpoint symlinks are never written and do not affect state saves", async (t) => {
   const rootWithDirectoryLink = temporaryDirectory(t, "pm-compaction-dir-link-");
   const outsideDirectory = temporaryDirectory(t, "pm-compaction-outside-");
   mkdirSync(join(rootWithDirectoryLink, ".pm"));
@@ -697,7 +707,7 @@ test("checkpoint directory and checkpoint file symlinks are refused without touc
   });
   await directoryHarness.emit("session_before_compact", { reason: "manual" });
   assert.equal(readdirSync(outsideDirectory).length, 0);
-  assert.match(directoryHarness.notices[0].message, /现场未保存/);
+  assert.match(directoryHarness.notices[0].message, /现场已保存/);
 
   const rootWithFileLink = temporaryDirectory(t, "pm-compaction-file-link-");
   const outsideFile = join(temporaryDirectory(t, "pm-compaction-file-target-"), "target.json");
@@ -707,7 +717,7 @@ test("checkpoint directory and checkpoint file symlinks are refused without touc
   const fileHarness = createHarness(rootWithFileLink);
   await fileHarness.command("pm-checkpoint");
   assert.equal(readFileSync(outsideFile, "utf8"), "unchanged\n");
-  assert.match(fileHarness.notices[0].message, /现场未保存/);
+  assert.match(fileHarness.notices[0].message, /现场已保存/);
 });
 
 test("pm-checkpoint captures context and bounded Git metadata using argument-array subprocesses", async (t) => {
@@ -720,7 +730,7 @@ test("pm-checkpoint captures context and bounded Git metadata using argument-arr
   });
   await harness.command("pm-checkpoint");
 
-  const path = join(root, ".pm", "checkpoints", "session-a.json");
+  const path = checkpointPath(root);
   const checkpoint = validateCheckpoint(JSON.parse(readFileSync(path, "utf8")));
   assert.equal(checkpoint.compactions, 1);
   assert.equal(checkpoint.reason, "command");
@@ -753,9 +763,7 @@ test("pm-checkpoint includes a synthetic project brief when the project database
 
   const harness = createHarness(root);
   await harness.command("pm-checkpoint");
-  const checkpoint = validateCheckpoint(
-    JSON.parse(readFileSync(join(root, ".pm", "checkpoints", "session-a.json"), "utf8")),
-  );
+  const checkpoint = (await readSessionCheckpoint(root, "session-a")).checkpoint;
   assert.equal(checkpoint.plan.project.name, "Synthetic T029");
   assert.equal(checkpoint.plan.project.objective, "Verify checkpoint plan capture");
   assert.equal(checkpoint.plan.project.revision, 1);
@@ -960,6 +968,7 @@ test(
           LANG: "C.UTF-8",
           LC_ALL: "C.UTF-8",
           PI_OFFLINE: "1",
+          PM_SKILL_STATE_DIR: CHECKPOINT_STATE_ROOT,
           T029_FAKE_PROVIDER_LOG: providerLog,
         },
         stdio: ["pipe", "pipe", "pipe"],
@@ -1011,14 +1020,14 @@ test(
       ),
     );
 
-    const checkpointPath = join(root, ".pm", "checkpoints", "t029-real.json");
-    const checkpoint = validateCheckpoint(JSON.parse(readFileSync(checkpointPath, "utf8")));
+    const savedPath = checkpointPath(root, "t029-real");
+    const checkpoint = validateCheckpoint(JSON.parse(readFileSync(savedPath, "utf8")));
     assert.equal(checkpoint.sessionId, "t029-real");
     assert.equal(checkpoint.compactions, 5);
     assert.equal(checkpoint.reason, "manual");
     assert.match(checkpoint.summary, /local fake response/);
     assert.match(checkpoint.lastUserMessage, /local turn 6/);
-    assertPosixMode(statSync(checkpointPath).mode, 0o600);
+    assertPosixMode(statSync(savedPath).mode, 0o600);
 
     await rpc.stop();
     assert.ok(providerCallCount() >= 11);
@@ -1217,6 +1226,7 @@ export default function provideLocalCompactions(pi) {
           LANG: "C.UTF-8",
           LC_ALL: "C.UTF-8",
           PI_OFFLINE: "1",
+          PM_SKILL_STATE_DIR: CHECKPOINT_STATE_ROOT,
         },
         stdio: ["pipe", "pipe", "pipe"],
       },
@@ -1306,13 +1316,8 @@ export default function provideLocalCompactions(pi) {
     assert.equal(failed[0].reason, "threshold");
     assert.equal(failed[0].aborted, true);
 
-    const checkpointPath = join(
-      root,
-      ".pm",
-      "checkpoints",
-      `${highState.data.sessionId}.json`,
-    );
-    const checkpoint = validateCheckpoint(JSON.parse(readFileSync(checkpointPath, "utf8")));
+    const savedPath = checkpointPath(root, highState.data.sessionId);
+    const checkpoint = validateCheckpoint(JSON.parse(readFileSync(savedPath, "utf8")));
     assert.equal(checkpoint.sessionId, highState.data.sessionId);
     assert.equal(checkpoint.compactions, 5);
     assert.equal(checkpoint.reason, "threshold");
