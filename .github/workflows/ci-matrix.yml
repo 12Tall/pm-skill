@@ -43,7 +43,7 @@ jobs:
               matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false}]}'
               ;;
             full)
-              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false},{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false}]}'
               ;;
             *)
               echo "Unsupported tier: $TIER" >&2
@@ -93,8 +93,6 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
-          if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
           node --version | tee environment.txt
           echo "TMPDIR=${TMPDIR:-}" | tee -a environment.txt
           uname -a | tee -a environment.txt

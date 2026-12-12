@@ -8,7 +8,7 @@ CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固�
 | --- | --- | --- |
 | `quick` | Ubuntu 24.04 × 26.13.1 | 新失败或 TAP 不完整会阻断 |
 | `standard` | Ubuntu、Windows × 22.13.0、26.13.1 | 所有矩阵项都阻断（Windows 经 run 48811847078 全绿验证后改为阻断） |
-| `full` | standard 加 macOS × 22.13.0、26.13.1 | 所有矩阵项都阻断（Windows 经 run 48811847078 全绿验证后改为阻断） |
+| `full` | 同 `standard`：Ubuntu、Windows × 22.13.0、26.13.1 | 全部阻断；macOS 按用户决定永久移除（2026-12-12）；最后通过 run 48816383421 |
 
 ## 作业流程
 

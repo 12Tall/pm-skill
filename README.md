@@ -91,7 +91,7 @@ node $S/progress-cli.js show --project $P
 | Node.js | ≥ 22.13.0，无需`npm install`，不依赖pi SDK |
 | 已验证 | Linux x64，精确版本22.13.0与26.13.1 |
 | Windows CI | 核心范围（计划库CLI、MCP、备份恢复、文档、进度）在22.13.0、26.13.1通过；无头暂停、沙箱、cgroup仅Linux，见[CI矩阵](docs/ci-matrix.md) |
-| macOS CI | `full`档在22.13.0、26.13.1无新失败（run 48816383421）；Linux专有功能按平台跳过，见[CI矩阵](docs/ci-matrix.md) |
+| macOS CI | 不再测试（用户决定，2026-12-12）；最后通过 run 48816383421，见[CI矩阵](docs/ci-matrix.md) |
 | 其它系统/版本 | 未验证 |
 
 验证历史与测试命令见[开发说明](docs/development.md#验证历史与测试)。

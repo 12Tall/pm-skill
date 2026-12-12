@@ -5,15 +5,15 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 367 |  |  |  |  |
-| UTC 日期 | 2026-12-11 |  |  |  |  |
+| 计划版本 | 371 |  |  |  |  |
+| UTC 日期 | 2026-12-12 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
 | 节点状态 | 计划中 |  |  |  | 0 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 2 |
-| 节点状态 | 已完成 |  |  |  | 191 |
+| 节点状态 | 已完成 |  |  |  | 192 |
 | 节点状态 | 已取消 |  |  |  | 1 |
 
 ## 未完成
@@ -32,8 +32,8 @@
 | ├─&nbsp;文档漂移修复与配置收尾 | 已完成 | 1 |
 | ├─&nbsp;文档中Windows/macOS由“未测”改为“只经CI” | 已完成 | 1 |
 | ├─&nbsp;README首屏只讲核心流程与上手，高级功能移入链接文档 | 已完成 | 3 |
-| ├─&nbsp;README只面向技能用户；开发内容移至docs/development\.md，AGENTS\.md改指向 | 已完成 | — |
-| ├─&nbsp;docs/tasks、reports、designs共102个历史文件全文入库并从仓库删除，入站链接改为GitHub固定提交链接 | 已完成 | — |
+| ├─&nbsp;README只面向技能用户；开发内容移至docs/development\.md，AGENTS\.md改指向 | 已完成 | 2 |
+| ├─&nbsp;docs/tasks、reports、designs共102个历史文件全文入库并从仓库删除，入站链接改为GitHub固定提交链接 | 已完成 | 3 |
 | ├─&nbsp;批次键错误指明具体键，SKILL\.md补批次字段表 | 已完成 | 2 |
 | ├─&nbsp;GitHub Actions测试矩阵：ubuntu/macos/windows × Node 22\.13\.0/26\.13\.1（仅手动触发） | 已完成 | 3 |
 | ├─&nbsp;CI第2步：按平台修复或跳过失败测试，重跑矩阵 | 已完成 |  |
@@ -41,6 +41,7 @@
 | │&nbsp;&nbsp;├─&nbsp;macOS：run\-control等Linux暂停测试按平台跳过，消除测试进程挂起 | 已完成 | 2 |
 | │&nbsp;&nbsp;├─&nbsp;macOS：EILSEQ、install/nightly/progress\-file/backup等其余失败 | 已完成 | 3 |
 | │&nbsp;&nbsp;└─&nbsp;Windows核心可用（纯JS）：备份fsync、文件占用、路径、POSIX夹具；Linux专有功能按平台跳过 | 已完成 | 8 |
+| ├─&nbsp;CI永久移除macOS：full与standard相同 | 已完成 | — |
 | ├─&nbsp;15个公开CLI未知命令/选项与缺必填项错误列出代码静态允许项 | 已完成 | 2 |
 | ├─&nbsp;扩展项目与个人工作日历并统一甘特日期 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;甘特网页使用自定义日历排期 | 已完成 | 5 |

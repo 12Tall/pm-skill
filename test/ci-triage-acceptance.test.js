@@ -210,10 +210,21 @@ test('W2 plan job has tier matrices, advisory flags, runner, and timeout', () =>
   for (const runner of ['ubuntu-24.04', 'windows-latest']) {
     for (const version of ['22.13.0', '26.13.1']) assert.match(text, new RegExp(`standard[\\s\\S]*?${runner.replace('.', '\\.') }[\\s\\S]*?${version.replaceAll('.', '\\.')}`));
   }
-  for (const version of ['22.13.0', '26.13.1']) assert.match(text, new RegExp(`full[\\s\\S]*?macos-latest[\\s\\S]*?${version.replaceAll('.', '\\.')}`));
+  // Parse each tier's matrix from its own case branch so one tier cannot satisfy another's check.
+  const tierMatrix = (tier) => {
+    const match = new RegExp(`^\\s*${tier}\\)\\s*\\n\\s*matrix='([^']*)'`, 'm').exec(text);
+    assert.ok(match, `${tier} matrix is missing`);
+    return JSON.parse(match[1]).include;
+  };
+  const pairs = (include) => include.map(({ os, node }) => `${os}/${node}`).sort();
+  const expected = ['ubuntu-24.04/22.13.0', 'ubuntu-24.04/26.13.1', 'windows-latest/22.13.0', 'windows-latest/26.13.1'];
+  assert.deepEqual(pairs(tierMatrix('standard')), expected);
+  assert.deepEqual(pairs(tierMatrix('full')), expected);
+  assert.deepEqual(tierMatrix('full'), tierMatrix('standard'));
+  assert.doesNotMatch(text, /macos-latest/);
   assert.doesNotMatch(text, /advisory["']?\s*:\s*true/i);
   assert.match(text, /windows-latest[^\n]*advisory["']?\s*:\s*false/i);
-  assert.match(text, /(ubuntu-24\.04|macos-latest)[^\n]*advisory["']?\s*:\s*false/i);
+  assert.match(text, /ubuntu-24\.04[^\n]*advisory["']?\s*:\s*false/i);
 });
 
 test('W3 test job consumes plan matrix with advisory and timeout 30', () => {
