@@ -7,6 +7,9 @@
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
 | 按角色分步查询能力：角色→能力→卡片 | [SKILL.md](../SKILL.md#查询能力) | 只读；MCP默认只列4个元工具 |
+| Git与代码平台（原gh-skill）：Issue、PR、Actions、提交前自审 | [git角色卡](../roles/git.md) | 访问项目外资源先同意；提交与push分别同意；Gitea、GitLab为预览 |
+| 确定性CI汇总与合并门禁：解析gh的JSON | [合并规则](git/merging.md#确定性门禁) | 只读标准输入；不联网、不调用gh；任一门禁否或未知即不合并 |
+| 项目内只留计划库：备份在用户状态目录，检查点入库，批次可走stdin | [备份](backup.md)、[压缩上限](compaction-limit.md) | HTML仍在`.pm/`，每种一个；未建档项目的检查点放状态目录 |
 | 运行配置：提案、确认、撤销、检查 | [运行配置](runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
 | 零依赖stdio MCP：查询项目、受限写入、读取已确认运行配置 | [MCP服务](mcp.md) | 不提供建档、运行配置确认、恢复或结构升级 |
 | 按8种任务类型选择模型、强度或登记命令 | [任务模型](task-models.md) | 首次推荐`recommended`（任意宿主免重配），也可选`team/current`，逐类确认；agent命令无本工具沙箱 |
