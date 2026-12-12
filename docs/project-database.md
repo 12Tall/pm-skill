@@ -64,7 +64,16 @@ flowchart LR
 | 成功 | 单行JSON | 空 | 0 |
 | 失败 | 空 | `{"error":{"code","message"}}` | 非0 |
 
-Node 22的SQLite实验性提示只在CLI初始化时过滤；其它warning与直接调用库API时保留。
+`init`成功输出在原字段末尾增加`gitIgnored`；CLI不会修改`.gitignore`。
+
+| `gitIgnored` | 含义 |
+| --- | --- |
+| `true` | Git忽略`<ROOT>/.pm/project.sqlite` |
+| `false` | `ROOT`在Git工作树内，但数据库未被忽略 |
+| `null` | 不在Git工作树内，或Git缺失、报错、超时，无法判断 |
+
+`info`与其它命令不增加该字段。Node 22的SQLite实验性提示只在CLI初始化时过滤；
+其它warning与直接调用库API时保留。
 
 ## 只读依赖与影响查询
 

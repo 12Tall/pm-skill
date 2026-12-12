@@ -7,6 +7,7 @@ import {
 } from "./cli-errors.js";
 import { analyzeDependencyGraph } from "./dependency-graph.js";
 import { analyzeDependencyImpact } from "./dependency-impact.js";
+import { gitIgnored } from "./git-ignored.js";
 import {
   normalizeOwnerLabel,
   validateBatch,
@@ -373,7 +374,13 @@ function prepare(command, options) {
         objective: options.objective,
       });
       return {
-        execute: ({ ProjectStore }) => ProjectStore.initialize(projectDir, project),
+        execute: ({ ProjectStore }) => {
+          const initialized = ProjectStore.initialize(projectDir, project);
+          return {
+            ...initialized,
+            gitIgnored: gitIgnored(initialized.dbPath),
+          };
+        },
       };
     }
     case "info":

@@ -75,7 +75,11 @@ flowchart TD
   Y -->|是| N[init]
   Y -->|否| S[停止]
   I -->|其它错误| X["核对路径/权限/版本<br/>不要init"]
-  N --> B[brief、next]
+  N --> G{gitIgnored}
+  G -->|true| B[brief、next]
+  G -->|false| A["停止；请用户把.pm/<br/>加入.gitignore"]
+  G -->|null| C["说明无法检查Git忽略状态"]
+  C --> B
   R --> B
 ```
 
@@ -84,6 +88,12 @@ node "$SKILL_HOME/src/project-cli.js" init --project "$PROJECT" --name '用户�
 node "$SKILL_HOME/src/project-cli.js" brief --project "$PROJECT"
 node "$SKILL_HOME/src/project-cli.js" next --project "$PROJECT"
 ```
+
+| `init`结果 | 后续动作 |
+| --- | --- |
+| `gitIgnored: true` | 继续`brief`、`next` |
+| `gitIgnored: false` | 停止，请用户把`.pm/`加入`.gitignore`；CLI不会代改 |
+| `gitIgnored: null` | 说明无法检查Git忽略状态，再继续读取 |
 
 | 注意 | 规则 |
 | --- | --- |
