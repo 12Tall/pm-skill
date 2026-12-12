@@ -1,0 +1,210 @@
+name: Formal release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions: {}
+
+concurrency:
+  group: pm-skill-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      previous: ${{ steps.verify.outputs.previous }}
+      tag_object: ${{ steps.verify.outputs.tag_object }}
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js 22.13.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.13.0
+      - name: Verify tag, commit, version, and previous release
+        id: verify
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "formal release tag is not canonical vX.Y.Z" >&2
+            exit 1
+          fi
+
+          sha=$(git rev-parse --verify HEAD)
+          tag_object=$(git rev-parse --verify "refs/tags/$TAG")
+          tagged_sha=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+          if [[ "$sha" != "$tagged_sha" ]]; then
+            echo "checkout does not match the tagged commit" >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "tagged commit is not reachable from origin/main" >&2
+            exit 1
+          fi
+
+          previous=$(
+            TAG="$TAG" REPO="$GITHUB_WORKSPACE" node --input-type=module <<'NODE'
+          import { spawnSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+
+          const pattern = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u;
+          const parse = (tag) => {
+            const match = pattern.exec(tag);
+            return match === null ? null : match.slice(1).map((part) => BigInt(part));
+          };
+          const compare = (left, right) => {
+            for (let index = 0; index < 3; index += 1) {
+              if (left[index] < right[index]) return -1;
+              if (left[index] > right[index]) return 1;
+            }
+            return 0;
+          };
+
+          const current = parse(process.env.TAG);
+          if (current === null) throw new Error("formal release tag is invalid");
+          const packageVersion = JSON.parse(
+            readFileSync(join(process.env.REPO, "package.json"), "utf8"),
+          ).version;
+          if (packageVersion !== process.env.TAG.slice(1)) {
+            throw new Error("package.json version does not match the formal release tag");
+          }
+
+          const result = spawnSync(
+            "git",
+            ["-c", "core.fsmonitor=false", "for-each-ref", "--format=%(refname:short)", "refs/tags"],
+            { cwd: process.env.REPO, encoding: "utf8", shell: false },
+          );
+          if (result.status !== 0) throw new Error("Git could not list formal release tags");
+          const candidates = result.stdout
+            .split("\n")
+            .filter(Boolean)
+            .map((tag) => ({ tag, version: parse(tag) }))
+            .filter(({ version }) => version !== null && compare(version, current) < 0)
+            .sort((left, right) => compare(right.version, left.version));
+          if (candidates.length === 0) throw new Error("no previous formal release tag exists");
+          process.stdout.write(candidates[0].tag);
+          NODE
+          )
+
+          {
+            printf 'sha=%s\n' "$sha"
+            printf 'previous=%s\n' "$previous"
+            printf 'tag_object=%s\n' "$tag_object"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: verify
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-matrix.yml
+    with:
+      tier: standard
+
+  publish:
+    needs: [verify, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js 22.13.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22.13.0
+      - name: Guard, publish draft, verify download, and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          TAG_OBJECT: ${{ needs.verify.outputs.tag_object }}
+          SHA: ${{ needs.verify.outputs.sha }}
+          PREVIOUS: ${{ needs.verify.outputs.previous }}
+        run: |
+          set -euo pipefail
+
+          actual_sha=$(git rev-parse --verify HEAD)
+          if [[ "$actual_sha" != "$SHA" ]]; then
+            echo "publish checkout does not match the verified commit" >&2
+            exit 1
+          fi
+
+          releases_file="$RUNNER_TEMP/formal-releases.json"
+          tags_file="$RUNNER_TEMP/formal-tags.json"
+          gh api --paginate --slurp "repos/$REPOSITORY/releases?per_page=100" > "$releases_file"
+          gh api --paginate --slurp "repos/$REPOSITORY/git/matching-refs/tags/$TAG" > "$tags_file"
+          RELEASES_FILE="$releases_file" TAGS_FILE="$tags_file" TAG="$TAG" TAG_OBJECT="$TAG_OBJECT" node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const flatten = (value) => Array.isArray(value[0]) ? value.flat() : value;
+          const releases = flatten(JSON.parse(readFileSync(process.env.RELEASES_FILE, "utf8")))
+            .filter((release) => release?.tag_name === process.env.TAG);
+          const tags = flatten(JSON.parse(readFileSync(process.env.TAGS_FILE, "utf8")))
+            .filter((tag) => tag?.ref === `refs/tags/${process.env.TAG}`);
+          if (releases.length !== 0) {
+            throw new Error("a release already exists for this tag; manual handling is required");
+          }
+          if (tags.length !== 1 || tags[0]?.object?.sha !== process.env.TAG_OBJECT) {
+            throw new Error("the tag object is missing or conflicts with the triggering tag; manual handling is required");
+          }
+          NODE
+
+          package_dir="$RUNNER_TEMP/formal-package"
+          pack_file="$RUNNER_TEMP/formal-pack.json"
+          node scripts/nightly.js pack --repo "$GITHUB_WORKSPACE" --ref "$SHA" --out "$package_dir" --previous "$PREVIOUS" > "$pack_file"
+
+          notes_file="$RUNNER_TEMP/formal-release-notes.md"
+          summary_file="docs/releases/${TAG}.md"
+          : > "$notes_file"
+          if [[ -f "$summary_file" ]]; then
+            cat -- "$summary_file" >> "$notes_file"
+            printf '\n\n' >> "$notes_file"
+          fi
+          node scripts/release-notes.js --repo "$GITHUB_WORKSPACE" --from "$PREVIOUS" --to "$SHA" --tag "$TAG" >> "$notes_file"
+
+          tar_name=$(PACK_FILE="$pack_file" node --input-type=module -e 'import { readFileSync } from "node:fs"; const pack = JSON.parse(readFileSync(process.env.PACK_FILE, "utf8")); process.stdout.write(pack.assets.find(({ name }) => name.endsWith(".tar.gz")).name)')
+          gh release create "$TAG" \
+            --repo "$REPOSITORY" \
+            --verify-tag \
+            --draft \
+            --title "pm-skill $TAG" \
+            --notes-file "$notes_file" \
+            "$package_dir/$tar_name" \
+            "$package_dir/manifest.json" \
+            "$package_dir/NOTES.md" \
+            "$package_dir/SHA256SUMS"
+
+          download_dir="$RUNNER_TEMP/formal-download"
+          mkdir -- "$download_dir"
+          gh release download "$TAG" --repo "$REPOSITORY" --dir "$download_dir"
+          (cd -- "$download_dir" && sha256sum -c SHA256SUMS)
+          node scripts/nightly.js verify --dir "$download_dir" --commit "$SHA"
+          release_sha=$(gh api "repos/$REPOSITORY/commits/$TAG" --jq .sha)
+          if [[ "$release_sha" != "$SHA" ]]; then
+            echo "release tag no longer points to the verified commit; draft retained" >&2
+            exit 1
+          fi
+
+          gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

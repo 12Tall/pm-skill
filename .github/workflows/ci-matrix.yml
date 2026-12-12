@@ -1,6 +1,6 @@
 name: CI matrix
 
-# 只手动触发；不使用密钥。分级矩阵运行完整 TAP，再由基线分类退出。
+# 可手动触发或由其它工作流复用；不使用密钥。分级矩阵运行完整 TAP，再由基线分类退出。
 on:
   workflow_dispatch:
     inputs:
@@ -13,12 +13,20 @@ on:
           - quick
           - standard
           - full
+  workflow_call:
+    inputs:
+      tier:
+        description: Matrix tier
+        required: false
+        type: string
+        default: standard
 
 permissions: {}
 
+# 手动运行按分支互相取代；正式发布复用时按标签独立，不取消也不被取消。
 concurrency:
-  group: pm-skill-ci-matrix
-  cancel-in-progress: true
+  group: pm-skill-ci-matrix-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
 
 jobs:
   plan:

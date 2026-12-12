@@ -22,10 +22,34 @@ flowchart LR
 | 标签 | `nightly-<提交日期>-<提交号前12位>`；同一提交只发布一次 |
 | 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `SHA256SUMS` |
 | NOTES.md | 列出上一版以来全部提交，按新功能/修复/文档/其它分组 |
-| 正式版 | 用`scripts/release-notes.js`生成分组变更说明，可交给`gh release create … --notes-file` |
+| 正式版 | main上的`vX.Y.Z`标签触发测试、打包、草稿校验与公开发布 |
 | 不包含 | `.pm/`、数据库、日志、会话、`AGENTS.md` |
 | 权限 | 测试步骤没有令牌；只有发布任务可写`contents` |
 | 已有的release、标签 | 从不覆盖或删除 |
+
+## 正式版（标签触发）
+
+```mermaid
+flowchart LR
+  V[核对标签与main] --> T[标准矩阵测试] --> D[创建草稿] --> C[下载校验] --> P[公开为latest]
+```
+
+| 步骤 | 操作 |
+| --- | --- |
+| 1 | 在main提交`package.json`版本更新，版本须等于标签去掉`v`后的值 |
+| 2 | 可选新增`docs/releases/<tag>.md`；格式见[手写摘要](releases/README.md) |
+| 3 | 推送提交后创建并推送`vX.Y.Z`标签 |
+| 4 | Actions选择低于当前版本的最高正式标签，运行标准矩阵并生成四个资产 |
+| 5 | 工作流创建草稿，下载后核对校验和与提交；成功才公开并设为latest |
+
+| 失败位置 | 结果与处理 |
+| --- | --- |
+| 标签、main可达性、版本或上一正式版检查 | 不创建release；修正后使用新标签，或人工处理错误标签 |
+| 测试或打包 | 不创建release；修复main后使用新标签 |
+| 草稿创建后的上传或校验 | 保留草稿且任务失败；人工检查，工作流不会覆盖或删除 |
+| 已有同名release或标签对象已变化 | 立即失败；人工核对，不自动覆盖或删除 |
+
+正式版工作流只使用`GITHUB_TOKEN`。只有发布任务有`contents: write`，其它任务只读。
 
 ## 使用发布包
 
