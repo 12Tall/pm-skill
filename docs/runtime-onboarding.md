@@ -119,7 +119,7 @@ project-cli.js info ─► dbPath ─► cli.js（同一SQLite文件、独立表
 | 易错点 | 规则 |
 | --- | --- |
 | `--revision` | 取自`cli.js show`，不是项目`info` |
-| `--db` | 使用`info`返回的dbPath；`model`在文件不存在时拒绝且不创建 |
+| `--db` | 使用`info`返回的dbPath；`show` `history` `check` `model`在文件不存在时返回`NOT_INITIALIZED`，不创建 |
 | `defaults` | 不打开数据库；成功输出格式化多行JSON |
 | `.pm/demo-runtime.sqlite` | T-001历史演示库，不迁移、不继承确认 |
 

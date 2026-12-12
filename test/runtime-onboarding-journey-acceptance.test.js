@@ -250,6 +250,12 @@ function runtimeSnapshot(db, label) {
   };
 }
 
+// show no longer creates a missing database; fixtures start from an empty SQLite file.
+function emptySqliteFixture(dbPath) {
+  new DatabaseSync(dbPath).close();
+  return dbPath;
+}
+
 function seedStoredRuntimeDirectly(
   dbPath,
   {
@@ -1083,7 +1089,7 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
 
   await t.test("group 11: CLI confirm and revoke preserve directly stored threshold 0.5", () => {
     const confirmDb = join(fixtures, "legacy-confirm-0.5.sqlite");
-    assert.equal(runtimeOk("legacy-confirm-initialize", ["show", "--db", confirmDb]), null);
+    assert.equal(runtimeOk("legacy-confirm-initialize", ["show", "--db", emptySqliteFixture(confirmDb)]), null);
     const confirmConfig = config("legacy-confirm-0.5");
     confirmConfig.compaction.threshold = 0.5;
     seedStoredRuntimeDirectly(confirmDb, {
@@ -1104,7 +1110,7 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     );
 
     const revokeDb = join(fixtures, "legacy-revoke-0.5.sqlite");
-    assert.equal(runtimeOk("legacy-revoke-initialize", ["show", "--db", revokeDb]), null);
+    assert.equal(runtimeOk("legacy-revoke-initialize", ["show", "--db", emptySqliteFixture(revokeDb)]), null);
     const revokeConfig = config("legacy-revoke-0.5");
     revokeConfig.compaction.threshold = 0.5;
     seedStoredRuntimeDirectly(revokeDb, {
@@ -1160,7 +1166,7 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
         const suffix = `${operation.name}-${String(threshold)}`;
         const db = join(fixtures, `invalid-stored-${suffix}.sqlite`);
         assert.equal(
-          runtimeOk(`invalid-stored-${suffix}-initialize`, ["show", "--db", db]),
+          runtimeOk(`invalid-stored-${suffix}-initialize`, ["show", "--db", emptySqliteFixture(db)]),
           null,
         );
         const invalidConfig = config(`invalid-stored-${suffix}`);
@@ -1183,7 +1189,7 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
     const malformedLegacyDb = join(fixtures, "invalid-stored-legacy-fields.sqlite");
     assert.equal(
       runtimeOk("invalid-stored-legacy-fields-initialize", [
-        "show", "--db", malformedLegacyDb,
+        "show", "--db", emptySqliteFixture(malformedLegacyDb),
       ]),
       null,
     );

@@ -208,7 +208,7 @@ function prepareOperation(command, options) {
       return { dbPath, execute: (store) => store.propose(config) };
     }
     case "show":
-      return { dbPath, execute: (store) => store.get() };
+      return { dbPath, mustExist: true, execute: (store) => store.get() };
     case "confirm": {
       const revision = parseRevision(options.revision);
       const actor = normalizedString(options.by, "by");
@@ -227,11 +227,12 @@ function prepareOperation(command, options) {
       const revision = parseRevision(options.revision);
       return {
         dbPath,
+        mustExist: true,
         execute: (store) => store.assertConfirmed({ host, revision }),
       };
     }
     case "history":
-      return { dbPath, execute: (store) => store.history() };
+      return { dbPath, mustExist: true, execute: (store) => store.history() };
     case "model": {
       const host = exactHost(options.host);
       const revision = parseRevision(options.revision);
