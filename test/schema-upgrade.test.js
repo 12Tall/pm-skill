@@ -28,6 +28,14 @@ import {
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = fileURLToPath(new URL("../src/schema-upgrade-cli.js", import.meta.url));
+const priorStateRoot = process.env.PM_SKILL_STATE_DIR;
+const testStateRoot = mkdtempSync(join(tmpdir(), "pm-schema-upgrade-state-"));
+process.env.PM_SKILL_STATE_DIR = testStateRoot;
+process.on("exit", () => {
+  rmSync(testStateRoot, { recursive: true, force: true });
+  if (priorStateRoot === undefined) delete process.env.PM_SKILL_STATE_DIR;
+  else process.env.PM_SKILL_STATE_DIR = priorStateRoot;
+});
 
 function temporaryProject(t, prefix = "pm-schema-upgrade-") {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -73,6 +81,21 @@ function expectCode(code) {
 
 function hash(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function stateBackupDirectory(projectId) {
+  return join(testStateRoot, "backups", projectId);
+}
+
+function projectId(project) {
+  const db = new DatabaseSync(projectDatabasePath(project), { readOnly: true });
+  try {
+    return db
+      .prepare("SELECT project_id FROM pm_project_meta WHERE id = 1")
+      .get().project_id;
+  } finally {
+    db.close();
+  }
 }
 
 function snapshot(project) {
@@ -460,7 +483,7 @@ test("a migration that commits or rolls back its savepoint transaction is classi
 
 test("SIGKILL during up leaves the original database recoverable and the pre-upgrade backup present", async (t) => {
   if (process.platform === "win32") return t.skip("requires SIGKILL");
-  const { root, project } = temporaryProject(t, "pm-schema-kill-");
+  const { root, project, initialized } = temporaryProject(t, "pm-schema-kill-");
   const before = snapshot(project);
   const ready = join(root, "ready");
   const script = String.raw`
@@ -477,7 +500,7 @@ test("SIGKILL during up leaves the original database recoverable and the pre-upg
     stdio: ["ignore", "ignore", "pipe"],
   });
   await waitFor(ready, child);
-  const backups = join(project, ".pm", "backups");
+  const backups = stateBackupDirectory(initialized.id);
   assert.equal(readdirSync(backups).filter((name) => name.endsWith(".sqlite")).length, 1);
   child.kill("SIGKILL");
   const result = await childCompletion(child);
@@ -524,7 +547,11 @@ test("two upgrading processes serialize: one upgrades and the other observes cur
   const statuses = [JSON.parse(firstOut).status, JSON.parse(secondOut).status].sort();
   assert.deepEqual(statuses, ["current", "upgraded"]);
   assert.equal(snapshot(project).version, 2);
-  assert.equal(readdirSync(join(project, ".pm", "backups")).filter((name) => name.endsWith(".sqlite")).length, 1);
+  assert.equal(
+    readdirSync(stateBackupDirectory(projectId(project)))
+      .filter((name) => name.endsWith(".sqlite")).length,
+    1,
+  );
 });
 
 test("pre-opened v1 stores reject every read family and writes after upgrade without changing v2", (t) => {

@@ -38,6 +38,14 @@ const projectStoreUrl = new URL("../src/project-store.js", import.meta.url).href
 const runtimeExamplePath = fileURLToPath(
   new URL("../config/runtime.example.json", import.meta.url),
 );
+const priorStateRoot = process.env.PM_SKILL_STATE_DIR;
+const testStateRoot = mkdtempSync(join(tmpdir(), "pm-backup-acceptance-state-"));
+process.env.PM_SKILL_STATE_DIR = testStateRoot;
+process.on("exit", () => {
+  rmSync(testStateRoot, { recursive: true, force: true });
+  if (priorStateRoot === undefined) delete process.env.PM_SKILL_STATE_DIR;
+  else process.env.PM_SKILL_STATE_DIR = priorStateRoot;
+});
 
 function temporaryDirectory(t, prefix = "pm-backup-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -564,6 +572,10 @@ function assertCheckPayload(payload, file, meta, cwd = repositoryRoot) {
   assert.equal(payload.sha256, sha256(file));
 }
 
+function stateBackupDirectory(projectId, root = testStateRoot) {
+  return join(root, "backups", projectId);
+}
+
 function assertRestorePayload(payload, project, meta, previous) {
   exactKeys(
     payload,
@@ -577,9 +589,19 @@ function assertRestorePayload(payload, project, meta, previous) {
   if (previous === null) {
     assert.equal(payload.previous, null);
   } else {
-    exactKeys(payload.previous, ["dir", "revision"], "restore.previous");
+    exactKeys(
+      payload.previous,
+      ["dir", "revision", "location"],
+      "restore.previous",
+    );
     assert.equal(payload.previous.revision, previous.revision);
-    assert.equal(resolve(payload.previous.dir).startsWith(resolve(project, ".pm", "backups")), true);
+    assert.equal(payload.previous.location, "state");
+    assert.equal(
+      resolve(payload.previous.dir).startsWith(
+        resolve(stateBackupDirectory(meta.projectId)),
+      ),
+      true,
+    );
   }
 }
 
@@ -999,7 +1021,7 @@ test("check and fresh restore preserve backup bytes, all tables, modes, and leav
 
 test("default backup accepts absent optional schemas, creates 0700 backups and a 0600 revisioned file", (t) => {
   const source = basicProject(t, "pm-backup-default-");
-  const backups = join(source.project, ".pm", "backups");
+  const backups = stateBackupDirectory(source.meta.projectId);
   assert.equal(existsSync(backups), false);
   const payload = assertSuccess(
     runBackupCli(["backup", "--project", source.project]),
@@ -1026,8 +1048,8 @@ test("default backup accepts absent optional schemas, creates 0700 backups and a
 
 test("default-name collisions preserve existing bytes and select the first free -3 name", (t) => {
   const source = richProject(t, "pm-backup-collision-");
-  const backups = join(source.project, ".pm", "backups");
-  mkdirSync(backups, { mode: 0o700 });
+  const backups = stateBackupDirectory(source.meta.projectId);
+  mkdirSync(backups, { recursive: true, mode: 0o700 });
   chmodSync(backups, 0o700);
   const baseGuard = Buffer.from("existing base backup must not change");
   const secondGuard = Buffer.from("existing -2 backup must not change");
@@ -1087,8 +1109,11 @@ test("gitIgnored distinguishes visible and ignored default backup paths without 
   const project = join(repository, "project");
   mkdirSync(project);
   const meta = populateRichProject(project);
+  const projectStateRoot = join(project, ".pm", "state");
   const visible = assertSuccess(
-    runBackupCli(["backup", "--project", project], { env: gitEnvironment }),
+    runBackupCli(["backup", "--project", project], {
+      env: { ...gitEnvironment, PM_SKILL_STATE_DIR: projectStateRoot },
+    }),
     ["out", "projectId", "name", "revision", "bytes", "sha256", "gitIgnored"],
     "visible Git backup",
   );
@@ -1102,7 +1127,9 @@ test("gitIgnored distinguishes visible and ignored default backup paths without 
 
   writeFileSync(join(repository, ".gitignore"), "project/.pm/\n");
   const ignored = assertSuccess(
-    runBackupCli(["backup", "--project", project], { env: gitEnvironment }),
+    runBackupCli(["backup", "--project", project], {
+      env: { ...gitEnvironment, PM_SKILL_STATE_DIR: projectStateRoot },
+    }),
     ["out", "projectId", "name", "revision", "bytes", "sha256", "gitIgnored"],
     "ignored Git backup",
   );
@@ -1188,7 +1215,10 @@ test("gitIgnored is not affected by inherited GIT_DIR, GIT_WORK_TREE, or exclude
 
   const payload = assertSuccess(
     runBackupCli(["backup", "--project", project], {
-      env: poisonedEnvironment,
+      env: {
+        ...poisonedEnvironment,
+        PM_SKILL_STATE_DIR: join(project, ".pm", "state"),
+      },
     }),
     ["out", "projectId", "name", "revision", "bytes", "sha256", "gitIgnored"],
     "Git environment-isolated backup",
@@ -1561,12 +1591,7 @@ test("--replace moves a readable same-project WAL group byte-for-byte and restor
     }
     if (POSIX_MODES) assert.equal(fileMode(moved), expected.mode, `${name}: moved mode`);
   }
-  assert.deepEqual(regularFiles(target.project).sort(), [
-    ".pm/backups/" + basename(previousDir) + "/project.sqlite",
-    ".pm/backups/" + basename(previousDir) + "/project.sqlite-shm",
-    ".pm/backups/" + basename(previousDir) + "/project.sqlite-wal",
-    ".pm/project.sqlite",
-  ].sort());
+  assert.deepEqual(regularFiles(target.project), [".pm/project.sqlite"]);
   assert.deepEqual(logicalDatabase(join(previousDir, "project.sqlite")), crashed.logical);
 
   const restoredPath = projectDatabasePath(target.project);
@@ -1619,7 +1644,7 @@ test("--replace accepts an unreadable database, archives every sidecar, reports 
   );
   assertRestorePayload(payload, target.project, source.meta, { revision: null });
   const previousDir = resolve(payload.previous.dir);
-  assertPosixMode(fileMode(join(pm, "backups")), 0o700);
+  assertPosixMode(fileMode(dirname(previousDir)), 0o700);
   assertPosixMode(fileMode(previousDir), 0o700);
   assert.deepEqual(readdirSync(previousDir).sort(), Object.keys(damaged).sort());
   for (const [name, bytes] of Object.entries(damaged)) {
@@ -1635,12 +1660,7 @@ test("--replace accepts an unreadable database, archives every sidecar, reports 
     assert.equal(existsSync(`${restoredPath}${suffix}`), false);
   }
   assert.deepEqual(readFileSync(backup), backupBytes);
-  assert.deepEqual(regularFiles(target.project).sort(), [
-    ...Object.keys(damaged).map(
-      (name) => `.pm/backups/${basename(previousDir)}/${name}`,
-    ),
-    ".pm/project.sqlite",
-  ].sort());
+  assert.deepEqual(regularFiles(target.project), [".pm/project.sqlite"]);
 });
 
 test("--replace refuses a different readable project and removes its validated temporary copy", (t) => {
@@ -1806,7 +1826,10 @@ test("metadata and database symbolic links are INVALID_ARGUMENT and their refere
   copyFileSync(backup, projectDatabasePath(backupsLinked.project));
   const externalBackups = join(root, "external-backups");
   mkdirSync(externalBackups);
-  symlinkSync(externalBackups, join(backupsLinked.project, ".pm", "backups"), "dir");
+  const stateBackups = stateBackupDirectory(source.meta.projectId);
+  rmSync(stateBackups, { recursive: true, force: true });
+  mkdirSync(dirname(stateBackups), { recursive: true });
+  symlinkSync(externalBackups, stateBackups, "dir");
   assertFailure(
     runBackupCli(["backup", "--project", backupsLinked.project]),
     "INVALID_ARGUMENT",

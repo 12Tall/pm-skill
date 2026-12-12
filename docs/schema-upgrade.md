@@ -35,7 +35,7 @@ node $U upgrade --project /绝对路径/我的项目 --out /已有目录/升级�
 | --- | --- |
 | 1 | 工具展示目标版本、影响和恢复方案；**用户明确同意** |
 | 2 | 先关闭CLI、编辑器插件和其它使用该项目的进程；虽有锁保护，主动关闭更容易判断`BUSY`与旧写者 |
-| 3 | 运行`status`，再运行`upgrade`；默认备份在`项目/.pm/backups/` |
+| 3 | 运行`status`，再运行`upgrade`；默认备份在用户状态目录的`backups/<projectId>/` |
 | 4 | 核对单行JSON：`status:"upgraded"`、`from`、`to`、`projectId`、`revision`、`backup` |
 | 5 | 重新打开新版工具并读取项目；升级本身不增加revision、不写项目历史 |
 

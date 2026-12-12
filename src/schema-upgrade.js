@@ -397,7 +397,10 @@ export function readSchemaStatus(projectDir, options = {}) {
 }
 
 export function upgradeProject(projectDir, options = {}) {
-  const { checked, migrations, targetVersion } = checkedConfiguration(options, ["migrations", "out"]);
+  const { checked, migrations, targetVersion } = checkedConfiguration(
+    options,
+    ["migrations", "out", "state"],
+  );
   if (
     Object.hasOwn(checked, "out") &&
     (typeof checked.out !== "string" ||
@@ -455,10 +458,10 @@ export function upgradeProject(projectDir, options = {}) {
     }
 
     try {
-      backup = backupProject(
-        projectDir,
-        Object.hasOwn(checked, "out") ? { out: checked.out } : {},
-      );
+      backup = backupProject(projectDir, {
+        ...(Object.hasOwn(checked, "out") ? { out: checked.out } : {}),
+        ...(Object.hasOwn(checked, "state") ? { state: checked.state } : {}),
+      });
       const checkedBackup = checkBackup(backup.out);
       if (
         checkedBackup.projectId !== initial.projectId ||

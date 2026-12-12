@@ -6,7 +6,7 @@
 flowchart LR
   DB[("项目/.pm/project.sqlite")] -->|backup| B["备份文件"] -->|check| OK{可用?}
   B -->|restore| N[("新数据库")]
-  DB -.->|"restore --replace：移走，不删除"| O["backups/before-restore-…/"]
+  DB -.->|"restore --replace：移走，不删除"| O["用户状态目录/backups/项目ID/before-restore-…/"]
 ```
 
 ```sh
@@ -19,11 +19,22 @@ node $B restore --project /绝对路径/我的项目 --file /路径/备份.sqlit
 | 想要 | 做法 |
 | --- | --- |
 | 换位置 | `backup --out /其它磁盘/plan.sqlite`；目录须已存在，从不覆盖 |
-| 防磁盘故障 | 用`--out`放到另一块磁盘；默认的`.pm/backups/`与原库在一起 |
+| 默认位置 | 用户状态目录的`backups/<projectId>/` |
+| 防磁盘故障 | 用`--out`放到另一块磁盘 |
 | 数据库丢了 | `restore` |
 | 回到旧版本 | 先关闭使用该项目的其它程序，再`restore --replace` |
 | 升级数据库结构 | 见[结构版本升级](schema-upgrade.md)；须用户明确同意并先关闭其它使用者 |
 | 撤销一次`--replace` | 见[撤销](#撤销一次--replace) |
+
+## 状态目录
+
+| 环境 | 根目录 |
+| --- | --- |
+| `PM_SKILL_STATE_DIR`为非空绝对路径 | 该路径 |
+| Windows | `%LOCALAPPDATA%/pm-skill`；无绝对值时用用户目录下的`AppData/Local/pm-skill` |
+| 其它系统 | `$XDG_STATE_HOME/pm-skill`；无绝对值时用`~/.local/state/pm-skill` |
+
+相对或空的覆盖值会被忽略。默认备份文件权限为0600，新建目录权限为0700。
 
 ## 恢复会发生什么
 
@@ -31,15 +42,18 @@ node $B restore --project /绝对路径/我的项目 --file /路径/备份.sqlit
 | --- | --- |
 | 没有数据库 | 用备份建立 |
 | 已有数据库，没加`--replace` | `ALREADY_INITIALIZED`，不改动 |
-| `--replace`，同一项目 | 旧库整组移到`.pm/backups/before-restore-<时间>/`，再放入备份 |
+| `--replace`，同一项目 | 旧库整组移到状态目录的`before-restore-<时间>/`，再放入备份 |
 | `--replace`，旧库已损坏 | 同上，`previous.revision`为`null` |
+| 状态目录与`.pm/`跨设备 | 归档回退到`.pm/backups/before-restore-<时间>/` |
 | `--replace`，另一个项目 | `PROJECT_MISMATCH`，不改动 |
 
 备份之后的计划改动不在恢复后的库里；运行配置的确认也回到备份当时，恢复后先`cli.js show`核对。
 
 ## 撤销一次`--replace`
 
-旧库在输出的`previous.dir`里，可能带`-wal`，不能直接当备份用；复制到一个空目录再备份：
+旧库在`previous.dir`里。`previous.location`说明归档在`state`还是`project`。
+
+归档可能带`-wal`，不能直接当备份用；复制到一个空目录再备份：
 
 ```sh
 mkdir -p /新的空目录/.pm

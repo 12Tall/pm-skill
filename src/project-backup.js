@@ -30,6 +30,10 @@ import { ensureDocumentExtension } from "./document-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
 import { ensureLedgerExtension } from "./ledger.js";
 import { sameFileIdentity } from "./file-identity.js";
+import {
+  ensurePrivateDirectoryTree,
+  projectBackupDir,
+} from "./state-dir.js";
 
 const PROJECT_SCHEMA_VERSION = 1;
 const RUNTIME_SCHEMA_VERSION = 1;
@@ -1170,6 +1174,62 @@ function acquireExclusiveLock(entry) {
   };
 }
 
+function sourceProjectId(path) {
+  let db;
+  try {
+    db = new DatabaseSync(path, { readOnly: true });
+    db.exec("PRAGMA query_only = ON");
+    db.exec("PRAGMA busy_timeout = 5000");
+    const row = db
+      .prepare("SELECT project_id FROM pm_project_meta WHERE id = 1")
+      .get();
+    if (!row || typeof row.project_id !== "string" || row.project_id.length === 0) {
+      throw codedError("NOT_INITIALIZED", "project database is not initialized");
+    }
+    return row.project_id;
+  } catch (error) {
+    if (isBusy(error)) throw codedError("BUSY", "project database remained busy");
+    if (OWN_CODES.has(error?.code)) throw error;
+    throw codedError("NOT_INITIALIZED", "project database is not initialized");
+  } finally {
+    if (db) {
+      try {
+        db.close();
+      } catch {
+        // Preserve the project identity result or original failure.
+      }
+    }
+  }
+}
+
+function deviceOf(path, lookup) {
+  try {
+    const device = lookup(path);
+    if (device === undefined || device === null) throw new Error("missing device");
+    return device;
+  } catch {
+    throw invalid("archive device could not be inspected");
+  }
+}
+
+function restoreArchiveParent(layout, projectId, options) {
+  const stateDirectory = ensurePrivateDirectoryTree(
+    projectBackupDir(projectId, options.state),
+  );
+  const lookup = options.deviceLookup ?? ((path) => statSync(path).dev);
+  if (typeof lookup !== "function") throw invalid("deviceLookup must be a function");
+  if (deviceOf(stateDirectory, lookup) === deviceOf(layout.pmDir, lookup)) {
+    return { directory: stateDirectory, location: "state" };
+  }
+  return {
+    directory: ensurePrivateDirectory(
+      join(layout.pmDir, "backups"),
+      "backup directory",
+    ),
+    location: "project",
+  };
+}
+
 function createArchiveDirectory(backupsDir) {
   const stem = `before-restore-${utcStamp()}`;
   for (let index = 1; index <= 10_000; index += 1) {
@@ -1269,7 +1329,7 @@ export function checkBackup(file) {
 }
 
 export function backupProject(projectDir, options = {}) {
-  const checkedOptions = plainOptions(options, ["out"], "backup options");
+  const checkedOptions = plainOptions(options, ["out", "state"], "backup options");
   const layout = projectLayout(projectDir);
   if (lstatOrNull(layout.pmDir) === null || lstatOrNull(layout.dbPath) === null) {
     throw codedError("NOT_INITIALIZED", "project database is not initialized");
@@ -1277,6 +1337,7 @@ export function backupProject(projectDir, options = {}) {
 
   let target = null;
   let directory;
+  let expectedProjectId = null;
   if (Object.hasOwn(checkedOptions, "out")) {
     target = resolve(process.cwd(), exactPath(checkedOptions.out, "out"));
     directory = requireExistingParent(target);
@@ -1285,9 +1346,9 @@ export function backupProject(projectDir, options = {}) {
       throw invalid("output path has an active database sidecar");
     }
   } else {
-    directory = ensurePrivateDirectory(
-      join(layout.pmDir, "backups"),
-      "backup directory",
+    expectedProjectId = sourceProjectId(layout.dbPath);
+    directory = ensurePrivateDirectoryTree(
+      projectBackupDir(expectedProjectId, checkedOptions.state),
     );
   }
 
@@ -1295,6 +1356,12 @@ export function backupProject(projectDir, options = {}) {
   let metadata;
   try {
     metadata = inspectBackup(temporary.path);
+    if (
+      expectedProjectId !== null &&
+      metadata.projectId !== expectedProjectId
+    ) {
+      throw invalid("project identity changed while it was being backed up");
+    }
     syncOwnedFile(temporary, "backup temporary database could not be synced");
     const out = target
       ? publishExplicitBackup(temporary, target)
@@ -1315,7 +1382,11 @@ export function backupProject(projectDir, options = {}) {
 }
 
 export function restoreProject(projectDir, file, options = {}) {
-  const checkedOptions = plainOptions(options, ["replace"], "restore options");
+  const checkedOptions = plainOptions(
+    options,
+    ["replace", "state", "deviceLookup"],
+    "restore options",
+  );
   const replace = Object.hasOwn(checkedOptions, "replace")
     ? checkedOptions.replace
     : false;
@@ -1371,11 +1442,12 @@ export function restoreProject(projectDir, file, options = {}) {
           throw invalid("existing database identity changed while it was locked");
         }
       }
-      const backupsDir = ensurePrivateDirectory(
-        join(layout.pmDir, "backups"),
-        "backup directory",
+      const archiveParent = restoreArchiveParent(
+        layout,
+        backup.projectId,
+        checkedOptions,
       );
-      archiveDirectory = createArchiveDirectory(backupsDir);
+      archiveDirectory = createArchiveDirectory(archiveParent.directory);
       // Windows 上 SQLite 打开的文件无法删除：归档前释放本进程的锁连接。
       // 其它进程若仍打开该库，删除会失败并回滚，由系统保证无其它使用者。
       if (process.platform === "win32") {
@@ -1386,6 +1458,7 @@ export function restoreProject(projectDir, file, options = {}) {
       previous = {
         dir: archiveDirectory.path,
         revision: identity.revision,
+        location: archiveParent.location,
       };
     }
 

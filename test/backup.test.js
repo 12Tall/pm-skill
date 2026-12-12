@@ -29,6 +29,15 @@ import {
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
 import { RuntimeStore } from "../src/store.js";
 
+const priorStateRoot = process.env.PM_SKILL_STATE_DIR;
+const testStateRoot = mkdtempSync(join(tmpdir(), "pm-backup-state-"));
+process.env.PM_SKILL_STATE_DIR = testStateRoot;
+process.on("exit", () => {
+  rmSync(testStateRoot, { recursive: true, force: true });
+  if (priorStateRoot === undefined) delete process.env.PM_SKILL_STATE_DIR;
+  else process.env.PM_SKILL_STATE_DIR = priorStateRoot;
+});
+
 const WINDOWS_RESTORE_LOCK_SKIP = process.platform === "win32" ? "Windows releases the restore lock before archiving (SQLite-open files cannot be deleted); a concurrent writer makes restore roll back instead of blocking" : false;
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -57,6 +66,18 @@ function hashFile(path) {
 
 function mode(path) {
   return lstatSync(path).mode & 0o777;
+}
+
+function stateBackupDirectory(project) {
+  const db = new DatabaseSync(projectDatabasePath(project), { readOnly: true });
+  try {
+    const projectId = db
+      .prepare("SELECT project_id FROM pm_project_meta WHERE id = 1")
+      .get().project_id;
+    return join(testStateRoot, "backups", projectId);
+  } finally {
+    db.close();
+  }
 }
 
 function runtimeConfig() {
@@ -377,7 +398,7 @@ test("consistent backup captures WAL, workload, runtime, and unrelated tables wi
   assert.equal(result.bytes, lstatSync(result.out).size);
   assert.equal(result.sha256, hashFile(result.out));
   assertPosixMode(mode(result.out), 0o600);
-  assertPosixMode(mode(join(project, ".pm", "backups")), 0o700);
+  assertPosixMode(mode(dirname(result.out)), 0o700);
 
   const checked = checkBackup(result.out);
   assert.deepEqual(checked, {
@@ -412,7 +433,7 @@ test("consistent backup captures WAL, workload, runtime, and unrelated tables wi
   assert.deepEqual(afterStore.history(), beforeHistory);
   afterStore.close();
   assert.deepEqual(
-    readdirSync(join(project, ".pm", "backups")).filter((name) => name.includes("backup-tmp")),
+    readdirSync(dirname(result.out)).filter((name) => name.includes("backup-tmp")),
     [],
   );
 });
@@ -587,6 +608,7 @@ test("--replace archives the complete old group and restores the selected snapsh
   const restored = restoreProject(project, backup.out, { replace: true });
   assert.equal(restored.revision, 2);
   assert.deepEqual(restored.previous.revision, 3);
+  assert.equal(restored.previous.location, "state");
   assertPosixMode(mode(restored.previous.dir), 0o700);
   assert.equal(hashFile(backup.out), backupHash);
   assert.equal(existsSync(`${dbPath}-wal`), false);
@@ -659,7 +681,7 @@ test("replace reports BUSY for external DELETE and WAL writers without leaving r
           ),
           [],
         );
-        const backupsDir = join(project, ".pm", "backups");
+        const backupsDir = stateBackupDirectory(project);
         assert.equal(
           existsSync(backupsDir)
             ? readdirSync(backupsDir).some((name) =>
@@ -763,7 +785,7 @@ test("replace compares project identity only after obtaining the exclusive lock"
     ),
     [],
   );
-  const backupsDir = join(project, ".pm", "backups");
+  const backupsDir = stateBackupDirectory(project);
   assert.equal(
     existsSync(backupsDir)
       ? readdirSync(backupsDir).some((name) =>
@@ -943,7 +965,7 @@ test("replace moves the old group back without overwriting after publication fai
   const backupHash = hashFile(backup.out);
   const before = groupSnapshot(project, { includeShm: false });
   const dbPath = projectDatabasePath(project);
-  const backupsDir = join(project, ".pm", "backups");
+  const backupsDir = stateBackupDirectory(project);
   const originalLinkSync = fs.linkSync;
   let observedMovedGroup = false;
   let failed = false;
@@ -1048,7 +1070,7 @@ test("replace rejects a different project without moving or changing either copy
   );
   assert.deepEqual(groupSnapshot(second.project), before);
   assert.equal(hashFile(backup.out), backupHash);
-  const backups = join(second.project, ".pm", "backups");
+  const backups = stateBackupDirectory(second.project);
   assert.equal(
     existsSync(backups)
       ? readdirSync(backups).some((name) => name.startsWith("before-restore-"))
@@ -1104,7 +1126,9 @@ test("unsafe metadata, backup directory, database, and backup symlinks are rejec
 
   const backupsTarget = join(source.root, "backups-target");
   mkdirSync(backupsTarget);
-  symlinkSync(backupsTarget, join(source.project, ".pm", "backups"), "dir");
+  const stateDirectory = stateBackupDirectory(source.project);
+  mkdirSync(dirname(stateDirectory), { recursive: true });
+  symlinkSync(backupsTarget, stateDirectory, "dir");
   assert.throws(() => backupProject(source.project), expectCode("INVALID_ARGUMENT"));
 
   const linkedDbProject = join(source.root, "linked-db-project");
@@ -1185,7 +1209,9 @@ test("backup reports Git ignore status with the reviewed Git environment and fsm
   syncBuiltinESMExports();
 
   try {
-    const ignored = backupProject(project);
+    const ignored = backupProject(project, {
+      state: { env: { PM_SKILL_STATE_DIR: join(project, ".pm", "state") } },
+    });
     assert.equal(ignored.gitIgnored, true);
     const visible = backupProject(project, {
       out: join(repository, "visible.sqlite"),

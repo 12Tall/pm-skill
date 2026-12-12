@@ -29,6 +29,14 @@ const schemaUpgradeCliPath = fileURLToPath(
   new URL("../src/schema-upgrade-cli.js", import.meta.url),
 );
 const backupCliPath = fileURLToPath(new URL("../src/backup-cli.js", import.meta.url));
+const priorStateRoot = process.env.PM_SKILL_STATE_DIR;
+const testStateRoot = mkdtempSync(join(tmpdir(), "pm-schema-acceptance-state-"));
+process.env.PM_SKILL_STATE_DIR = testStateRoot;
+process.on("exit", () => {
+  rmSync(testStateRoot, { recursive: true, force: true });
+  if (priorStateRoot === undefined) delete process.env.PM_SKILL_STATE_DIR;
+  else process.env.PM_SKILL_STATE_DIR = priorStateRoot;
+});
 
 async function loadUpgrade() {
   return import(schemaUpgradeUrl.href);
@@ -232,6 +240,10 @@ function captureError(operation) {
 
 function sha256(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function stateBackupDirectory(projectId) {
+  return join(testStateRoot, "backups", projectId);
 }
 
 function parseSingleJsonLine(text, label) {
@@ -980,7 +992,7 @@ test("SIGKILL during up leaves SQLite recoverable at v1 and retains the pre-upgr
   const child = spawnUpgradeWorker(t, project.project, marker, 60_000);
   try {
     await waitForFile(marker);
-    const backupsDir = join(project.project, ".pm", "backups");
+    const backupsDir = stateBackupDirectory(project.metadata.projectId);
     assert.equal(existsSync(backupsDir), true);
     const backups = readdirSync(backupsDir).filter((name) => name.endsWith(".sqlite"));
     assert.equal(backups.length, 1);
@@ -1017,7 +1029,9 @@ test("two simultaneous upgrades serialize: one upgrades, the other returns curre
       payloads.map((payload) => payload.result.status).sort(),
       ["current", "upgraded"],
     );
-    const backups = readdirSync(join(project.project, ".pm", "backups")).filter((name) => name.endsWith(".sqlite"));
+    const backups = readdirSync(
+      stateBackupDirectory(project.metadata.projectId),
+    ).filter((name) => name.endsWith(".sqlite"));
     assert.equal(backups.length, 1);
     assert.equal(projectMetadata(project.dbPath).version, 2);
     assertExclusiveAvailable(project.dbPath);
