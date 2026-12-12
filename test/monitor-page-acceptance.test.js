@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -110,7 +111,7 @@ class FakeNode {
     this.tagName = String(tagName).toUpperCase();
     this.ownerDocument = ownerDocument;
     this.parentNode = null;
-    this.children = [];
+    this._kids = [];
     this.attributes = new Map();
     this.listeners = new Map();
     this._text = "";
@@ -135,16 +136,23 @@ class FakeNode {
   set id(value) { this.setAttribute("id", value); }
   get className() { return this.getAttribute("class") ?? ""; }
   set className(value) { this.setAttribute("class", value); }
-  get firstChild() { return this.children[0] ?? null; }
+  // Like a real HTMLCollection: indexable, iterable, length and item(), but no array methods.
+  get children() {
+    const kids = this._kids;
+    const collection = { length: kids.length, item: (index) => kids[index] ?? null, [Symbol.iterator]: () => kids[Symbol.iterator]() };
+    kids.forEach((kid, index) => { collection[index] = kid; });
+    return Object.freeze(collection);
+  }
+  get firstChild() { return this._kids[0] ?? null; }
   get nextSibling() {
     if (!this.parentNode) return null;
-    return this.parentNode.children[this.parentNode.children.indexOf(this) + 1] ?? null;
+    return this.parentNode._kids[this.parentNode._kids.indexOf(this) + 1] ?? null;
   }
-  get textContent() { return this._text + this.children.map((child) => child.textContent).join(""); }
+  get textContent() { return this._text + this._kids.map((child) => child.textContent).join(""); }
   set textContent(value) {
     this._text = String(value ?? "");
-    for (const child of this.children) child.parentNode = null;
-    this.children = [];
+    for (const child of this._kids) child.parentNode = null;
+    this._kids = [];
   }
   setAttribute(name, value) {
     this.attributes.set(String(name), String(value));
@@ -168,24 +176,24 @@ class FakeNode {
     }
     if (node.parentNode) node.parentNode.removeChild(node);
     node.parentNode = this;
-    this.children.push(node);
+    this._kids.push(node);
     if (this.isConnected) this.ownerDocument.mutations.appends += 1;
     return node;
   }
   insertBefore(node, reference) {
     if (reference === null) return this.appendChild(node);
     if (node.parentNode) node.parentNode.removeChild(node);
-    const index = this.children.indexOf(reference);
+    const index = this._kids.indexOf(reference);
     if (index < 0) throw new Error("reference is not a child");
     node.parentNode = this;
-    this.children.splice(index, 0, node);
+    this._kids.splice(index, 0, node);
     if (this.isConnected) this.ownerDocument.mutations.appends += 1;
     return node;
   }
   removeChild(node) {
-    const index = this.children.indexOf(node);
+    const index = this._kids.indexOf(node);
     if (index < 0) throw new Error("node is not a child");
-    this.children.splice(index, 1);
+    this._kids.splice(index, 1);
     node.parentNode = null;
     if (this.isConnected) this.ownerDocument.mutations.removals += 1;
     return node;
@@ -223,7 +231,7 @@ class FakeNode {
     const selectors = selector.split(",").map((item) => item.trim());
     const result = [];
     const visit = (node) => {
-      for (const child of node.children) {
+      for (const child of node._kids) {
         if (selectors.some((item) => matchesSelector(child, item))) result.push(child);
         visit(child);
       }
@@ -484,15 +492,15 @@ test("U8 calls sorting toggles aria-sort; search filters and reports counts", as
   const header = table.querySelectorAll("th").find((node) => node.textContent.includes("时间"));
   assert.equal(header.getAttribute("aria-sort"), "descending");
   const body = table.querySelector("tbody");
-  const before = body.children.map((row) => row.textContent);
+  const before = Array.from(body.children).map((row) => row.textContent);
   header.dispatch("click");
   assert.equal(header.getAttribute("aria-sort"), "ascending");
-  assert.deepEqual(body.children.map((row) => row.textContent), [...before].reverse());
+  assert.deepEqual(Array.from(body.children).map((row) => row.textContent), [...before].reverse());
   const search = panel.querySelector('input[type="search"]');
   assert.ok(search);
   search.value = "ALPHA";
   search.dispatch("input");
-  const visible = body.children.filter((row) => !row.hidden);
+  const visible = Array.from(body.children).filter((row) => !row.hidden);
   assert.equal(visible.length, 1);
   assert.match(panel.textContent, /显示 1 \/ 2/u);
 });
@@ -558,4 +566,109 @@ test("relative times refresh on every tick even when the data is unchanged", asy
   assert.equal(rowWithText(app.document, "alpha"), row, "the row is kept");
   assert.equal(timeCell.textContent.trim(), "10分钟前");
   assert.deepEqual(app.document.mutations, { appends: 0, removals: 0 }, "only text changes");
+});
+
+// ---- Round-1 review regressions (main agent) ----
+
+function payloadWith(overrides) {
+  return (route) => {
+    for (const [prefix, value] of Object.entries(overrides)) {
+      if (route.startsWith(prefix)) return typeof value === "function" ? value() : value;
+    }
+    return defaultPayload(route);
+  };
+}
+
+test("R1 a cached row filtered out by search can be dropped on the next refresh without array methods", async () => {
+  let calls = { calls: [
+    { id: 1, ts: "2026-12-12T11:59:00.000Z", client: "c", tool: "alpha", project: "/one", ok: 1, duration_ms: 1, args_excerpt: "a", result_excerpt: "b" },
+  ] };
+  const app = await runApp({ hash: "#calls", payload: payloadWith({ "/api/calls": () => calls }) });
+  const search = app.document.getElementById("calls-search");
+  search.value = "alpha";
+  search.dispatch("input");
+  calls = { calls: [
+    { id: 2, ts: "2026-12-12T11:59:30.000Z", client: "c", tool: "beta", project: "/two", ok: 1, duration_ms: 1, args_excerpt: "c", result_excerpt: "d" },
+    ...calls.calls,
+  ] };
+  await app.tick();
+  calls = { calls: calls.calls.filter((call) => call.id !== 2) };
+  await app.tick();
+  assert.equal(app.document.getElementById("error").hidden, true, app.document.getElementById("error").textContent);
+  assert.equal(rowWithText(app.document, "beta"), undefined);
+});
+
+test("R3 chart bars never intercept pointer events meant for the hit area", async () => {
+  const page = await import(PAGE_URL);
+  assert.match(page.APP_CSS, /\.chart-bar\{[^}]*pointer-events:\s*none/u);
+});
+
+test("R4 opened details nested inside a conversation call stay open when the row is rebuilt", async () => {
+  let result = "first";
+  const turns = () => ({ turns: [{ host: "pi", sessionId: "s", file: "/f.jsonl", project: "/p", ts: "2026-12-12T11:59:00.000Z", sidechain: false, userText: "hi",
+    calls: [{ kind: "mcp", tool: "pm_brief", input: "in", result, isError: false, ts: "2026-12-12T11:59:00.000Z" }] }], skipped: [] });
+  const app = await runApp({ hash: "#conversations", payload: payloadWith({ "/api/conversations": turns }) });
+  const row = rowWithText(app.document, "pm_brief");
+  const inputDetails = row.querySelectorAll("details").find((node) => node.querySelector("summary")?.textContent.includes("输入"));
+  assert.ok(inputDetails);
+  inputDetails.open = true;
+  result = "second";
+  await app.tick();
+  const again = rowWithText(app.document, "pm_brief");
+  const reopened = again.querySelectorAll("details").find((node) => node.querySelector("summary")?.textContent.includes("输入"));
+  assert.equal(reopened.open, true);
+  assert.ok(again.textContent.includes("second"));
+});
+
+test("R5 an opened chart data table stays open when the trends change", async () => {
+  let calls = 1;
+  const trends = () => ({ window: "24h", bucketMs: 3600000, buckets: [{ start: "2026-12-12T11:00:00.000Z", calls, callsFailed: 0, runs: 0, runsFailed: 0, cost: 0 }] });
+  const app = await runApp({ hash: "#overview", payload: payloadWith({ "/api/trends": trends }) });
+  const tables = () => app.document.querySelectorAll("details").filter((node) => node.querySelector("summary")?.textContent.includes("数据表"));
+  assert.equal(tables().length, 3);
+  tables()[0].open = true;
+  calls = 2;
+  await app.tick();
+  assert.equal(tables()[0].open, true);
+  assert.ok(tables()[0].textContent.includes("2"));
+});
+
+test("R6 the overview counts every conversation turn in range, not just the listed ones", async () => {
+  const turns = Array.from({ length: 50 }, (_, index) => ({ host: "pi", sessionId: "s", file: `/f${index}.jsonl`, project: "/p",
+    ts: new Date(Date.UTC(2026, 11, 12, 11, 0, index)).toISOString(), sidechain: false, userText: "u", calls: [] }));
+  const app = await runApp({ hash: "#overview", payload: payloadWith({ "/api/conversations": { turns, skipped: [], total: 51 } }) });
+  const card = app.document.querySelectorAll(".tile").find((node) => node.textContent.includes("对话轮"));
+  assert.ok(card.textContent.includes("51"), card.textContent);
+});
+
+test("R6 scanConversations reports the total before the limit", async (t) => {
+  const { scanConversations } = await import("../src/transcripts.js");
+  const base = mkdtempSync(path.join(os.tmpdir(), "pm-total-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const directory = path.join(base, "claude", "project");
+  mkdirSync(directory, { recursive: true });
+  const records = [];
+  for (let index = 0; index < 3; index += 1) {
+    const ts = new Date(Date.UTC(2026, 11, 12, 10, index)).toISOString();
+    records.push({ type: "user", timestamp: ts, sessionId: "s", cwd: "/w", message: { content: `q${index}` } });
+    records.push({ type: "assistant", timestamp: ts, sessionId: "s", cwd: "/w", message: { content: [{ type: "tool_use", id: `t${index}`, name: "mcp__pm-skill__pm_brief", input: {} }] } });
+  }
+  writeFileSync(path.join(directory, "s.jsonl"), records.map((record) => JSON.stringify(record)).join("\n") + "\n");
+  const result = await scanConversations({ roots: { claudeCode: path.join(base, "claude") }, limit: 1 });
+  assert.equal(result.turns.length, 1);
+  assert.equal(result.total, 3);
+});
+
+test("R8 search is re-applied when a row's relative time text changes", async () => {
+  const clock = { now: Date.parse("2026-12-12T11:59:55.000Z") };
+  const app = await runApp({ hash: "#calls", clock });
+  const search = app.document.getElementById("calls-search");
+  search.value = "55秒前";
+  search.dispatch("input");
+  const row = rowWithText(app.document, "alpha");
+  assert.equal(row.hidden, false);
+  clock.now += 10_000;
+  await app.tick();
+  assert.equal(row.hidden, true, "the row no longer matches the search text");
+  assert.ok(app.document.getElementById("calls-count").textContent.includes("0 / 1"));
 });

@@ -139,8 +139,15 @@ export function readTrends(path, windowName = "24h", nowMs = Date.now()) {
     bucketMs = 24 * 60 * 60 * 1000;
     if (times.length === 0) starts = [];
     else {
-      const first = floorUtcDay(Math.min(...times));
-      const last = floorUtcDay(Math.max(...times));
+      // A loop, not Math.min(...times): spreading 100k+ values throws RangeError.
+      let minimum = Infinity;
+      let maximum = -Infinity;
+      for (const time of times) {
+        if (time < minimum) minimum = time;
+        if (time > maximum) maximum = time;
+      }
+      const first = floorUtcDay(minimum);
+      const last = floorUtcDay(maximum);
       const count = Math.min(90, Math.floor((last - first) / bucketMs) + 1);
       const start = last - (count - 1) * bucketMs;
       starts = Array.from({ length: count }, (_, index) => start + index * bucketMs);

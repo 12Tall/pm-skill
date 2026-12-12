@@ -132,13 +132,37 @@ function browserApp() {
     attr(node, "data-ts", iso ?? "");
     return node;
   }
-  // Relative times age even when the data does not change: update only the text that differs.
-  function refreshTimes(nowMs) {
-    for (const node of document.querySelectorAll("[data-ts]")) {
-      const text = formatRelative(node.getAttribute("data-ts"), nowMs);
-      if (node.textContent !== text) node.textContent = text;
+  // Open <details> are keyed by summary label and occurrence, at any depth, so rebuilds keep them open.
+  function openDetailKeys(root) {
+    const seen = new Map(); const open = new Set();
+    for (const node of root.querySelectorAll("details")) {
+      const label = node.querySelector("summary")?.textContent ?? ""; const index = seen.get(label) ?? 0; seen.set(label, index + 1);
+      if (node.open) open.add(`${label}#${index}`);
+    }
+    return open;
+  }
+  function restoreOpenDetails(root, open) {
+    if (open.size === 0) return;
+    const seen = new Map();
+    for (const node of root.querySelectorAll("details")) {
+      const label = node.querySelector("summary")?.textContent ?? ""; const index = seen.get(label) ?? 0; seen.set(label, index + 1);
+      if (open.has(`${label}#${index}`)) node.open = true;
     }
   }
+  // Relative times age even when the data does not change: update only the text that differs,
+  // then re-apply any active search, since it matches the visible text.
+  function refreshTimes(nowMs) {
+    let changed = false;
+    for (const node of document.querySelectorAll("[data-ts]")) {
+      const text = formatRelative(node.getAttribute("data-ts"), nowMs);
+      if (node.textContent !== text) { node.textContent = text; changed = true; }
+    }
+    if (!changed) return;
+    for (const section of ["calls", "runs", "conversations"]) {
+      if (String(byId(`${section}-search`)?.value ?? "").trim() !== "") updateRows(section, state.payloads[section] ?? [], builderFor(section), false);
+    }
+  }
+  function builderFor(section) { return section === "calls" ? buildCall : section === "runs" ? buildRun : buildConversation; }
   function rowText(row) {
     const parts = [];
     const visit = (node) => {
@@ -186,7 +210,7 @@ function browserApp() {
     const keys = new Set(items.map((item) => rowKey(section, item)));
     for (const [key, row] of map) {
       if (keys.has(key)) continue;
-      if (row.parentNode === body || (body.children ?? []).includes(row)) body.removeChild(row);
+      if (row.parentNode === body) body.removeChild(row);
       map.delete(key);
     }
     for (const item of items) {
@@ -199,15 +223,11 @@ function browserApp() {
         row.__rowKey = key;
         map.set(key, row);
       } else if (force && row.__payloadSignature !== itemSignature) {
-        const open = new Set(Array.from(row.children ?? []).flatMap((node) => Array.from(node.children ?? []))
-          .filter((node) => node.name === "details" || node.tagName === "DETAILS")
-          .filter((node) => node.open).map((node) => node.children?.[0]?.textContent));
+        const open = openDetailKeys(row);
         clear(row);
         const replacement = buildRow(item);
         for (const child of Array.from(replacement.children ?? [])) row.append(child);
-        for (const node of Array.from(row.children ?? []).flatMap((child) => Array.from(child.children ?? []))) {
-          if (open.has(node.children?.[0]?.textContent)) node.open = true;
-        }
+        restoreOpenDetails(row, open);
         row.__payloadSignature = itemSignature;
       }
     }
@@ -263,14 +283,14 @@ function browserApp() {
     return link;
   }
   function renderOverview(summary, runs, conversations) {
-    const payload = { summary, runSummary: runs.summary, turns: conversations.turns };
+    const payload = { summary, runSummary: runs.summary, turns: conversations.turns, total: conversations.total };
     if (state.signatures.overview === signature(payload)) return;
     state.signatures.overview = signature(payload);
     const cards = byId("overview-cards"); clear(cards);
     cards.append(
       card("MCP调用", summary.total, `失败 ${summary.failed}`, "calls"),
       card("无头派工", runs.summary.total, `失败 ${runs.summary.failed}`, "runs"),
-      card("对话轮", conversations.turns.length, "所选范围", "conversations"),
+      card("对话轮", Number.isSafeInteger(conversations.total) ? conversations.total : conversations.turns.length, "所选范围", "conversations"),
       card("费用", formatCost(runs.summary.cost), "派工合计", "runs"),
     );
   }
@@ -331,13 +351,13 @@ function browserApp() {
   }
   function renderTrends(payload) {
     if (!payload || state.signatures.trends === signature(payload)) return;
-    state.signatures.trends = signature(payload); const charts = byId("charts"); clear(charts);
+    state.signatures.trends = signature(payload); const charts = byId("charts"); const open = openDetailKeys(charts); clear(charts);
     const cards = [
       buildChart(bucketTitle("MCP调用", payload.bucketMs), payload.buckets, "calls", payload.window, String),
       buildChart(bucketTitle("无头派工", payload.bucketMs), payload.buckets, "runs", payload.window, String),
       buildChart(bucketTitle("费用", payload.bucketMs), payload.buckets, "cost", payload.window, formatCost),
     ];
-    charts.append(...cards); state.trendCharts = cards.map((card) => card.__chart); redrawTrendCharts(true);
+    charts.append(...cards); restoreOpenDetails(charts, open); state.trendCharts = cards.map((card) => card.__chart); redrawTrendCharts(true);
   }
   async function getJson(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" } });
@@ -426,4 +446,4 @@ const helperSource = [sinceForWindow, formatLocalTime, formatRelative, formatDur
   .map((helper) => helper.toString()).join("\n");
 export const APP_JS = `"use strict";\n${helperSource}\n(${browserApp.toString()})();\n`;
 
-export const APP_CSS = `:root{color-scheme:light dark;--surface:#fff;--surface-soft:#edf3fa;--text:#17202a;--muted:#667085;--border:#d7dde5;--series-1:#257de0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;background:#f5f7fa;color:var(--text)}*{box-sizing:border-box}body{margin:0}header,nav,main,#error{width:min(1180px,calc(100% - 32px));margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 0 12px}h1,h2,h3{margin:0}h1{font-size:1.6rem}h2{font-size:1.15rem}h3{font-size:1rem}.status,.section-head,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.section-head{justify-content:space-between;margin-bottom:12px}#error{padding:10px 12px;border:1px solid #dc3c3d;border-radius:8px;color:#9b1c1c;font-weight:600}nav{display:flex;gap:4px;border-bottom:1px solid var(--border)}nav button{border-bottom-left-radius:0;border-bottom-right-radius:0}nav button[aria-selected="true"]{font-weight:700;border-bottom-color:var(--surface)}main{padding-bottom:48px}section{margin-top:18px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}button,input,select{font:inherit;padding:6px 9px;border:1px solid #aab4c0;border-radius:6px;background:inherit;color:inherit}.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;padding:14px;border-radius:8px;background:var(--surface-soft);border:0;color:inherit;text-align:left;text-decoration:none}.tile strong{font-size:clamp(1.25rem,3vw,2rem);font-variant-numeric:tabular-nums}.tile small{color:var(--muted)}.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.chart-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px}.chart-scale,.chart-x-labels{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.chart-scale{margin-top:8px}.chart-plot{position:relative}.chart-card svg{display:block;width:100%;height:140px;overflow:hidden}.chart-x-labels{display:flex;justify-content:space-between}.chart-tooltip{position:absolute;z-index:1;top:8px;left:50%;min-width:9rem;padding:6px 8px;transform:translateX(-50%);border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 2px 8px rgb(0 0 0 / .18);pointer-events:none}.chart-tooltip strong,.chart-tooltip span{display:block}.grid{stroke:var(--border);stroke-width:1}.chart-bar{fill:var(--series-1)}.chart-hit{fill:transparent}.chart-empty{text-align:center}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{white-space:nowrap}th[role="button"]{cursor:pointer}.numeric{text-align:right;font-variant-numeric:tabular-nums}.status-good{color:#0aac23;font-weight:700}.status-critical{color:#dc3c3d;font-weight:700}details{max-width:34rem}summary{cursor:pointer}pre{margin:6px 0;padding:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:var(--surface-soft)}.call+.call{margin-top:10px}.empty{color:var(--muted)}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{--surface:#171c21;--surface-soft:#222a32;--text:#e7edf3;--muted:#aeb8c4;--border:#35404b;--series-1:#338ced;background:#101418}.status-good{color:#40d35a}.status-critical,#error{color:#ff8f86}}@media(max-width:800px){.charts{grid-template-columns:1fr}}@media(max-width:600px){header,nav,main,#error{width:min(100% - 20px,1180px)}header{align-items:flex-start;flex-direction:column}section{padding:12px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:720px}}`;
+export const APP_CSS = `:root{color-scheme:light dark;--surface:#fff;--surface-soft:#edf3fa;--text:#17202a;--muted:#667085;--border:#d7dde5;--series-1:#257de0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;background:#f5f7fa;color:var(--text)}*{box-sizing:border-box}body{margin:0}header,nav,main,#error{width:min(1180px,calc(100% - 32px));margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 0 12px}h1,h2,h3{margin:0}h1{font-size:1.6rem}h2{font-size:1.15rem}h3{font-size:1rem}.status,.section-head,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.section-head{justify-content:space-between;margin-bottom:12px}#error{padding:10px 12px;border:1px solid #dc3c3d;border-radius:8px;color:#9b1c1c;font-weight:600}nav{display:flex;gap:4px;border-bottom:1px solid var(--border)}nav button{border-bottom-left-radius:0;border-bottom-right-radius:0}nav button[aria-selected="true"]{font-weight:700;border-bottom-color:var(--surface)}main{padding-bottom:48px}section{margin-top:18px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}button,input,select{font:inherit;padding:6px 9px;border:1px solid #aab4c0;border-radius:6px;background:inherit;color:inherit}.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;padding:14px;border-radius:8px;background:var(--surface-soft);border:0;color:inherit;text-align:left;text-decoration:none}.tile strong{font-size:clamp(1.25rem,3vw,2rem);font-variant-numeric:tabular-nums}.tile small{color:var(--muted)}.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.chart-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px}.chart-scale,.chart-x-labels{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.chart-scale{margin-top:8px}.chart-plot{position:relative}.chart-card svg{display:block;width:100%;height:140px;overflow:hidden}.chart-x-labels{display:flex;justify-content:space-between}.chart-tooltip{position:absolute;z-index:1;top:8px;left:50%;min-width:9rem;padding:6px 8px;transform:translateX(-50%);border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 2px 8px rgb(0 0 0 / .18);pointer-events:none}.chart-tooltip strong,.chart-tooltip span{display:block}.grid{stroke:var(--border);stroke-width:1}.chart-bar{fill:var(--series-1);pointer-events:none}.chart-hit{fill:transparent}.chart-empty{text-align:center}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{white-space:nowrap}th[role="button"]{cursor:pointer}.numeric{text-align:right;font-variant-numeric:tabular-nums}.status-good{color:#0aac23;font-weight:700}.status-critical{color:#dc3c3d;font-weight:700}details{max-width:34rem}summary{cursor:pointer}pre{margin:6px 0;padding:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:var(--surface-soft)}.call+.call{margin-top:10px}.empty{color:var(--muted)}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{--surface:#171c21;--surface-soft:#222a32;--text:#e7edf3;--muted:#aeb8c4;--border:#35404b;--series-1:#338ced;background:#101418}.status-good{color:#40d35a}.status-critical,#error{color:#ff8f86}}@media(max-width:800px){.charts{grid-template-columns:1fr}}@media(max-width:600px){header,nav,main,#error{width:min(100% - 20px,1180px)}header{align-items:flex-start;flex-direction:column}section{padding:12px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:720px}}`;

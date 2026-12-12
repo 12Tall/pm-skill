@@ -70,7 +70,16 @@ test("trend buckets include gaps, failures, costs, and all-window days", (t) => 
   assert.throws(() => readTrends(path, "bad", now), (error) => error?.code === "INVALID_ARGUMENT");
 });
 
+// Minimal selector support (tag name or [attribute]), as every real element has.
+function fakeMatches(node, selector) {
+  const attribute = selector.match(/^\[([\w-]+)\]$/u);
+  if (attribute) return node.getAttribute?.(attribute[1]) !== null && node.getAttribute?.(attribute[1]) !== undefined;
+  return node.tagName === selector.toUpperCase();
+}
+
 class FakeNode {
+  querySelectorAll(selector) { return descendants(this, (node) => fakeMatches(node, selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   constructor(name, counters) {
     this.name = name;
     this.tagName = name.toUpperCase();
@@ -293,4 +302,32 @@ test("overview summaries count every row in the range, not just the listed rows"
   });
   assert.equal(runsBody.runs.length, 10);
   assert.equal(runsBody.summary.total, 150);
+});
+
+test("R2 /api/trends handles more timestamps than a spread call allows", async (t) => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { DatabaseSync } = await import("node:sqlite");
+  const { openUsageLog, usageLogPath } = await import("../src/usage-log.js");
+  const { readTrends } = await import("../src/monitor-server.js");
+  const state = mkdtempSync(join(tmpdir(), "pm-trends-big-"));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const env = { PM_SKILL_STATE_DIR: state };
+  openUsageLog({ env }).close();
+  const path = usageLogPath({ env });
+  const db = new DatabaseSync(path);
+  try {
+    const insert = db.prepare(`INSERT INTO mcp_calls (ts, client, client_version, server_pid, tool, capability, project, ok,
+      error_code, duration_ms, args_excerpt, result_excerpt) VALUES (?, 'c', '1', 1, 'pm_roles', NULL, NULL, 1, NULL, 1, '', '')`);
+    const base = Date.UTC(2026, 9, 1);
+    db.exec("BEGIN");
+    for (let index = 0; index < 200_000; index += 1) insert.run(new Date(base + index * 30_000).toISOString());
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+  const trends = readTrends(path, "all", Date.UTC(2026, 11, 12));
+  assert.ok(trends.buckets.length > 0 && trends.buckets.length <= 90);
+  assert.equal(trends.buckets.reduce((sum, bucket) => sum + bucket.calls, 0) > 0, true);
 });

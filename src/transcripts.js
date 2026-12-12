@@ -319,12 +319,14 @@ export async function scanConversations({
     }
   }
 
-  const filtered = turns
+  const inRange = turns
     .filter((turn) => after === null || (Number.isFinite(Date.parse(turn.ts)) && Date.parse(turn.ts) >= after))
     .sort((left, right) => {
       const byTime = (Date.parse(right.ts) || 0) - (Date.parse(left.ts) || 0);
       return byTime || left.file.localeCompare(right.file);
-    })
-    .slice(0, limit);
-  return { turns: filtered, skipped };
+    });
+  // total counts every turn in range; turns is the newest `limit` of them.
+  const total = inRange.length;
+  const filtered = inRange.slice(0, limit);
+  return { turns: filtered, skipped, total };
 }

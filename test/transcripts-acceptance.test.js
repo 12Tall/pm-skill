@@ -251,7 +251,7 @@ test("T3 unrelated calls produce no turns", async (t) => {
     ]),
   ]);
 
-  assert.deepEqual(await scan(roots), { turns: [], skipped: [] });
+  assert.deepEqual(await scan(roots), { turns: [], skipped: [], total: 0 });
 });
 
 test("T4 pi recognizes CLI and SKILL.md reads and uses the session cwd", async (t) => {
@@ -437,7 +437,7 @@ test("T8 symlinked session files are not read", async (t) => {
   mkdirSync(resolve(linked, ".."), { recursive: true });
   symlinkSync(outside, linked);
 
-  assert.deepEqual(await scan(roots), { turns: [], skipped: [] });
+  assert.deepEqual(await scan(roots), { turns: [], skipped: [], total: 0 });
 });
 
 test("T9 CLI honors absolute overrides and prints the same host-filtered turns as the API", async (t) => {
