@@ -24,10 +24,11 @@ export function formatRelative(iso, nowMs) {
 }
 
 export function formatDuration(ms) {
+  if (ms === null || ms === undefined || (typeof ms === "string" && ms.trim() === "")) return "—";
   const value = Number(ms);
   if (!Number.isFinite(value) || value < 0) return "—";
-  if (value < 1000) return `${Math.round(value)} ms`;
-  if (value < 60000) return `${(value / 1000).toFixed(1)} s`;
+  if (value < 1000) return `${Math.round(value)}毫秒`;
+  if (value < 60000) return `${(value / 1000).toFixed(1)}秒`;
   return `${Math.floor(value / 60000)}分${Math.floor((value % 60000) / 1000)}秒`;
 }
 
@@ -88,6 +89,7 @@ function browserApp() {
     paused: false, timer: null, generation: 0, running: 0, lastSuccess: null,
     signatures: {}, payloads: {}, rows: { calls: new Map(), runs: new Map(), conversations: new Map() },
     sort: { calls: { key: "ts", direction: "desc" }, runs: { key: "ts", direction: "desc" }, conversations: { key: "ts", direction: "desc" } },
+    trendCharts: [], trendWidths: [], resizeTimer: null,
   };
   const emptyText = {
     calls: "暂无MCP调用。注册：claude mcp add --scope user pm-skill -- node <技能目录>/src/mcp-server.js；已运行的会话需 /mcp 重连。",
@@ -279,42 +281,63 @@ function browserApp() {
       ? `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
       : `${date.getMonth() + 1}-${date.getDate()}`;
   }
+  function bucketTitle(label, bucketMs) {
+    const interval = { 300000: "每5分钟", 3600000: "每小时", 86400000: "每天" }[bucketMs] ?? "每段时间";
+    return `${label}（${interval}）`;
+  }
   function buildChart(title, buckets, field, windowName, formatter) {
     const box = element("article", null, "chart-card"); box.append(element("h3", title));
-    const svg = svgElement("svg"); attr(svg, "viewBox", "0 0 600 190"); attr(svg, "role", "img"); attr(svg, "aria-label", title);
     const values = buckets.map((bucket) => Number(bucket[field]) || 0); const maximum = Math.max(0, ...values);
-    const baseline = svgElement("line"); attr(baseline, "x1", 40); attr(baseline, "x2", 590); attr(baseline, "y1", 150); attr(baseline, "y2", 150); attr(baseline, "class", "grid"); svg.append(baseline);
-    if (maximum > 0) { const maxline = svgElement("line"); attr(maxline, "x1", 40); attr(maxline, "x2", 590); attr(maxline, "y1", 20); attr(maxline, "y2", 20); attr(maxline, "class", "grid"); svg.append(maxline); }
-    const maxText = svgElement("text"); attr(maxText, "x", 4); attr(maxText, "y", 24); maxText.textContent = formatter(maximum); svg.append(maxText);
-    const width = buckets.length ? 550 / buckets.length : 550;
-    buckets.forEach((bucket, index) => {
-      const value = values[index]; const height = maximum > 0 ? value / maximum * 130 : 0;
-      const group = svgElement("g");
-      const hit = svgElement("rect"); attr(hit, "x", 40 + index * width); attr(hit, "y", 20); attr(hit, "width", Math.max(1, width)); attr(hit, "height", 130); attr(hit, "class", "chart-hit"); attr(hit, "tabindex", "0"); attr(hit, "aria-label", `${formatLocalTime(bucket.start)} ${formatter(value)}`);
-      const bar = svgElement("rect"); const barWidth = Math.min(24, Math.max(1, width - 2));
-      attr(bar, "x", 40 + index * width + (width - barWidth) / 2); attr(bar, "y", 150 - height); attr(bar, "width", barWidth); attr(bar, "height", height); attr(bar, "rx", value ? 4 : 0); attr(bar, "class", "chart-bar");
-      const tooltip = svgElement("title"); tooltip.textContent = `${formatter(value)}\n${formatLocalTime(bucket.start)}`;
-      group.append(hit, bar, tooltip); svg.append(group);
-    });
-    for (const index of [...new Set([0, Math.floor((buckets.length - 1) / 2), buckets.length - 1])]) {
-      if (index < 0 || !buckets[index]) continue;
-      const text = svgElement("text"); attr(text, "x", 40 + (index + 0.5) * width); attr(text, "y", 176); attr(text, "text-anchor", "middle"); text.textContent = chartLabel(buckets[index].start, windowName); svg.append(text);
+    const scale = element("div", formatter(maximum), "chart-scale");
+    const plot = element("div", null, "chart-plot");
+    const svg = svgElement("svg"); attr(svg, "role", "img"); attr(svg, "aria-label", title); plot.append(svg);
+    const tooltip = element("div", null, "chart-tooltip"); attr(tooltip, "role", "tooltip"); tooltip.hidden = true; plot.append(tooltip);
+    const labels = element("div", null, "chart-x-labels");
+    for (const index of [0, Math.floor((buckets.length - 1) / 2), buckets.length - 1]) {
+      labels.append(element("span", index >= 0 && buckets[index] ? chartLabel(buckets[index].start, windowName) : ""));
     }
-    box.append(svg);
+    box.append(scale, plot, labels);
+    const draw = (plotWidth) => {
+      clear(svg); attr(svg, "viewBox", `0 0 ${plotWidth} 140`); attr(svg, "width", "100%"); attr(svg, "height", "140");
+      const top = 1; const baselineY = 139; const plotHeight = baselineY - top;
+      if (maximum > 0) { const maxline = svgElement("line"); attr(maxline, "x1", 0); attr(maxline, "x2", plotWidth); attr(maxline, "y1", top); attr(maxline, "y2", top); attr(maxline, "class", "grid"); svg.append(maxline); }
+      const baseline = svgElement("line"); attr(baseline, "x1", 0); attr(baseline, "x2", plotWidth); attr(baseline, "y1", baselineY); attr(baseline, "y2", baselineY); attr(baseline, "class", "grid"); svg.append(baseline);
+      const slotWidth = buckets.length ? plotWidth / buckets.length : plotWidth;
+      buckets.forEach((bucket, index) => {
+        const value = values[index]; const height = maximum > 0 ? value / maximum * plotHeight : 0;
+        const group = svgElement("g");
+        const hit = svgElement("rect"); attr(hit, "x", index * slotWidth); attr(hit, "y", top); attr(hit, "width", Math.max(1, slotWidth)); attr(hit, "height", plotHeight); attr(hit, "class", "chart-hit"); attr(hit, "tabindex", "0"); attr(hit, "aria-label", `${formatLocalTime(bucket.start)} ${formatter(value)}`);
+        const bar = svgElement("rect"); const barWidth = Math.min(24, Math.max(0, slotWidth - 2));
+        attr(bar, "x", index * slotWidth + (slotWidth - barWidth) / 2); attr(bar, "y", baselineY - height); attr(bar, "width", barWidth); attr(bar, "height", value ? height + 4 : 0); attr(bar, "rx", value ? 4 : 0); attr(bar, "class", "chart-bar");
+        const showTooltip = () => { clear(tooltip); tooltip.append(element("strong", formatter(value)), element("span", formatLocalTime(bucket.start))); tooltip.hidden = false; };
+        const hideTooltip = () => { tooltip.hidden = true; };
+        hit.addEventListener("mouseenter", showTooltip); hit.addEventListener("focus", showTooltip);
+        hit.addEventListener("mouseleave", hideTooltip); hit.addEventListener("blur", hideTooltip);
+        group.append(hit, bar); svg.append(group);
+      });
+    };
+    box.__chart = { plot, draw };
     if (maximum === 0) box.append(element("p", "该时间范围内没有数据", "empty chart-empty"));
     const details = element("details"); details.append(element("summary", "数据表"));
     const table = element("table"); const body = element("tbody");
     for (const bucket of buckets) { const row = element("tr"); cell(row, formatLocalTime(bucket.start)); cell(row, formatter(Number(bucket[field]) || 0), "numeric"); body.append(row); }
     table.append(body); details.append(table); box.append(details); return box;
   }
+  function redrawTrendCharts(force = false) {
+    const widths = state.trendCharts.map(({ plot }) => Number(plot.clientWidth) > 0 ? Number(plot.clientWidth) : 360);
+    if (!force && widths.length === state.trendWidths.length && widths.every((width, index) => width === state.trendWidths[index])) return;
+    state.trendWidths = widths;
+    state.trendCharts.forEach((chart, index) => chart.draw(widths[index]));
+  }
   function renderTrends(payload) {
     if (!payload || state.signatures.trends === signature(payload)) return;
     state.signatures.trends = signature(payload); const charts = byId("charts"); clear(charts);
-    charts.append(
-      buildChart("MCP调用/桶", payload.buckets, "calls", payload.window, String),
-      buildChart("无头派工/桶", payload.buckets, "runs", payload.window, String),
-      buildChart("费用/桶", payload.buckets, "cost", payload.window, formatCost),
-    );
+    const cards = [
+      buildChart(bucketTitle("MCP调用", payload.bucketMs), payload.buckets, "calls", payload.window, String),
+      buildChart(bucketTitle("无头派工", payload.bucketMs), payload.buckets, "runs", payload.window, String),
+      buildChart(bucketTitle("费用", payload.bucketMs), payload.buckets, "cost", payload.window, formatCost),
+    ];
+    charts.append(...cards); state.trendCharts = cards.map((card) => card.__chart); redrawTrendCharts(true);
   }
   async function getJson(path) {
     const response = await fetch(path, { headers: { Accept: "application/json" } });
@@ -392,7 +415,10 @@ function browserApp() {
   for (const section of ["calls", "runs", "conversations"]) byId(`${section}-search`)?.addEventListener("input", () => updateRows(section, state.payloads[section] ?? [], section === "calls" ? buildCall : section === "runs" ? buildRun : buildConversation));
   setupTabs(); setupSort("calls", ["ts", "client", "tool", "project", "ok", "duration_ms"]); setupSort("runs", ["ts", "source", "kind", "model", "effort", "mode", "ok", "duration_ms", "cost"]); setupSort("conversations", ["ts", "host", "project", "userText"]);
   if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", () => { if (document.hidden) stopSchedule(); else if (!state.paused) { refresh(); schedule(); } });
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("hashchange", () => selectTab(location.hash.slice(1), false));
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("hashchange", () => selectTab(location.hash.slice(1), false));
+    window.addEventListener("resize", () => { if (state.resizeTimer !== null) clearTimeout(state.resizeTimer); state.resizeTimer = setTimeout(() => { state.resizeTimer = null; redrawTrendCharts(); }, 150); });
+  }
   refresh(); schedule();
 }
 
@@ -400,4 +426,4 @@ const helperSource = [sinceForWindow, formatLocalTime, formatRelative, formatDur
   .map((helper) => helper.toString()).join("\n");
 export const APP_JS = `"use strict";\n${helperSource}\n(${browserApp.toString()})();\n`;
 
-export const APP_CSS = `:root{color-scheme:light dark;--surface:#fff;--surface-soft:#edf3fa;--text:#17202a;--muted:#667085;--border:#d7dde5;--series-1:#257de0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;background:#f5f7fa;color:var(--text)}*{box-sizing:border-box}body{margin:0}header,nav,main,#error{width:min(1180px,calc(100% - 32px));margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 0 12px}h1,h2,h3{margin:0}h1{font-size:1.6rem}h2{font-size:1.15rem}h3{font-size:1rem}.status,.section-head,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.section-head{justify-content:space-between;margin-bottom:12px}#error{padding:10px 12px;border:1px solid #dc3c3d;border-radius:8px;color:#9b1c1c;font-weight:600}nav{display:flex;gap:4px;border-bottom:1px solid var(--border)}nav button{border-bottom-left-radius:0;border-bottom-right-radius:0}nav button[aria-selected="true"]{font-weight:700;border-bottom-color:var(--surface)}main{padding-bottom:48px}section{margin-top:18px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}button,input,select{font:inherit;padding:6px 9px;border:1px solid #aab4c0;border-radius:6px;background:inherit;color:inherit}.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;padding:14px;border-radius:8px;background:var(--surface-soft);border:0;color:inherit;text-align:left;text-decoration:none}.tile strong{font-size:clamp(1.25rem,3vw,2rem);font-variant-numeric:tabular-nums}.tile small{color:var(--muted)}.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.chart-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px}.chart-card svg{display:block;width:100%;height:auto}.grid{stroke:var(--border);stroke-width:1}.chart-bar{fill:var(--series-1)}.chart-hit{fill:transparent}.chart-card text{fill:var(--text);font-size:11px}.chart-empty{text-align:center}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{white-space:nowrap}th[role="button"]{cursor:pointer}.numeric{text-align:right;font-variant-numeric:tabular-nums}.status-good{color:#0aac23;font-weight:700}.status-critical{color:#dc3c3d;font-weight:700}details{max-width:34rem}summary{cursor:pointer}pre{margin:6px 0;padding:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:var(--surface-soft)}.call+.call{margin-top:10px}.empty{color:var(--muted)}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{--surface:#171c21;--surface-soft:#222a32;--text:#e7edf3;--muted:#aeb8c4;--border:#35404b;--series-1:#338ced;background:#101418}.status-good{color:#40d35a}.status-critical,#error{color:#ff8f86}}@media(max-width:800px){.charts{grid-template-columns:1fr}}@media(max-width:600px){header,nav,main,#error{width:min(100% - 20px,1180px)}header{align-items:flex-start;flex-direction:column}section{padding:12px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:720px}}`;
+export const APP_CSS = `:root{color-scheme:light dark;--surface:#fff;--surface-soft:#edf3fa;--text:#17202a;--muted:#667085;--border:#d7dde5;--series-1:#257de0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45;background:#f5f7fa;color:var(--text)}*{box-sizing:border-box}body{margin:0}header,nav,main,#error{width:min(1180px,calc(100% - 32px));margin-inline:auto}header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:24px 0 12px}h1,h2,h3{margin:0}h1{font-size:1.6rem}h2{font-size:1.15rem}h3{font-size:1rem}.status,.section-head,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.section-head{justify-content:space-between;margin-bottom:12px}#error{padding:10px 12px;border:1px solid #dc3c3d;border-radius:8px;color:#9b1c1c;font-weight:600}nav{display:flex;gap:4px;border-bottom:1px solid var(--border)}nav button{border-bottom-left-radius:0;border-bottom-right-radius:0}nav button[aria-selected="true"]{font-weight:700;border-bottom-color:var(--surface)}main{padding-bottom:48px}section{margin-top:18px;padding:18px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}button,input,select{font:inherit;padding:6px 9px;border:1px solid #aab4c0;border-radius:6px;background:inherit;color:inherit}.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.tile{display:flex;flex-direction:column;align-items:flex-start;padding:14px;border-radius:8px;background:var(--surface-soft);border:0;color:inherit;text-align:left;text-decoration:none}.tile strong{font-size:clamp(1.25rem,3vw,2rem);font-variant-numeric:tabular-nums}.tile small{color:var(--muted)}.charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}.chart-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px}.chart-scale,.chart-x-labels{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.chart-scale{margin-top:8px}.chart-plot{position:relative}.chart-card svg{display:block;width:100%;height:140px;overflow:hidden}.chart-x-labels{display:flex;justify-content:space-between}.chart-tooltip{position:absolute;z-index:1;top:8px;left:50%;min-width:9rem;padding:6px 8px;transform:translateX(-50%);border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 2px 8px rgb(0 0 0 / .18);pointer-events:none}.chart-tooltip strong,.chart-tooltip span{display:block}.grid{stroke:var(--border);stroke-width:1}.chart-bar{fill:var(--series-1)}.chart-hit{fill:transparent}.chart-empty{text-align:center}.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:9px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{white-space:nowrap}th[role="button"]{cursor:pointer}.numeric{text-align:right;font-variant-numeric:tabular-nums}.status-good{color:#0aac23;font-weight:700}.status-critical{color:#dc3c3d;font-weight:700}details{max-width:34rem}summary{cursor:pointer}pre{margin:6px 0;padding:8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:6px;background:var(--surface-soft)}.call+.call{margin-top:10px}.empty{color:var(--muted)}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{--surface:#171c21;--surface-soft:#222a32;--text:#e7edf3;--muted:#aeb8c4;--border:#35404b;--series-1:#338ced;background:#101418}.status-good{color:#40d35a}.status-critical,#error{color:#ff8f86}}@media(max-width:800px){.charts{grid-template-columns:1fr}}@media(max-width:600px){header,nav,main,#error{width:min(100% - 20px,1180px)}header{align-items:flex-start;flex-direction:column}section{padding:12px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:720px}}`;

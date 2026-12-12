@@ -24,9 +24,9 @@ function temporaryDirectory(t) {
 }
 
 test("helpers format edge values and stable keys", () => {
-  assert.equal(formatDuration(999), "999 ms");
-  assert.equal(formatDuration(1000), "1.0 s");
-  assert.equal(formatDuration(59999), "60.0 s");
+  assert.equal(formatDuration(999), "999毫秒");
+  assert.equal(formatDuration(1000), "1.0秒");
+  assert.equal(formatDuration(59999), "60.0秒");
   assert.equal(formatDuration(60000), "1分0秒");
   assert.equal(formatDuration(-1), "—");
   assert.equal(formatCost(null), "—");

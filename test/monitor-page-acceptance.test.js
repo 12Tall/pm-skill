@@ -345,9 +345,9 @@ function panelFor(document, tab) {
 
 test("U1 exported format helpers cover edge values", async () => {
   const page = await import(PAGE_URL);
-  assert.equal(page.formatDuration(0), "0 ms");
-  assert.equal(page.formatDuration(999), "999 ms");
-  assert.equal(page.formatDuration(1500), "1.5 s");
+  assert.equal(page.formatDuration(0), "0毫秒");
+  assert.equal(page.formatDuration(999), "999毫秒");
+  assert.equal(page.formatDuration(1500), "1.5秒");
   assert.equal(page.formatDuration(61_000), "1分1秒");
   assert.equal(page.formatDuration(Number.NaN), "—");
   assert.equal(page.formatCost(null), "—");
