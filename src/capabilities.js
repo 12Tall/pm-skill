@@ -154,7 +154,7 @@ export const CAPABILITIES = Object.freeze([
 
   // review — 验收
   cap("evidence.bind", "review", "把节点证据绑定到提交中的文件，输出待检查后应用的批次", "file", "none",
-    "src/evidence-cli.js", "bind", "--project ROOT --node ID --file PATH", null, "docs/evidence-binding.md"),
+    "src/evidence-cli.js", "bind", "--project ROOT --node ID --file PATH [--file PATH]... [--commit REV] --input-id ID --out FILE", null, "docs/evidence-binding.md"),
   cap("evidence.check", "review", "核对已绑定的证据文件是否变化", "read", "none",
     "src/evidence-cli.js", "check", "--project ROOT [--node ID] [--ref REF]", null, "docs/evidence-binding.md"),
   cap("baseline.compare", "review", "与用户选定的备份比较：新增、移除、修改与点数变化", "read", "none",
