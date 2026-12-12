@@ -113,7 +113,7 @@ test("package exposes only the three frozen literal Node/TAP entrypoints", () =>
   const { scripts, ...metadata } = packageJson;
   assert.deepEqual(metadata, {
     name: "pm-skill",
-    version: "0.3.0",
+    version: "0.3.1",
     private: true,
     type: "module",
     engines: { node: ">=22.13.0" },
