@@ -110,7 +110,7 @@ function hookInput(project, transcriptPath, overrides = {}) {
 }
 
 function checkpointFile(project, sessionId) {
-  const hash = createHash("sha256").update(realpathSync(project)).digest("hex").slice(0, 32);
+  const hash = createHash("sha256").update(realpathSync.native(project)).digest("hex").slice(0, 32);
   return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 

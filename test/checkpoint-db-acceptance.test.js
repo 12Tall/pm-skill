@@ -120,7 +120,7 @@ function writeLegacy(project, value) {
 
 function stateCheckpointPath(stateRoot, project, sessionId) {
   const cwdHash = createHash("sha256")
-    .update(realpathSync(project))
+    .update(realpathSync.native(project))
     .digest("hex")
     .slice(0, 32);
   return join(stateRoot, "checkpoints", cwdHash, `${sessionId}.json`);
@@ -322,7 +322,11 @@ test("C9 Claude Code restore prints a DB checkpoint", async (t) => {
   });
   const restored = JSON.parse(result.stdout);
   // The guard prints { path, checkpoint }; a DB locator path proves the source.
-  assert.equal(restored.path, saved.path);
+  // Windows may spell the same directory with an 8.3 short name; compare canonically.
+  const [restoredDb, restoredId] = restored.path.split("#");
+  const [savedDb, savedId] = saved.path.split("#");
+  assert.equal(realpathSync.native(restoredDb), realpathSync.native(savedDb));
+  assert.equal(restoredId, savedId);
   assert.match(restored.path, /project\.sqlite#checkpoint:session-c9$/u);
   assert.deepEqual(restored.checkpoint, saved.checkpoint);
 });

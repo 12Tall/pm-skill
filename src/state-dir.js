@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync, mkdirSync, statSync } from "node:fs";
 import os from "node:os";
-import { isAbsolute, join, parse, resolve, sep } from "node:path";
+import nodePath, { isAbsolute, join, parse, resolve, sep } from "node:path";
 
 function invalid(message) {
   const error = new Error(message);
@@ -8,8 +8,14 @@ function invalid(message) {
   return error;
 }
 
-function absoluteNonEmpty(value) {
-  return typeof value === "string" && value.length > 0 && isAbsolute(value);
+// Path rules follow the given platform, not the host, so stateRoot is a pure
+// function (tests simulate win32 on Linux and vice versa).
+function pathFor(platform) {
+  return platform === "win32" ? nodePath.win32 : nodePath.posix;
+}
+
+function absoluteNonEmpty(value, rules) {
+  return typeof value === "string" && value.length > 0 && rules.isAbsolute(value);
 }
 
 export function stateRoot({
@@ -17,19 +23,20 @@ export function stateRoot({
   platform = process.platform,
   home = os.homedir(),
 } = {}) {
-  if (absoluteNonEmpty(env?.PM_SKILL_STATE_DIR)) {
+  const rules = pathFor(platform);
+  if (absoluteNonEmpty(env?.PM_SKILL_STATE_DIR, rules)) {
     return env.PM_SKILL_STATE_DIR;
   }
   if (platform === "win32") {
-    const base = absoluteNonEmpty(env?.LOCALAPPDATA)
+    const base = absoluteNonEmpty(env?.LOCALAPPDATA, rules)
       ? env.LOCALAPPDATA
-      : join(home, "AppData", "Local");
-    return join(base, "pm-skill");
+      : rules.join(home, "AppData", "Local");
+    return rules.join(base, "pm-skill");
   }
-  if (absoluteNonEmpty(env?.XDG_STATE_HOME)) {
-    return join(env.XDG_STATE_HOME, "pm-skill");
+  if (absoluteNonEmpty(env?.XDG_STATE_HOME, rules)) {
+    return rules.join(env.XDG_STATE_HOME, "pm-skill");
   }
-  return join(home, ".local", "state", "pm-skill");
+  return rules.join(home, ".local", "state", "pm-skill");
 }
 
 export function projectBackupDir(projectId, options) {

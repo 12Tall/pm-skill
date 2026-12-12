@@ -26,6 +26,8 @@ function expectInvalid(operation) {
   assert.throws(operation, (error) => error?.code === "INVALID_ARGUMENT");
 }
 
+// stateRoot is pure: the simulated platform, not the host, decides the path
+// rules (fixed after Windows CI run 48925319007).
 test("stateRoot follows override, Windows, XDG, and home branches", () => {
   assert.equal(
     stateRoot({
@@ -41,15 +43,19 @@ test("stateRoot follows override, Windows, XDG, and home branches", () => {
       platform: "win32",
       home: "C:\\Users\\user",
     }),
-    join("C:\\Users\\user", "AppData", "Local", "pm-skill"),
+    "C:\\Local\\pm-skill",
   );
   assert.equal(
     stateRoot({
-      env: { LOCALAPPDATA: "/local" },
+      env: { LOCALAPPDATA: "relative" },
       platform: "win32",
-      home: "/home/user",
+      home: "C:\\Users\\user",
     }),
-    join("/local", "pm-skill"),
+    "C:\\Users\\user\\AppData\\Local\\pm-skill",
+  );
+  assert.equal(
+    stateRoot({ env: {}, platform: "win32", home: "C:\\Users\\user" }),
+    "C:\\Users\\user\\AppData\\Local\\pm-skill",
   );
   assert.equal(
     stateRoot({
@@ -57,15 +63,15 @@ test("stateRoot follows override, Windows, XDG, and home branches", () => {
       platform: "linux",
       home: "/home/user",
     }),
-    join("/xdg", "pm-skill"),
+    "/xdg/pm-skill",
   );
   assert.equal(
     stateRoot({
-      env: { XDG_STATE_HOME: "relative" },
+      env: { XDG_STATE_HOME: "relative", PM_SKILL_STATE_DIR: "C:\\state" },
       platform: "linux",
       home: "/home/user",
     }),
-    join("/home/user", ".local", "state", "pm-skill"),
+    "/home/user/.local/state/pm-skill",
   );
 });
 

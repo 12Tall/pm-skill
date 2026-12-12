@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
@@ -119,7 +119,7 @@ function projectEntries(project) {
       if (entry.name === ".git") continue;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) walk(path);
-      else entries.push(relative(project, path));
+      else entries.push(relative(project, path).split(sep).join("/"));
     }
   }
   walk(project);

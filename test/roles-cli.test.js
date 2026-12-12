@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
@@ -13,7 +14,7 @@ import { run } from "../src/roles-cli.js";
 const cli = new URL("../src/roles-cli.js", import.meta.url);
 
 function spawn(args) {
-  return spawnSync(process.execPath, [cli.pathname, ...args], { encoding: "utf8" });
+  return spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8" });
 }
 
 test("roles returns JSON payload and Markdown", async () => {

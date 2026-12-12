@@ -15,7 +15,7 @@ import fs, {
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -249,7 +249,7 @@ test("B4 simulated cross-device replace falls back to the project archive", { co
 
   fs.statSync = function simulatedDevice(path, ...args) {
     const result = originalStatSync(path, ...args);
-    if (resolve(String(path)).startsWith(`${resolve(stateRoot)}/`)) {
+    if (resolve(String(path)).startsWith(`${resolve(stateRoot)}${sep}`)) {
       const overridden = Object.create(result);
       Object.defineProperty(overridden, "dev", { value: result.dev + 1 });
       return overridden;
@@ -333,13 +333,14 @@ test("B7 relative override is ignored in favor of HOME fallback", { concurrency:
   const home = temporaryDirectory(t, "pm-backup-state-home-b7-");
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !["HOME", "PM_SKILL_STATE_DIR", "XDG_STATE_HOME"].includes(key),
+      ([key]) => !["HOME", "LOCALAPPDATA", "PM_SKILL_STATE_DIR", "XDG_STATE_HOME"].includes(key),
     ),
   );
   Object.assign(env, {
     HOME: home,
     PM_SKILL_STATE_DIR: "relative-state-dir",
     XDG_STATE_HOME: "",
+    ...(process.platform === "win32" ? { LOCALAPPDATA: home } : {}),
   });
   const result = spawnSync(
     process.execPath,
@@ -352,14 +353,10 @@ test("B7 relative override is ignored in favor of HOME fallback", { concurrency:
     },
   );
   const payload = success(result, "B7 fallback backup");
-  const expectedDir = join(
-    home,
-    ".local",
-    "state",
-    "pm-skill",
-    "backups",
-    fixture.projectId,
-  );
+  // Windows: %LOCALAPPDATA%\\pm-skill; elsewhere: $HOME/.local/state/pm-skill.
+  const expectedDir = process.platform === "win32"
+    ? join(home, "pm-skill", "backups", fixture.projectId)
+    : join(home, ".local", "state", "pm-skill", "backups", fixture.projectId);
 
   assert.equal(dirname(resolve(payload.out)), resolve(expectedDir));
   assert.equal(existsSync(join(repositoryRoot, "relative-state-dir")), false);

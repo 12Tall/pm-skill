@@ -392,7 +392,7 @@ function createHarness({
 }
 
 function checkpointPath(cwd, sessionId) {
-  const hash = createHash("sha256").update(realpathSync(cwd)).digest("hex").slice(0, 32);
+  const hash = createHash("sha256").update(realpathSync.native(cwd)).digest("hex").slice(0, 32);
   return join(CHECKPOINT_STATE_ROOT, "checkpoints", hash, `${sessionId}.json`);
 }
 
