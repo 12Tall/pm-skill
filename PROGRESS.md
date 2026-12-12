@@ -5,16 +5,22 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 464 |  |  |  |  |
+| 计划版本 | 469 |  |  |  |  |
 | UTC 日期 | 2026-12-12 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
-| 节点状态 | 计划中 |  |  |  | 1 |
+| 节点状态 | 计划中 |  |  |  | 2 |
 | 节点状态 | 进行中 |  |  |  | 1 |
 | 节点状态 | 受阻 |  |  |  | 1 |
-| 节点状态 | 已完成 |  |  |  | 219 |
+| 节点状态 | 已完成 |  |  |  | 220 |
 | 节点状态 | 已取消 |  |  |  | 2 |
+
+## 没有百分比的原因
+
+| 根节点 | 原因 | 叶子数 | 下一步 |
+| --- | --- | ---: | --- |
+| 技能可用性与后续改进计划 | 缺已确认权重 | 3 | `workload.propose`后由用户`workload.confirm` |
 
 ## 未完成
 
@@ -22,7 +28,8 @@
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
 | ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
-| └─&nbsp;正式GitHub release v0\.3\.1（试用建议三项之后） | 计划中 | — |
+| ├─&nbsp;用户输入自动加常见标签（feature、bug等） | 计划中 | — |
+| └─&nbsp;技能加载时检查有无新release | 计划中 | — |
 
 ## 全部任务
 
@@ -70,7 +77,7 @@
 | ├─&nbsp;queue\-pause兼容测试补stdoutBytes/stdoutTruncated期望 | 已完成 | 1 |
 | ├─&nbsp;README开始使用加入可直接运行的命令 | 已完成 | 1 |
 | ├─&nbsp;正式GitHub release v0\.3\.0（外部试用之后） | 已完成 | 2 |
-| ├─&nbsp;正式GitHub release v0\.3\.1（试用建议三项之后） | 计划中 | — |
+| ├─&nbsp;正式GitHub release v0\.3\.1（试用建议三项之后） | 已完成 | — |
 | ├─&nbsp;共享运行控制器与 run/jobs 运行中暂停（079 §4 C1） | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;冻结 C1 共享运行控制器契约 docs/tasks/086\-shared\-run\-control\.md | 已完成 | 3 |
 | │&nbsp;&nbsp;├─&nbsp;实现 src/run\-control\.js 与 run/jobs \-\-control\-dir 及自测 | 已完成 | 8 |
@@ -82,7 +89,9 @@
 | ├─&nbsp;SKILL\.md补工作量字段、done须证据与next为null的说明 | 已完成 | 1 |
 | ├─&nbsp;修Windows上schema\-upgrade测试进程不退出（不依赖\-\-test\-force\-exit） | 已完成 | 1 |
 | ├─&nbsp;init输出gitIgnored（true/false/null） | 已完成 | 2 |
+| ├─&nbsp;用户输入自动加常见标签（feature、bug等） | 计划中 | — |
 | ├─&nbsp;进度文件与progress show说明没有百分比的原因与下一步 | 已完成 | 2 |
+| ├─&nbsp;技能加载时检查有无新release | 计划中 | — |
 | ├─&nbsp;git\.checks\-summary/merge\-gate卡片run写明stdin输入 | 已完成 | 1 |
 | ├─&nbsp;runtime show/history/check在库不存在时返回NOT\_INITIALIZED且不建文件 | 已完成 | 2 |
 | ├─&nbsp;核心验证与开发体验 | 已完成 |  |
