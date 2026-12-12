@@ -1,0 +1,29 @@
+# 角色卡：`admin` 维护
+
+[← SKILL.md](../SKILL.md)；能力清单：`node <技能目录>/src/roles-cli.js caps --role admin`
+
+## 入口
+
+| 可用 | 入口 |
+| --- | --- |
+| [零依赖stdio MCP服务](../docs/mcp.md)（只公开现有项目的查询、受限写入与运行配置读取） | `src/mcp-server.js` |
+| [备份与恢复](../docs/backup.md) | `src/backup-cli.js` |
+| [结构版本升级](../docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
+
+## 细节文档
+
+| 当前任务 | 先读 |
+| --- | --- |
+| 安装、加载、首次操作 | [上手指南](../docs/getting-started.md) |
+| 更新或回滚技能目录 | [安装、更新与回滚](../docs/install.md)；提交由用户选定 |
+| 备份或恢复计划数据库 | [备份与恢复](../docs/backup.md)；`restore --replace`须用户明确同意 |
+| 检查或升级数据库结构 | [结构版本升级](../docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
+| 已交付与候选的区别 | [README](../README.md#还不能做什么) |
+
+## 路径
+
+| 路径 | 含义 |
+| --- | --- |
+| `<技能目录>` | 已审查提交的干净目录，见[上手指南](../docs/getting-started.md) |
+| `--project <根目录>` | 被管理的项目，必须显式指定 |
+| └─&nbsp;`<根目录>/.pm/project.sqlite` | 该项目的库，运行配置在同库独立表；先确认Git已忽略`.pm/`，CLI不代改 |

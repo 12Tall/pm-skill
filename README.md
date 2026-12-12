@@ -82,7 +82,7 @@ node $S/project-cli.js apply --project $P --file $P/.pm/b1.json
 node $S/progress-cli.js show --project $P
 ```
 
-批次字段见[SKILL.md](SKILL.md#每轮需求与计划管理)。
+批次字段见[SKILL.md](roles/pm.md#每轮需求与计划管理)。
 
 ## 运行要求与验证范围
 

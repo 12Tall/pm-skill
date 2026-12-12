@@ -1,0 +1,124 @@
+# 角色卡：`pm` 计划
+
+[← SKILL.md](../SKILL.md)；能力清单：`node <技能目录>/src/roles-cli.js caps --role pm`
+
+## 入口
+
+| 可用 | 入口 |
+| --- | --- |
+| 建档、来源、澄清、计划树、门禁、审计、简报 | `src/project-cli.js` |
+| 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
+| 工作量与加权进度 | `project-cli.js workload` / `progress` |
+| [负责人](../docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
+| [需求追踪](../docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
+| [收件处置](../docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
+| [问题/风险台账](../docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
+
+## 细节文档
+
+| 当前任务 | 先读 |
+| --- | --- |
+| 建档、需求/澄清、计划变更、恢复、依赖影响 | [项目数据协议](../docs/project-database.md) |
+| 工作量与进度 | [工作量协议](../docs/workload.md) |
+| 用户提出问题或风险；登记、查询或关闭台账 | [问题/风险台账](../docs/ledger.md)；先保存用户原话，再登记；不得编造来源、结论或依据 |
+| 完整闭合字段 | [计划树契约][h-002-project-database]、[工作量契约][h-003-weighted-progress] |
+
+## 每轮需求与计划管理
+
+```
+brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) question.answer ─► node.add/update ─► apply ─► brief/tree
+    ▲                                                                                                │
+    └────────────────────────────── STALE_REVISION：重读并复核，不只改数字 ◄─────────────────────────┘
+```
+
+| 步骤 | 做 | 不做 |
+| --- | --- | --- |
+| 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
+| 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
+| 问题/风险 | 用户提出时先保存原话，再用`ledger.add`登记；关闭前取得真实结论与依据 | 因关联任务完成而自动关闭；自行补写来源、结论或依据 |
+| 定事实 | 见下表 | 把建议当用户决定 |
+| 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |
+| 计划 | 标题、分类、父级、状态、来源、验收、证据、问题 | 把parent当依赖；越过未决问题开工 |
+| 应用 | `<项目>/.pm/`下JSON批次：刚读到的`expectedRevision`、actor、reason；`apply --file`；有MCP时用`pm_apply`直接传对象，不落盘 | 手写SQL |
+| 文本记录 | 任务说明、审查/测试报告、现场记录：`doc.add`/`doc.update`（MCP：`pm_doc_write`）存入计划库，`kind`取task/review/checkpoint/report/note | 在`.pm/`下另写Markdown |
+| 核对 | 回读`brief`/局部`tree` | 失败时报告已保存 |
+
+批次字段（键须完全一致；多余或缺少时错误会列出必填与可选键）：
+
+| 键 | 必填 | 可选 |
+| --- | --- | --- |
+| 批次 | `expectedRevision` `actor` `reason` `changes`（1..200项） | |
+| ├─&nbsp;`input.add` | `id` `kind`（user/observation） `text` `source` | |
+| ├─&nbsp;`fact.set` | `key` `value` `certainty` `inputId` | |
+| ├─&nbsp;`question.add` | `id` `text` `inputId` | |
+| ├─&nbsp;`question.answer` | `id` `answerInputId` `decision` | |
+| ├─&nbsp;`node.add` | `id` `title` | `parentId` `description` `category` `state` `acceptance` `evidence` `inputId` `questionIds` |
+| ├─&nbsp;`node.update` | `id` `patch` | `patch`内为`node.add`可选键及`title`，至少一项 |
+| ├─&nbsp;`project.update` | `patch` | `patch`内`name` `objective`，至少一项 |
+| ├─&nbsp;`workload.propose` | `id` `nodeId` `points`（1/2/3/5/8） `rationale` | |
+| ├─&nbsp;`workload.confirm` | `id` `inputId`（用户答复） | |
+| ├─&nbsp;`doc.add` | `id` `kind` `title`；`file`类另需`path` `sha256` `bytes` | 文本类`body`（缺省为空）；`nodeId` `inputId` |
+| ├─&nbsp;`doc.update` / `doc.remove` | `id`（update另需`patch`） | |
+| └─&nbsp;其它op | 见[项目数据库](../docs/project-database.md)与[台账](../docs/ledger.md) | |
+
+每项另有`op`。`state`为`in_progress`或`done`时须有`acceptance`，`done`还须有`evidence`。`next`输出`null`表示没有待答问题。
+
+| 事实 | 必须引用 |
+| --- | --- |
+| `confirmed` | 用户输入；代码只验类型，含义须自己核对原文 |
+| `observed` | 观察记录 |
+| `proposed` | 可无 |
+
+| 状态 | 条件 |
+| --- | --- |
+| `planned` `blocked` `cancelled` | — |
+| `in_progress` | 验收条件 ∧ 无待答问题 |
+| `done` | 验收条件 ∧ 无待答问题 ∧ 核验过的证据 ∧ 后代全部`done`/`cancelled` |
+| 重新打开后代 | 同时显式重开已完成的祖先 |
+
+字段见[项目数据协议](../docs/project-database.md)。
+
+## 工作量与进度
+
+```
+进度 = Σ points(done叶子) / Σ points(未取消叶子)        points ∈ {1,2,3,5,8}，仅叶子
+propose（附理由）─► 展示候选与范围 ─► 用户真实同意 ─► input.add + confirm ─► workload核对 ─► progress
+```
+
+| 情形 | 处理 |
+| --- | --- |
+| 8点 | 优先建议拆分 |
+| 缺点数 | 不自动填；建议 ≠ 正式值 |
+| 撤回 | `workload.revoke`关联用户输入与原因 |
+| 新候选pending | 旧有效权重继续生效 |
+| 范围/父级改变或取消 | 旧估计失效；恢复原状不恢复批准 |
+| `status=ready` | 才报告百分比 |
+| `missing_weights` `empty` `scope_conflict` | 如实说明；不用`known*Points`推算全项目 |
+| 取消 | 保留原因；不为提高比例取消；取消父级不自动取消后代，冲突交用户 |
+| 叶子拆分 | 完整、不重叠 |
+| 100% | 不替代整体验收，不含未登记需求 |
+| 其它项目 | 先确认口径；不继承本仓库的估计、批准或问题ID |
+
+详见[工作量协议](../docs/workload.md)、[T-003契约][h-003-weighted-progress]。
+
+## 执行中插入新任务
+
+```
+新请求 ─► 先存入计划 ─► 与当前任务冲突?
+                          ├─ 否 ─► 当前任务继续；新任务待安排
+                          └─ 是 ─► 保留现场 ─► 只暂停受影响部分 ─► 说明冲突 ─► 用户决定
+                                                  └─ 宿主不能安全暂停 ─► 明确报告“未暂停”
+```
+
+| 不做 | |
+| --- | --- |
+| 把新请求当作取消当前任务 | 用取消冒充暂停 |
+| 暂停无关任务 | 仅因“无冲突”就增派代理（须有授权、写入范围和宿主能力） |
+
+项目计划CLI只保存计划、不检测冲突；无头队列的冲突与限定暂停/恢复另见[使用说明](../docs/headless.md#queue运行中插入任务)。
+
+不用未验收候选冒充实现；不自动安装/调用专家；不扩展宿主权限。
+
+[h-002-project-database]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/002-project-database.md
+
+[h-003-weighted-progress]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/003-weighted-progress.md

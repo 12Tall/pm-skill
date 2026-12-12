@@ -93,7 +93,7 @@ C="$SKILL_HOME/src/project-cli.js"
 | 更早状态 | [能力快照](https://github.com/12Tall/pm-skill/blob/6e35fbe8aadfd542a22e4d4497358e3dc1d42077/docs/capability-status.md) |
 | 更早报告 | [T017报告][h-017-skill-entry] |
 
-| 改进类型 | [交付规则](../SKILL.md#改进交付) | 自动化现状 |
+| 改进类型 | [交付规则](../roles/review.md#改进交付) | 自动化现状 |
 | --- | --- | --- |
 | 已验收功能 | 推送main → nightly + 前后对比 | [每天自动运行](nightly.md) |
 | 纯文档 | 只出前后对比 | [离线预览](improvement-preview.md)可用 |
