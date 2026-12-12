@@ -14,6 +14,7 @@ import { DOCUMENT_KIND_VALUES } from "./document-store.js";
 import { run as runProjectCli } from "./project-cli.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS } from "./task-models.js";
+import { openUsageLog } from "./usage-log.js";
 
 const PROTOCOL_VERSIONS = [
   "2025-11-25",
@@ -498,17 +499,110 @@ function writeResponse(response) {
   if (response !== null) process.stdout.write(`${JSON.stringify(response)}\n`);
 }
 
+function boundedString(value, limit) {
+  if (typeof value !== "string") return null;
+  return Array.from(value).slice(0, limit).join("");
+}
+
+function usageProject(name, args) {
+  const value = name === "pm_call" ? args?.arguments?.project : args?.project;
+  return typeof value === "string" && Array.from(value).length <= 1024 ? value : null;
+}
+
+function usageResult(response) {
+  if (response?.error) return response.error.message;
+  const text = response?.result?.content?.find((item) => item?.type === "text")?.text;
+  return typeof text === "string" ? text : JSON.stringify(response?.result ?? null);
+}
+
+function usageErrorCode(response) {
+  if (response?.error) return `RPC_${response.error.code}`;
+  const code = response?.result?.structuredContent?.error?.code;
+  return typeof code === "string" ? code : null;
+}
+
+function warnUsageFailure() {
+  process.stderr.write(`${JSON.stringify({ warning: {
+    code: "USAGE_LOG_FAILED",
+    message: "usage log disabled after logging failure",
+  } })}\n`);
+}
+
 export async function runServer(input = process.stdin, expose = "meta") {
   const lines = createInterface({ input, crlfDelay: Infinity });
-  for await (const line of lines) {
-    let request;
+  const usage = {
+    client: null,
+    clientVersion: null,
+    log: null,
+    disabled: process.env.PM_SKILL_USAGE_LOG === "0",
+    warned: false,
+  };
+
+  function disableUsageLog() {
     try {
-      request = JSON.parse(line);
+      usage.log?.close();
     } catch {
-      writeResponse(rpcError(null, -32700, "parse error"));
-      continue;
+      // The original logging failure is the only warning reported.
     }
-    writeResponse(await handleRequest(request, expose));
+    usage.log = null;
+    usage.disabled = true;
+    if (!usage.warned) {
+      usage.warned = true;
+      warnUsageFailure();
+    }
+  }
+
+  function recordUsage(request, response, startedAt, startedNs) {
+    if (usage.disabled) return;
+    try {
+      if (usage.log === null) usage.log = openUsageLog();
+      const name = boundedString(request.params?.name, 100) ?? "<invalid>";
+      const args = request.params?.arguments;
+      usage.log.record({
+        ts: startedAt,
+        client: usage.client,
+        client_version: usage.clientVersion,
+        server_pid: process.pid,
+        tool: name,
+        capability: name === "pm_call" ? boundedString(args?.capability, 100) : null,
+        project: usageProject(name, args),
+        ok: response?.error === undefined && response?.result?.isError !== true,
+        error_code: usageErrorCode(response),
+        duration_ms: Number((process.hrtime.bigint() - startedNs) / 1_000_000n),
+        arguments: args,
+        result: usageResult(response),
+      });
+    } catch {
+      disableUsageLog();
+    }
+  }
+
+  try {
+    for await (const line of lines) {
+      let request;
+      try {
+        request = JSON.parse(line);
+      } catch {
+        writeResponse(rpcError(null, -32700, "parse error"));
+        continue;
+      }
+      if (request?.method === "initialize") {
+        usage.client = boundedString(request.params?.clientInfo?.name, 100);
+        usage.clientVersion = boundedString(request.params?.clientInfo?.version, 100);
+      }
+      const isToolCall = request?.method === "tools/call";
+      const startedAt = isToolCall ? new Date().toISOString() : null;
+      const startedNs = isToolCall ? process.hrtime.bigint() : null;
+      const response = await handleRequest(request, expose);
+      if (isToolCall) recordUsage(request, response, startedAt, startedNs);
+      writeResponse(response);
+    }
+  } finally {
+    try {
+      usage.log?.close();
+    } catch {
+      if (!usage.warned) warnUsageFailure();
+    }
   }
 }
 

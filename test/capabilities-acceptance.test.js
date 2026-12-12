@@ -118,6 +118,7 @@ function mcpToolNames() {
   ];
   const result = spawnSync(process.execPath, [mcpServerPath, "--expose", "all"], {
     cwd: repositoryRoot,
+    env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
     input: `${requests.map((request) => JSON.stringify(request)).join("\n")}\n`,
     encoding: "utf8",
     timeout: 5_000,

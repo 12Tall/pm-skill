@@ -30,7 +30,10 @@ function runProcess(script, args, options = {}) {
 function rpc(argv, method, params = undefined) {
   const request = { jsonrpc: "2.0", id: 1, method };
   if (params !== undefined) request.params = params;
-  const child = runProcess(SERVER, argv, { input: `${JSON.stringify(request)}\n` });
+  const child = runProcess(SERVER, argv, {
+    input: `${JSON.stringify(request)}\n`,
+    env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
+  });
   assert.equal(child.status, 0, child.stderr || child.stdout);
   assert.equal(child.signal, null);
   const lines = child.stdout.trim().split("\n").filter(Boolean);

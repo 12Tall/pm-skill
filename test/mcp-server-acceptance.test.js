@@ -48,6 +48,7 @@ class RpcPeer {
   constructor() {
     this.child = spawn(process.execPath, [SERVER, "--expose", "all"], {
       cwd: ROOT,
+      env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
       stdio: ["pipe", "pipe", "pipe"],
     });
     this.lines = [];

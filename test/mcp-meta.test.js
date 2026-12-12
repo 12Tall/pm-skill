@@ -43,6 +43,7 @@ async function initializedProject(t) {
 function startServer(t, argv = []) {
   const child = spawn(process.execPath, [serverPath, ...argv], {
     cwd: root,
+    env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdout.setEncoding("utf8");

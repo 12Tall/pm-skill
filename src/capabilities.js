@@ -218,6 +218,10 @@ export const CAPABILITIES = Object.freeze([
     "src/progress-cli.js", "check", "--project ROOT [--out FILE]", null, "docs/progress-file.md"),
   cap("progress-file.show", "report", "加载时打印实时进度摘要；不写文件", "read", "none",
     "src/progress-cli.js", "show", "--project ROOT", null, "docs/progress-file.md"),
+  cap("usage.summary", "report", "汇总本机MCP调用：按工具、项目、客户端计数与失败", "read", "none",
+    "src/usage-cli.js", "summary", "", null, "docs/monitor.md"),
+  cap("usage.calls", "report", "列出最近的MCP调用（已脱敏、截断）", "read", "none",
+    "src/usage-cli.js", "calls", "[--limit N] [--project PATH] [--tool NAME]", null, "docs/monitor.md"),
 
   // admin — 维护
   cap("project.init", "admin", "未建档且用户同意时，用真实名称与目标建档", "write", "user",

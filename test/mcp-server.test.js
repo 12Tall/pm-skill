@@ -38,6 +38,7 @@ function temporaryDirectory(t) {
 function startServer(t) {
   const child = spawn(process.execPath, [serverPath, "--expose", "all"], {
     cwd: repositoryRoot,
+    env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdout.setEncoding("utf8");

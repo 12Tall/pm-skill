@@ -129,6 +129,7 @@ function projectEntries(project) {
 async function mcpBrief(t, project) {
   const child = spawn(process.execPath, [mcpServer], {
     cwd: root,
+    env: { ...process.env, PM_SKILL_USAGE_LOG: "0" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   t.after(() => {

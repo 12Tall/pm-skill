@@ -1,0 +1,246 @@
+import { chmodSync, lstatSync } from "node:fs";
+import { join } from "node:path";
+
+import { excerpt } from "./redact.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
+import { ensurePrivateDirectoryTree, stateRoot } from "./state-dir.js";
+
+const SCHEMA_VERSION = "1";
+const DEFAULT_LIMIT = 200;
+
+const EMPTY_SUMMARY = Object.freeze({
+  total: 0,
+  ok: 0,
+  failed: 0,
+  byTool: [],
+  byProject: [],
+  byClient: [],
+  first: null,
+  last: null,
+});
+
+function checkedLimit(value) {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    const error = new Error("limit must be a non-negative safe integer");
+    error.code = "INVALID_ARGUMENT";
+    throw error;
+  }
+  return value;
+}
+
+function openReadOnly(path) {
+  const { DatabaseSync } = prepareSqliteCli();
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA query_only = ON");
+    db.exec("PRAGMA busy_timeout = 2000");
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function usageError(message) {
+  const error = new Error(message);
+  error.code = "INVALID_ARGUMENT";
+  return error;
+}
+
+export function usageLogPath(options) {
+  return join(stateRoot(options), "usage.sqlite");
+}
+
+export function openUsageLog(options = {}) {
+  const env = options.env ?? process.env;
+  if (env.PM_SKILL_USAGE_LOG === "0") {
+    return { record: () => null, close: () => {} };
+  }
+  const root = ensurePrivateDirectoryTree(stateRoot(options));
+  const path = join(root, "usage.sqlite");
+  // SQLite follows symlinks: refuse a symlinked (or non-regular) database or
+  // sidecar so writes can never land outside the state directory.
+  for (const candidate of [path, `${path}-wal`, `${path}-shm`, `${path}-journal`]) {
+    let stat = null;
+    try {
+      stat = lstatSync(candidate);
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw usageError("usage log path could not be inspected");
+    }
+    if (stat !== null && (stat.isSymbolicLink() || !stat.isFile())) {
+      throw usageError("usage log path is unsafe");
+    }
+  }
+  const { DatabaseSync } = prepareSqliteCli();
+  const db = new DatabaseSync(path);
+  let closed = false;
+
+  try {
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA busy_timeout = 2000");
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS pm_usage_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mcp_calls (
+        id INTEGER PRIMARY KEY,
+        ts TEXT NOT NULL,
+        client TEXT,
+        client_version TEXT,
+        server_pid INTEGER NOT NULL,
+        tool TEXT NOT NULL,
+        capability TEXT,
+        project TEXT,
+        ok INTEGER NOT NULL,
+        error_code TEXT,
+        duration_ms INTEGER NOT NULL,
+        args_excerpt TEXT NOT NULL,
+        result_excerpt TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS mcp_calls_ts ON mcp_calls(ts);
+    `);
+    db.prepare(
+      "INSERT OR IGNORE INTO pm_usage_meta (key, value) VALUES ('schema_version', ?)",
+    ).run(SCHEMA_VERSION);
+    const version = db.prepare(
+      "SELECT value FROM pm_usage_meta WHERE key = 'schema_version'",
+    ).get()?.value;
+    if (version !== SCHEMA_VERSION) {
+      const error = new Error("usage log schema version is not supported");
+      error.code = "UNSUPPORTED_SCHEMA_VERSION";
+      throw error;
+    }
+    if ((options.platform ?? process.platform) !== "win32") chmodSync(path, 0o600);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
+  const insert = db.prepare(`
+    INSERT INTO mcp_calls (
+      ts, client, client_version, server_pid, tool, capability, project,
+      ok, error_code, duration_ms, args_excerpt, result_excerpt
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const trim = db.prepare(`
+    DELETE FROM mcp_calls
+    WHERE id < (
+      SELECT id FROM mcp_calls ORDER BY id DESC LIMIT 1 OFFSET 99999
+    )
+  `);
+
+  return {
+    record(entry) {
+      if (closed) {
+        const error = new Error("usage log is closed");
+        error.code = "INVALID_STATE";
+        throw error;
+      }
+      const result = insert.run(
+        entry.ts,
+        entry.client ?? null,
+        entry.client_version ?? null,
+        entry.server_pid,
+        entry.tool,
+        entry.capability ?? null,
+        entry.project ?? null,
+        entry.ok ? 1 : 0,
+        entry.error_code ?? null,
+        entry.duration_ms,
+        excerpt(entry.arguments, 2048),
+        excerpt(entry.result, 2048),
+      );
+      const id = Number(result.lastInsertRowid);
+      if (id % 1000 === 0) trim.run();
+      return id;
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      db.close();
+    },
+  };
+}
+
+export function readCalls(path, {
+  limit = DEFAULT_LIMIT,
+  project,
+  tool,
+  since,
+} = {}) {
+  checkedLimit(limit);
+  const filters = [];
+  const values = [];
+  if (project !== undefined) {
+    filters.push("project = ?");
+    values.push(project);
+  }
+  if (tool !== undefined) {
+    filters.push("tool = ?");
+    values.push(tool);
+  }
+  if (since !== undefined) {
+    filters.push("ts >= ?");
+    values.push(since);
+  }
+  const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+  const db = openReadOnly(path);
+  try {
+    return db.prepare(`
+      SELECT id, ts, client, client_version, server_pid, tool, capability,
+        project, ok, error_code, duration_ms, args_excerpt, result_excerpt
+      FROM mcp_calls
+      ${where}
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(...values, limit).map((row) => ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
+
+export function summarize(path) {
+  const db = openReadOnly(path);
+  try {
+    const totals = db.prepare(`
+      SELECT COUNT(*) AS total,
+        COALESCE(SUM(ok), 0) AS ok,
+        COALESCE(SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END), 0) AS failed,
+        MIN(ts) AS first,
+        MAX(ts) AS last
+      FROM mcp_calls
+    `).get();
+    if (totals.total === 0) return { ...EMPTY_SUMMARY };
+    return {
+      total: totals.total,
+      ok: totals.ok,
+      failed: totals.failed,
+      byTool: db.prepare(`
+        SELECT tool, COUNT(*) AS count,
+          SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS failed,
+          AVG(duration_ms) AS avgMs
+        FROM mcp_calls
+        GROUP BY tool
+        ORDER BY count DESC, tool ASC
+      `).all().map((row) => ({ ...row })),
+      byProject: db.prepare(`
+        SELECT project, COUNT(*) AS count
+        FROM mcp_calls
+        GROUP BY project
+        ORDER BY count DESC, project ASC
+      `).all().map((row) => ({ ...row })),
+      byClient: db.prepare(`
+        SELECT client, COUNT(*) AS count
+        FROM mcp_calls
+        GROUP BY client
+        ORDER BY count DESC, client ASC
+      `).all().map((row) => ({ ...row })),
+      first: totals.first,
+      last: totals.last,
+    };
+  } finally {
+    db.close();
+  }
+}
+
