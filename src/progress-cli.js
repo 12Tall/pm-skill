@@ -260,11 +260,11 @@ export async function run(argv) {
       result.html = {
         dir: html,
         plan: {
-          changed: writePlanPageFile(planPath, pages.plan.html),
+          changed: writePlanPageFile(planPath, pages.plan.html, { skipUnchanged: true }),
           bytes: Buffer.byteLength(pages.plan.html, "utf8"),
         },
         gantt: {
-          changed: writeGanttPageFile(ganttPath, pages.gantt.html),
+          changed: writeGanttPageFile(ganttPath, pages.gantt.html, { skipUnchanged: true }),
           bytes: Buffer.byteLength(pages.gantt.html, "utf8"),
         },
       };

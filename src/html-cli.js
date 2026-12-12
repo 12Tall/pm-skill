@@ -333,10 +333,12 @@ function validateOutputPath(path, markerBytes) {
   }
 }
 
-function writeAtomic(path, html, markerBytes) {
+// html-cli always replaces the file (restoring 0600); progress-cli opts in to
+// skipping an unchanged file so it can report changed:false.
+function writeAtomic(path, html, markerBytes, { skipUnchanged = false } = {}) {
   validateOutputPath(path, markerBytes);
   const expected = Buffer.from(html, "utf8");
-  if (statOrNull(path) !== null && readFileSync(path).equals(expected)) {
+  if (skipUnchanged && statOrNull(path) !== null && readFileSync(path).equals(expected)) {
     return false;
   }
   const parent = dirname(path);
@@ -353,7 +355,7 @@ function writeAtomic(path, html, markerBytes) {
     });
     chmodSync(temporary, 0o600);
     validateOutputPath(path, markerBytes);
-    if (statOrNull(path) !== null && readFileSync(path).equals(expected)) {
+    if (skipUnchanged && statOrNull(path) !== null && readFileSync(path).equals(expected)) {
       return false;
     }
     renameSync(temporary, path);
@@ -529,12 +531,12 @@ export async function renderPlanPage(
   return { html, revision: snapshot.project.revision };
 }
 
-export function writePlanPageFile(path, html) {
-  return writeAtomic(path, html, PLAN_MARKER_BYTES);
+export function writePlanPageFile(path, html, options) {
+  return writeAtomic(path, html, PLAN_MARKER_BYTES, options);
 }
 
-export function writeGanttPageFile(path, html) {
-  return writeAtomic(path, html, GANTT_MARKER_BYTES);
+export function writeGanttPageFile(path, html, options) {
+  return writeAtomic(path, html, GANTT_MARKER_BYTES, options);
 }
 
 export function checkHtmlPageFile(path, html) {
