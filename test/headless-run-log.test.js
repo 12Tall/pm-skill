@@ -552,8 +552,12 @@ test("adding a run column that another process already added is harmless", async
   const env = { PM_SKILL_STATE_DIR: state };
   openUsageLog({ env }).close();
   const db = new DatabaseSync(usageLogPath({ env }));
-  t.after(() => db.close());
-  // The column exists (as if a concurrent writer migrated first); the ALTER path must not throw.
-  assert.doesNotThrow(() => addColumnIfMissing(db, "headless_runs", "source", "TEXT", { assumeMissing: true }));
-  assert.throws(() => addColumnIfMissing(db, "headless_runs", "bad name", "TEXT"), /column/u);
+  // Close before the temp-dir cleanup runs: Windows cannot delete an open database file.
+  try {
+    // The column exists (as if a concurrent writer migrated first); the ALTER path must not throw.
+    assert.doesNotThrow(() => addColumnIfMissing(db, "headless_runs", "source", "TEXT", { assumeMissing: true }));
+    assert.throws(() => addColumnIfMissing(db, "headless_runs", "bad name", "TEXT"), /column/u);
+  } finally {
+    db.close();
+  }
 });
