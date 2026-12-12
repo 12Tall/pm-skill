@@ -82,6 +82,26 @@
       "node": "*",
       "status": "flaky",
       "reason": "adversary race: freeze may complete before the adversary interferes (CI run 48773643644)"
+    },
+    {
+      "file": "test/er-view.test.js",
+      "name": "CLI waits about five seconds for an exclusive lock and returns BUSY without creating output",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: ~5 s busy wait measured 7.8–9.5 s (CI runs 48930185245, 48933120018, 48938430016)"
+    },
+    {
+      "file": "test/schema-upgrade-acceptance.test.js",
+      "name": "BEGIN IMMEDIATE waits five seconds then reports BUSY without a backup or source mutation",
+      "platforms": [
+        "darwin"
+      ],
+      "node": "*",
+      "status": "flaky",
+      "reason": "slow macOS runner: ~5 s busy wait measured 9.1–9.8 s (CI runs 48930185245, 48933120018, 48938430016)"
     }
   ]
 }
