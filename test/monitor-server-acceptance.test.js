@@ -439,7 +439,9 @@ function waitForUrlLine(child) {
 }
 
 function waitForExit(child) {
-  if (child.exitCode !== null) return Promise.resolve({ code: child.exitCode, signal: null });
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve({ code: child.exitCode, signal: child.signalCode });
+  }
   return new Promise((resolve, reject) => {
     child.once("error", reject);
     child.once("exit", (code, signal) => resolve({ code, signal }));
@@ -454,7 +456,7 @@ test("S10 CLI serve prints URL, serves, stops on SIGTERM, and rejects port 70000
     stdio: ["ignore", "pipe", "pipe"],
   });
   t.after(async () => {
-    if (child.exitCode === null) {
+    if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGKILL");
       await waitForExit(child);
     }
@@ -464,7 +466,8 @@ test("S10 CLI serve prints URL, serves, stops on SIGTERM, and rejects port 70000
   assert.match(output.line.url, /^http:\/\/127\.0\.0\.1:\d+\/$/u);
   assert.deepEqual(json(await request(output.line.url, "/api/summary")), EMPTY_SUMMARY);
   child.kill("SIGTERM");
-  assert.deepEqual(await waitForExit(child), { code: 0, signal: null });
+  // Windows cannot deliver SIGTERM: kill() terminates the process, so only POSIX exits 0.
+  assert.deepEqual(await waitForExit(child), process.platform === "win32" ? { code: null, signal: "SIGTERM" } : { code: 0, signal: null });
   assert.equal(output.getStderr(), "");
 
   const invalid = spawnSync(process.execPath, [MONITOR_CLI, "serve", "--port", "70000"], {

@@ -318,7 +318,8 @@ test("S10 CLI serves, answers, stops on SIGTERM, and rejects an invalid port", a
   });
   const exit = childExit(child);
   child.kill("SIGTERM");
-  assert.deepEqual(await exit, { code: 0, signal: null });
+  // Windows cannot deliver SIGTERM: kill() terminates the process, so only POSIX exits 0.
+  assert.deepEqual(await exit, process.platform === "win32" ? { code: null, signal: "SIGTERM" } : { code: 0, signal: null });
   assert.equal(stderr, "");
 
   const invalid = spawnSync(process.execPath, [CLI, "serve", "--port", "70000"], {
