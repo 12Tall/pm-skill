@@ -14,6 +14,7 @@
 | [本地工作周或自定义工作日历、依赖、负责人和并行排期](../docs/schedule.md)（只读估算，不是承诺） | `src/schedule-cli.js plan` |
 | [数据库ER网页](../docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [剩余天数预测](../docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
+| [本机监视](../docs/monitor.md)：MCP调用记录与用到本技能的对话（只读；仅本机，不上传） | `src/usage-cli.js summary` / `calls`；`src/monitor-cli.js conversations` / `serve` |
 
 ## 细节文档
 
@@ -22,6 +23,7 @@
 | 用Markdown或终端文字查看、展示计划 | [树形表格](../docs/tree-table.md)；贴到外面前检查私人信息与`@名字` |
 | 用网页查看或展示计划 | [HTML任务视图](../docs/html-view.md)；给别人看时先问是否用`--no-details` |
 | 用网页查看或展示仓库文件 | [HTML仓库视图](../docs/repo-view.md)；用户要求时才加`--worktree` |
+| 查看本技能的MCP调用或对话记录 | [本机监视](../docs/monitor.md)；读会话前须用户同意；网页只绑127.0.0.1 |
 
 ## 限制
 
