@@ -293,13 +293,15 @@ const LOCK_WRITER_SCRIPT = String.raw`
 `;
 
 const COMMIT_AFTER_READY_SCRIPT = String.raw`
-  import { writeFileSync } from "node:fs";
+  import { existsSync, writeFileSync } from "node:fs";
   import { setTimeout as delay } from "node:timers/promises";
   import { DatabaseSync } from "node:sqlite";
 
   const [dbPath, change, readyPath, waitText] = process.argv.slice(1);
   const db = new DatabaseSync(dbPath);
   try {
+    // Wait out a reader's brief SHARED lock at COMMIT instead of failing at once.
+    db.exec("PRAGMA busy_timeout = 5000");
     db.exec("PRAGMA journal_mode = DELETE");
     db.exec("BEGIN IMMEDIATE");
     if (change === "revision") {
@@ -308,7 +310,13 @@ const COMMIT_AFTER_READY_SCRIPT = String.raw`
       db.prepare("UPDATE pm_project_meta SET project_id = ? WHERE id = 1").run("changed-after-probe");
     }
     writeFileSync(readyPath, "ready");
-    await delay(Number(waitText));
+    // A number is a delay; otherwise it is a "go" path: wait for it, then mark the COMMIT attempt.
+    if (/^\d+$/u.test(waitText)) {
+      await delay(Number(waitText));
+    } else {
+      while (!existsSync(waitText)) await delay(10);
+      writeFileSync(readyPath + ".committing", "");
+    }
     db.exec("COMMIT");
   } finally {
     db.close();
@@ -697,6 +705,38 @@ test("replace reports BUSY for external DELETE and WAL writers without leaving r
         assert.equal(result.status, 0, helper.stderr());
       }
     });
+  }
+});
+
+// Restore's BEGIN EXCLUSIVE retries hold a SHARED lock for a moment. A helper whose COMMIT has no
+// busy timeout then fails with "database is locked" (seen on Windows CI). Holding SHARED on purpose
+// across the helper's COMMIT reproduces that window on every platform.
+test("the commit helper waits for a brief SHARED lock instead of failing its COMMIT", async (t) => {
+  const { root, project } = createProject(t, "pm-backup-helper-busy-");
+  initializeRichProject(project);
+  const dbPath = projectDatabasePath(project);
+  const readyPath = join(root, "busy.ready");
+  const goPath = join(root, "busy.go");
+  const helper = startNodeHelper(COMMIT_AFTER_READY_SCRIPT, [dbPath, "revision", readyPath, goPath]);
+  let reader = null;
+  try {
+    await waitForPath(readyPath, helper);
+    reader = new DatabaseSync(dbPath, { readOnly: true });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT revision FROM pm_project_meta WHERE id = 1").get();
+    // SHARED is held before the helper may COMMIT, so its COMMIT always meets the lock.
+    writeFileSync(goPath, "go");
+    await waitForPath(`${readyPath}.committing`, helper);
+    // Hold until the helper gives up (no busy timeout) or 1 s passes (it is waiting, as it should).
+    await Promise.race([helper.completion, delay(1_000)]);
+    assert.equal(helper.result, null, `the helper's COMMIT did not wait: ${helper.stderr()}`);
+    reader.exec("COMMIT");
+  } finally {
+    reader?.close();
+    const result = await finishHelper(helper, null);
+    assert.equal(result.error, null);
+    assert.equal(result.signal, null, helper.stderr());
+    assert.equal(result.status, 0, helper.stderr());
   }
 });
 
