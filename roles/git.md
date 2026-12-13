@@ -13,6 +13,7 @@
 | 任务所属PR的默认合并 | [默认合并规则](../docs/git/merging.md) |
 | 每次Release附带plan与gantt网页 | [Release网页](../docs/git/release-pages.md) |
 | 打开的Issue收件、todo标签与修复 | [Issue收件](../docs/git/issue-intake.md) |
+| 新适配平台的分支、Actions测试与发布后清理 | [适配平台分支](../docs/git/platform-branches.md) |
 | 新登录、Token或权限变化 | [平台认证](../docs/git/authentication.md) |
 | Gitea或GitLab | [Gitea预览](../docs/git/gitea.md)、[GitLab有限预览](../docs/git/gitlab.md) |
 
@@ -28,6 +29,7 @@
 | 项目外修改 | 未经明确同意，不改其它仓库或当前项目外目录 |
 | 远端写入 | 写前核实目标与改动；仅执行用户要求或默认合并规则覆盖的操作 |
 | 高风险操作 | 删除、强推和生产部署须先问；日常CI排障不改密钥或权限 |
+| 平台分支清理 | 已确认`git.platformBranchFlow`的项目：发布核实后删除已合并的`platform/`分支，见[适配平台分支](../docs/git/platform-branches.md) |
 
 ## 提交与推送门禁
 
