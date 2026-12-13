@@ -5,29 +5,31 @@
 
 | 汇总项 | 名称/值 | 已完成点数 | 总点数 | 百分比 | 节点数 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 计划版本 | 499 |  |  |  |  |
+| 计划版本 | 513 |  |  |  |  |
 | UTC 日期 | 2026-12-13 |  |  |  |  |
 | 根节点 | 技能可用性与后续改进计划 | — | — | — |  |
 | 根节点 | pm\-skill 项目管理技能 | 127 | 127 | 100% |  |
 | 根节点 | 提交推送C1/C3已验收增量 | 1 | 1 | 100% |  |
 | 节点状态 | 计划中 |  |  |  | 0 |
-| 节点状态 | 进行中 |  |  |  | 1 |
-| 节点状态 | 受阻 |  |  |  | 1 |
-| 节点状态 | 已完成 |  |  |  | 228 |
-| 节点状态 | 已取消 |  |  |  | 2 |
+| 节点状态 | 进行中 |  |  |  | 2 |
+| 节点状态 | 受阻 |  |  |  | 2 |
+| 节点状态 | 已完成 |  |  |  | 231 |
+| 节点状态 | 已取消 |  |  |  | 3 |
 
 ## 没有百分比的原因
 
 | 根节点 | 原因 | 叶子数 | 下一步 |
 | --- | --- | ---: | --- |
-| 技能可用性与后续改进计划 | 缺已确认权重 | 2 | `workload.propose`后由用户`workload.confirm` |
+| 技能可用性与后续改进计划 | 缺已确认权重 | 6 | `workload.propose`后由用户`workload.confirm` |
 
 ## 未完成
 
 | 任务 | 状态 | 点数 |
 | --- | --- | ---: |
 | 技能可用性与后续改进计划 | 进行中 |  |
-| └─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| ├─&nbsp;Antigravity CLI真实连接MCP服务测试 | 受阻 | 2 |
+| ├─&nbsp;打开的Issue作为输入、标todo并修复 | 受阻 | — |
+| └─&nbsp;每次Release自动附带plan与gantt网页 | 进行中 |  |
 
 ## 全部任务
 
@@ -158,6 +160,7 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;Claude顾问独立fake\-CLI测试 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;按计划任务派工 | 已完成 | 5 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;宿主控制与可选顾问集成验收 | 已完成 | 3 |
+| ├─&nbsp;打开的Issue作为输入、标todo并修复 | 受阻 | — |
 | ├─&nbsp;既有候选收尾 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;T005构造器独立复核 | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;HP001修复与独立回归 | 已完成 | 2 |
@@ -174,6 +177,9 @@
 | │&nbsp;&nbsp;├─&nbsp;本仓库运行配置切换到recommended（propose\+confirm） | 已完成 | 1 |
 | │&nbsp;&nbsp;├─&nbsp;正式GitHub release v0\.1\.0 | 已完成 | 2 |
 | │&nbsp;&nbsp;└─&nbsp;结构化优先规则与文档文字段落lint测试 | 已完成 | 3 |
+| ├─&nbsp;每次Release自动附带plan与gantt网页 | 进行中 |  |
+| │&nbsp;&nbsp;├─&nbsp;本仓库nightly与正式版上传plan/gantt网页 | 已完成 | — |
+| │&nbsp;&nbsp;└─&nbsp;用户GitHub项目Release网页工作流与安装能力 | 已完成 | — |
 | ├─&nbsp;项目自管理 | 已完成 |  |
 | │&nbsp;&nbsp;├─&nbsp;使用技能登记当前改进子树 | 已完成 | 2 |
 | │&nbsp;&nbsp;└─&nbsp;分批核对历史记录与工作量缺口 | 已完成 |  |
@@ -181,6 +187,8 @@
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;历史来源与剩余范围边界核对 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─&nbsp;本轮任务统一登记与管理Markdown去重 | 已完成 | 2 |
 | │&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─&nbsp;剩余叶子工作量核对与逐项确认 | 已完成 | 1 |
+| ├─&nbsp;版本升至0\.4\.1（patch，最后一步） | 已完成 | — |
+| ├─&nbsp;版本升至0\.5\.0（最后一步） | 已取消 | — |
 | ├─&nbsp;监视MCP使用与相关对话（本机Web预览） | 已完成 | 8 |
 | ├─&nbsp;无头派工记录与监视页面“无头派工” | 已完成 | 3 |
 | ├─&nbsp;jobs与queue派工也记入无头派工记录 | 已完成 | 3 |
