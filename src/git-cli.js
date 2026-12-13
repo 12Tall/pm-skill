@@ -1,9 +1,14 @@
 import { TextDecoder } from "node:util";
 import { fileURLToPath } from "node:url";
-import { unknownCommandMessage } from "./cli-errors.js";
+import {
+  missingOptionMessage,
+  unknownCommandMessage,
+  unknownOptionMessage,
+} from "./cli-errors.js";
 import { evaluateMergeGate, summarizeChecks } from "./git-gate.js";
+import { releasePages } from "./release-pages.js";
 
-const COMMANDS = ["checks", "merge-gate"];
+const COMMANDS = ["checks", "merge-gate", "release-pages"];
 const MAX_INPUT_BYTES = 1024 * 1024;
 
 function invalid(message) {
@@ -14,21 +19,51 @@ function invalid(message) {
 
 function helpPayload() {
   return {
-    usage: "node src/git-cli.js <checks|merge-gate> < stdin.json",
+    usage:
+      "node src/git-cli.js <checks|merge-gate> < stdin.json\nnode src/git-cli.js release-pages --repo ROOT [--html-dir DIR] [--write]",
     commands: {
       checks: "checks < CHECKS_JSON",
       "merge-gate": "merge-gate < GATE_JSON",
+      "release-pages": "release-pages --repo ROOT [--html-dir DIR] [--write]",
     },
   };
+}
+
+function parseReleasePages(argv) {
+  const options = {};
+  const seen = new Set();
+  for (let index = 0; index < argv.length; index += 1) {
+    const option = argv[index];
+    if (!new Set(["--repo", "--html-dir", "--write"]).has(option)) {
+      throw invalid(unknownOptionMessage(["repo", "html-dir", "write"]));
+    }
+    if (seen.has(option)) throw invalid("duplicate option");
+    seen.add(option);
+    if (option === "--write") {
+      options.write = true;
+      continue;
+    }
+    const value = argv[index + 1];
+    if (value === undefined || value.startsWith("--")) {
+      throw invalid("option value is missing");
+    }
+    options[option.slice(2)] = value;
+    index += 1;
+  }
+  if (!Object.hasOwn(options, "repo")) {
+    throw invalid(missingOptionMessage(["repo"]));
+  }
+  return { command: "release-pages", options };
 }
 
 function parseArguments(argv) {
   if (argv.length === 1 && argv[0] === "--help") return { help: true };
   if (argv.length === 0) throw invalid("a command is required");
-  if (argv.length > 1) throw invalid("unexpected argument");
   if (!COMMANDS.includes(argv[0])) {
     throw invalid(unknownCommandMessage(COMMANDS));
   }
+  if (argv[0] === "release-pages") return parseReleasePages(argv.slice(1));
+  if (argv.length > 1) throw invalid("unexpected argument");
   return { command: argv[0] };
 }
 
@@ -59,6 +94,13 @@ function parseJson(text) {
 export async function run(argv) {
   const parsed = parseArguments(argv);
   if (parsed.help) return helpPayload();
+  if (parsed.command === "release-pages") {
+    return releasePages({
+      repo: parsed.options.repo,
+      htmlDir: parsed.options["html-dir"],
+      write: parsed.options.write ?? false,
+    });
+  }
   const input = parseJson(await readStdin());
   return parsed.command === "checks"
     ? summarizeChecks(input)

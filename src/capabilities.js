@@ -304,6 +304,8 @@ export const CAPABILITIES = Object.freeze([
     "src/git-cli.js", "merge-gate", "< GATE_JSON", null, "docs/git/merging.md"),
   cap("git.release-notes", "git", "生成上一版到本次的全部提交分组变更说明；不省略", "read", "none",
     "scripts/release-notes.js", null, "--repo DIR --to REF [--from REF] [--tag TAG]", null, "docs/nightly.md"),
+  cap("git.release-pages", "git", "生成GitHub工作流：每次Release上传已提交的plan与gantt网页；写入须用户同意", "file", "user",
+    "src/git-cli.js", "release-pages", "--repo ROOT [--html-dir DIR] [--write]", null, "docs/git/release-pages.md"),
 
   // evolve — 自进化（仅技能自身仓库）
   cap("evolve.eligible", "evolve", "列出可自进化的叶子", "read", "none",

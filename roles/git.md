@@ -11,6 +11,7 @@
 | Issue与PR自动类型标签 | [GitHub类型标签](../docs/git/labels.md) |
 | Actions检查、日志、触发、重跑、取消 | [GitHub Actions](../docs/git/actions.md) |
 | 任务所属PR的默认合并 | [默认合并规则](../docs/git/merging.md) |
+| 每次Release附带plan与gantt网页 | [Release网页](../docs/git/release-pages.md) |
 | 新登录、Token或权限变化 | [平台认证](../docs/git/authentication.md) |
 | Gitea或GitLab | [Gitea预览](../docs/git/gitea.md)、[GitLab有限预览](../docs/git/gitlab.md) |
 
