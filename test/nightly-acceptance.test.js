@@ -510,6 +510,7 @@ function createRichRepository(t, name = "rich") {
   writeRepoFile(fixture, "config/runtime.json", '{"synthetic":true}\n');
   writeRepoFile(fixture, "docs/guide.md", "# Included guide\n");
   writeRepoFile(fixture, "examples/example.txt", "included example\n");
+  writeRepoFile(fixture, "roles/pm.md", "# Included role card\n");
   writeRepoFile(
     fixture,
     "scripts/executable.js",
@@ -555,6 +556,7 @@ function createRichRepository(t, name = "rich") {
     "config/runtime.json",
     "docs/guide.md",
     "examples/example.txt",
+    "roles/pm.md",
     "scripts/executable.js",
     "scripts/nightly.js",
     "test/sample.test.js",

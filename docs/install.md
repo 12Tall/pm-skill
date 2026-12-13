@@ -21,7 +21,7 @@ node scripts/install.js rollback --to /绝对路径/pm-skill
 | 项 | 说明 |
 | --- | --- |
 | 目标 | `install`要求目录不存在，其父目录已存在，且在克隆之外 |
-| 装什么 | 提交里的`README.md` `SKILL.md` `package.json` `src` `hosts` `config` `docs` `examples` `scripts` `test`；与工作区改动无关 |
+| 装什么 | 提交里的`README.md` `SKILL.md` `package.json` `src` `hosts` `config` `docs` `examples` `roles` `scripts` `test`；与工作区改动无关 |
 | 保留几版 | 当前版与上一版；再次更新会删除更早的那份（校验完好才删） |
 | 换回后又想用新版 | 再运行一次`rollback` |
 | 手工安装的旧目录 | 不会被接管；装到新目录，再改宿主的路径 |

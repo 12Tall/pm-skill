@@ -36,6 +36,7 @@ const allowedRoots = new Set([
   "config",
   "docs",
   "examples",
+  "roles",
   "scripts",
   "test",
 ]);

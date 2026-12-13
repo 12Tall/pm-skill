@@ -346,6 +346,26 @@ test("install uses only pinned Git blobs, applies the whitelist, modes, and dete
   );
 });
 
+test("install and verify include the roles directory that SKILL.md routes to", (t) => {
+  const fixture = createRepository(t);
+  writePath(fixture.repository, "roles/pm.md", "# pm role card\n");
+  const withRoles = commit(fixture.repository, fixture.env, "add role card");
+  const destination = join(fixture.root, "installed-roles");
+
+  const result = runCli(installArgs(fixture, withRoles, destination), {
+    env: fixture.env,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(parseLine(result.stdout).files, 11);
+  assert.equal(
+    readFileSync(join(destination, "roles", "pm.md"), "utf8"),
+    "# pm role card\n",
+  );
+  const manifest = JSON.parse(readFileSync(join(destination, MANIFEST_NAME), "utf8"));
+  assert.ok(manifest.files.some(({ path }) => path === "roles/pm.md"));
+  assert.equal(verifyPayload(destination).ok, true);
+});
+
 test("whitelisted UTF-8, whitespace, newline, and POSIX backslash names round-trip through the manifest", { skip: WINDOWS_NAME_SKIP }, (t) => {
   const fixture = createRepository(t, "pm-install-path-names-");
   const destination = join(fixture.root, "安装 目录");

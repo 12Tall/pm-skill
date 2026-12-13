@@ -79,6 +79,7 @@ const ROOT_DIRECTORIES = new Set([
   "config",
   "docs",
   "examples",
+  "roles",
   "scripts",
   "test",
 ]);
