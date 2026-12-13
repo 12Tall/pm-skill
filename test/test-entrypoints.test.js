@@ -18,6 +18,7 @@ const DEFAULT_FILES = [
   "test/evidence-inventory-acceptance.test.js",
   "test/evidence-inventory.test.js",
   "test/test-entrypoints.test.js",
+  "test/test-portability.test.js",
 ];
 
 const ENTRYPOINT_FILES = [

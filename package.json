@@ -7,7 +7,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter=tap test/acceptance.test.js test/implementation.test.js test/project-acceptance.test.js test/project-store.test.js test/workload-acceptance.test.js test/workload.test.js test/node-compatibility-acceptance.test.js test/node-compatibility.test.js test/evidence-inventory-acceptance.test.js test/evidence-inventory.test.js test/test-entrypoints.test.js",
+    "test": "node --test --test-reporter=tap test/acceptance.test.js test/implementation.test.js test/project-acceptance.test.js test/project-store.test.js test/workload-acceptance.test.js test/workload.test.js test/node-compatibility-acceptance.test.js test/node-compatibility.test.js test/evidence-inventory-acceptance.test.js test/evidence-inventory.test.js test/test-entrypoints.test.js test/test-portability.test.js",
     "test:entrypoints": "node --test --test-reporter=tap test/test-entrypoints.test.js test/test-entrypoints-acceptance.test.js",
     "test:journey": "node --test --test-reporter=tap test/skill-journey-acceptance.test.js"
   }

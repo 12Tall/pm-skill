@@ -275,6 +275,7 @@ test("hooks prints mergeable Claude settings, writes nothing, and safely quotes 
 });
 
 test("hooks and restore report contracted argument errors as one stderr JSON line", (t) => {
+  // portability-allow: 参数错误先于平台检查，各平台一致
   const parent = temporaryDirectory(t);
   const missing = join(parent, "missing-project");
   for (const args of [

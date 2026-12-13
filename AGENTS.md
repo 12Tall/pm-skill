@@ -70,6 +70,8 @@
 
   每个任务只在本机当前平台与当前环境测试，不跑分支CI；两个精确Node版本与多平台兼容只在正式版发布前测试并修正（`U-LOCAL-ENV-20261213`）。nightly不变。
 
+  `npm test`含本机可移植性检查（测试密闭、Windows声明），见`docs/testing.md`。
+
   适配平台分支例外：新平台本机无法测试，在`platform/<名>`分支用`ci-matrix.yml`跑Actions，按结果修复与审查。
 
   发布验证失败：某平台失败时开platform/<平台>分支，只跑该平台CI修正；各分支通过后合并回main，全量验证后打标签（U-BRANCH-CI-ANSWERS-20261214）。

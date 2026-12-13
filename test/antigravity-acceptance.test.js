@@ -242,6 +242,7 @@ test("hooks prints mergeable JSON, writes nothing, and safely quotes real absolu
 });
 
 test("hooks reports its contracted errors as one stderr JSON line", (t) => {
+  // portability-allow: 参数错误先于平台检查，各平台一致
   const parent = temporaryDirectory(t);
   const missing = join(parent, "missing-project");
   const result = runAntigravity(["hooks", "--project", missing], {

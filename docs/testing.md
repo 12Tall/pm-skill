@@ -12,7 +12,7 @@ flowchart LR
 
 | 命令 | 用途 | 固定文件 |
 | --- | --- | --- |
-| `npm test` | 默认回归 | 10个核心/清单测试 + `test/test-entrypoints.test.js` |
+| `npm test` | 默认回归 | 10个核心/清单测试 + 入口自测 + 可移植性检查 |
 | `node scripts/test-full.js` | 全量：CI同参数套件 + 干净导出跑5个旅程，单一汇总 | 自动发现套件 |
 | `node --test test/*.test.js` | 非支持入口；5个旅程按设计拒绝缺少显式配置 | 不作全量验收 |
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
@@ -70,6 +70,29 @@ flowchart LR
 | `src/compaction-policy.js`、`src/session-checkpoint.js`、其它`hosts/`、`.pi/` | 再加压缩上限测试 |
 
 三个npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减；旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。
+
+## 本机可移植性检查
+
+`npm test`运行`test/test-portability.test.js`，在任务阶段拦住原本只在CI暴露的问题。
+
+| 规则 | 检查 | 违规条件 |
+| --- | --- | --- |
+| P1 测试密闭 | 读取调用首参中的根目录字面量路径或`new URL` | 目标不是已跟踪文件或其父目录 |
+| P2 Windows声明 | 守卫生成；引用`host-check-cli.js`时的宿主标记 | 用例没有跳过、待办或平台分支 |
+
+| 豁免 | 写法 |
+| --- | --- |
+| 单行或上一行 | `// portability-allow: <非空理由>` |
+| P2生成器注入 | 用例含`generate:`时，不计算宿主类标记 |
+
+```sh
+node scripts/test-portability.js
+node scripts/test-portability.js --root /absolute/repository
+node scripts/test-portability.js --help
+```
+
+CLI扫描git已跟踪的`test/**/*.js`，输出`{ ok, violations }` JSON。
+退出码0表示通过，1表示存在违规，2表示参数或准备错误。
 
 ## 全量测试
 
