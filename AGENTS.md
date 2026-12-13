@@ -72,6 +72,8 @@
 
   适配平台分支例外：新平台本机无法测试，在`platform/<名>`分支用`ci-matrix.yml`跑Actions，按结果修复与审查。
 
+  发布验证失败：某平台失败时开platform/<平台>分支，只跑该平台CI修正；各分支通过后合并回main，全量验证后打标签（U-BRANCH-CI-ANSWERS-20261214）。
+
   发布前合并已验证分支，发布核实后删除已合并分支。依据`U-PLATFORM-BRANCH-ANSWERS-20261213`，见`docs/git/platform-branches.md`。
 
   拿不准按高风险处理。

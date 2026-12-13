@@ -44,6 +44,19 @@ flowchart LR
 | 不删 | 未合并、未验证或非`platform/`分支一律不动；保留到下次发布 |
 | 同意边界 | 自动删除仅限“删除”行所述分支；其它删除、强推仍须先问 |
 
+## 发布验证失败
+
+| 项 | 规则 |
+| --- | --- |
+| 适用 | 正式版发布前验证中某个平台失败 |
+| 分支 | 从待发布main开`platform/<平台>`，如`platform/linux`、`platform/windows` |
+| 测试 | 只跑该平台tier，并加本机可测的定向测试 |
+| 单平台CI | `gh workflow run ci-matrix.yml -R OWNER/REPO --ref platform/<平台> -f tier=ubuntu\|windows\|macos` |
+| 修正 | 先写失败测试再修复，并按审查规则审查 |
+| 整合 | 各分支通过后合并回main |
+| 再验证 | main上运行`node scripts/test-full.js`两版本和`tier=standard`；通过后打标签 |
+| 删除 | 沿用本文件的删除规则 |
+
 ## 命令
 
 | 步骤 | 命令 |

@@ -120,6 +120,38 @@ test("W6 actions are pinned, checkout credentials are disabled, and token use is
   assert.doesNotMatch(release, /\b(?:password|private[_-]?key|api[_-]?key)\b/i);
 });
 
+test("W9 平台tier各自只含该平台两个Node且阻断", () => {
+  const text = matrixWorkflow();
+  const tierMatrix = (tier) => {
+    const match = new RegExp(`^\\s*${tier}\\)\\s*\\n\\s*matrix='([^']*)'`, "m").exec(text);
+    assert.ok(match, `${tier} matrix is missing`);
+    return JSON.parse(match[1]).include;
+  };
+  const expected = {
+    ubuntu: [
+      { os: "ubuntu-24.04", node: "22.13.0", advisory: false },
+      { os: "ubuntu-24.04", node: "26.13.1", advisory: false },
+    ],
+    windows: [
+      { os: "windows-latest", node: "22.13.0", advisory: false },
+      { os: "windows-latest", node: "26.13.1", advisory: false },
+    ],
+    macos: [
+      { os: "macos-latest", node: "22.13.0", advisory: false },
+      { os: "macos-latest", node: "26.13.1", advisory: false },
+    ],
+  };
+  for (const [tier, include] of Object.entries(expected)) {
+    assert.deepEqual(tierMatrix(tier), include);
+  }
+
+  const options = /^\s{8}options:\s*\n((?:\s{10}-\s+[^\n]+\n)+)/m.exec(text)?.[1] ?? "";
+  assert.deepEqual(
+    [...options.matchAll(/^\s*-\s+(\S+)\s*$/gm)].map((match) => match[1]),
+    ["quick", "standard", "full", "ubuntu", "windows", "macos"],
+  );
+});
+
 test("W2b a release's reusable CI call is never cancelled by manual CI runs or other releases", () => {
   const ci = readFileSync(join(root, ".github", "workflows", "ci-matrix.yml"), "utf8");
   const block = /^concurrency:\n((?:  .*\n)+)/m.exec(ci)?.[1] ?? "";

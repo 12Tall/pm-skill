@@ -13,6 +13,9 @@ on:
           - quick
           - standard
           - full
+          - ubuntu
+          - windows
+          - macos
   workflow_call:
     inputs:
       tier:
@@ -52,6 +55,15 @@ jobs:
               ;;
             full)
               matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false},{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false},{"os":"macos-latest","node":"22.13.0","advisory":true},{"os":"macos-latest","node":"26.13.1","advisory":true}]}'
+              ;;
+            ubuntu)
+              matrix='{"include":[{"os":"ubuntu-24.04","node":"22.13.0","advisory":false},{"os":"ubuntu-24.04","node":"26.13.1","advisory":false}]}'
+              ;;
+            windows)
+              matrix='{"include":[{"os":"windows-latest","node":"22.13.0","advisory":false},{"os":"windows-latest","node":"26.13.1","advisory":false}]}'
+              ;;
+            macos)
+              matrix='{"include":[{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
               ;;
             *)
               echo "Unsupported tier: $TIER" >&2

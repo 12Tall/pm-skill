@@ -40,7 +40,7 @@ flowchart LR
 | 1 | 在main提交`package.json`版本更新，版本须等于标签去掉`v`后的值 |
 | 2 | 可选新增`docs/releases/<tag>.md`；格式见[手写摘要](releases/README.md) |
 | 2a | 合并Actions全绿且审查通过的`platform/`分支；未通过的留待下次；见[适配平台分支](git/platform-branches.md) |
-| 3 | 先推送待发布的main提交；再在该提交上跑`node scripts/test-full.js`（两版本）与`gh workflow run ci-matrix.yml -f tier=standard`，核对SHA；失败则修正后重新验证 |
+| 3 | 推送待发布main；运行`node scripts/test-full.js`（两版本）与`tier=standard`并核对SHA。某平台失败按[发布验证失败][platform-fix]在平台分支修正；整合回main后重验 |
 | 3a | 全部通过后，在已验证的SHA上创建并推送`vX.Y.Z`标签 |
 | 4 | Actions选择低于当前版本的最高正式标签，运行标准矩阵并生成六个资产 |
 | 5 | 工作流创建草稿，下载后核对校验和与提交；成功才公开并设为latest |
@@ -79,5 +79,7 @@ sha256sum -c SHA256SUMS && tar -xzf pm-skill-nightly-*.tar.gz
 ```sh
 node --test test/nightly.test.js test/nightly-acceptance.test.js
 ```
+
+[platform-fix]: git/platform-branches.md#发布验证失败
 
 [h-035-nightly]: https://github.com/12Tall/pm-skill/blob/7c0ab9d/docs/tasks/035-nightly.md

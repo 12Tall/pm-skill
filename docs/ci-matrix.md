@@ -9,6 +9,9 @@ CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固�
 | `quick` | Ubuntu 24.04 × 26.13.1 | 新失败或 TAP 不完整会阻断 |
 | `standard` | Ubuntu、Windows × 22.13.0、26.13.1 | 所有矩阵项都阻断（Windows 经 run 48811847078 全绿验证后改为阻断） |
 | `full` | `standard`的4项 + macOS × 22.13.0、26.13.1（advisory，不阻断） | Ubuntu、Windows阻断；macOS仅供参考 |
+| `ubuntu` | Ubuntu 24.04 × 22.13.0、26.13.1；平台分支专用 | 两项都阻断 |
+| `windows` | Windows latest × 22.13.0、26.13.1；平台分支专用 | 两项都阻断 |
+| `macos` | macOS latest × 22.13.0、26.13.1；平台分支专用 | 两项都阻断 |
 
 ## 作业流程
 
