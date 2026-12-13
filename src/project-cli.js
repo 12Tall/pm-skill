@@ -40,6 +40,7 @@ const COMMANDS = {
   },
   tree: { required: ["project"], allowed: ["project", "root"] },
   next: { required: ["project"], allowed: ["project"] },
+  "next-task": { required: ["project"], allowed: ["project", "root"] },
   brief: { required: ["project"], allowed: ["project", "limit"] },
   history: {
     required: ["project"],
@@ -135,6 +136,7 @@ function helpPayload() {
       input: "--project ROOT --id ID",
       tree: "--project ROOT [--root ID]",
       next: "--project ROOT",
+      "next-task": "--project ROOT [--root ID]",
       brief: "--project ROOT [--limit N]",
       history: "--project ROOT [--after N] [--limit N]",
       workload: "--project ROOT --id NODE_ID",
@@ -409,6 +411,12 @@ function prepare(command, options) {
     }
     case "next":
       return { execute: ({ store }) => store.nextQuestion() };
+    case "next-task": {
+      const rootId = Object.hasOwn(options, "root")
+        ? idValue(options.root, "root")
+        : null;
+      return { execute: ({ store }) => store.nextTask({ rootId }) };
+    }
     case "brief": {
       const limit = Object.hasOwn(options, "limit")
         ? integerValue(options.limit, "limit", { max: 50 })

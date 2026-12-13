@@ -10,6 +10,7 @@
 | 依赖顺序与下游影响（只读，需图文件） | `project-cli.js dependencies` / `impact` |
 | 工作量与加权进度 | `project-cli.js workload` / `progress` |
 | [负责人](../docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
+| [完成后自动续接](../docs/project-database.md#完成后自动续接)（只读） | `project-cli.js next-task` |
 | [需求追踪](../docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [收件处置](../docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
 | [问题/风险台账](../docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
@@ -109,16 +110,46 @@ propose（附理由）─► 展示候选与范围 ─► 用户真实同意 ─
 ## 执行中插入新任务
 
 ```
-新请求 ─► 先存入计划 ─► 与当前任务冲突?
-                          ├─ 否 ─► 当前任务继续；新任务待安排
-                          └─ 是 ─► 保留现场 ─► 只暂停受影响部分 ─► 说明冲突 ─► 用户决定
-                                                  └─ 宿主不能安全暂停 ─► 明确报告“未暂停”
+新输入（当前任务执行中）
+ └─ 先存原话：input.add + label.set
+     ├─ 明确要求停止或改正当前任务，或会写同一位置
+     │    └─ 保留现场 ─► 只暂停受影响部分 ─► 说明冲突 ─► 用户决定
+     │         └─ 宿主不能安全暂停 ─► 明确报告“未暂停”
+     └─ 其它 ─► 不打断，当前任务继续
+          └─ 可选：只读子智能体分解 ─► 批次草稿 ─► 主智能体核对后apply
+当前任务结束
+ ├─ blocked或失败 ─► 停下报告，不续接
+ └─ done（有证据）且已提交推送；无Git远端时done即可
+      └─ next-task ─► autoContinue.enabled?
+           ├─ 否 ─► 报告task，等用户
+           └─ 是 ─► task非null ─► 开启这1个（node.update为in_progress）
+                    task为null ─► 报告skipped原因，停下
 ```
+
+| 子智能体分解 | 规则 |
+| --- | --- |
+| 何时 | 宿主支持子智能体时可选；否则当前任务完成后由主智能体分解 |
+| 读写 | 只读计划库；输出`apply`批次草稿，不直接写库 |
+| 写入 | 主智能体核对草稿，用刚读到的revision apply；新节点为`planned`，有歧义的为`blocked`并`question.add` |
+
+| 完全完成 | 续接 |
+| --- | --- |
+| done有证据，且改动已提交并推送 | 是 |
+| 无Git远端或非Git项目，done有证据 | 是 |
+| blocked、失败或推送失败 | 否：停下报告 |
+
+| 自动续接开关 | 规则 |
+| --- | --- |
+| 开启 | 用户明确说开启：先存原话，再`fact.set` `pm.autoContinue`=`on`，`certainty: confirmed` |
+| 关闭 | 同样先存原话，再设为`off` |
+| 未开启 | `next-task`只报告候选，不自动开工 |
+| 每次 | 只开启1个；不越过未答问题与未完成依赖 |
 
 | 不做 | |
 | --- | --- |
 | 把新请求当作取消当前任务 | 用取消冒充暂停 |
 | 暂停无关任务 | 仅因“无冲突”就增派代理（须有授权、写入范围和宿主能力） |
+| 新输入时中断当前任务（停止、改正、写同一位置除外） | 未开启自动续接就自动开工 |
 
 项目计划CLI只保存计划、不检测冲突；无头队列的冲突与限定暂停/恢复另见[使用说明](../docs/headless.md#queue运行中插入任务)。
 

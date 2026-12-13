@@ -1261,6 +1261,7 @@ test("project CLI help and argument prevalidation expose only record and records
       "doc-check",
       "tree",
       "next",
+      "next-task",
       "brief",
       "history",
       "workload",

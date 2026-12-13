@@ -53,6 +53,7 @@ import {
   readDocument as readStoredDocument,
 } from "./document-store.js";
 import { readNodeDispatch } from "./node-dispatch.js";
+import { readNextTask } from "./next-task.js";
 import { suggestKind } from "./kind-suggest.js";
 import {
   bindKindProposal,
@@ -1354,6 +1355,18 @@ export class ProjectStore {
     return readTransaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
       return nextOpenQuestion(this.#db);
+    });
+  }
+
+  nextTask(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["rootId"], "next-task options");
+    const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
+    if (rootId !== null) entityId(rootId, "rootId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const dependencyExtensionPresent = ensureDependencyExtension(this.#db);
+      return readNextTask(this.#db, rootId, dependencyExtensionPresent);
     });
   }
 

@@ -891,6 +891,7 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
     "kinds",
     "labels",
     "next",
+    "next-task",
     "owners",
     "progress",
     "record",

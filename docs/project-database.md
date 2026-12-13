@@ -380,6 +380,54 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | 分类 | 自定义名称 |
 | 进度 | 用[`progress`](workload.md)；状态数量 ≠ 百分比 |
 
+## 完成后自动续接
+
+```sh
+node src/project-cli.js next-task --project ROOT [--root ID]
+```
+
+| 规则 | 含义 |
+| --- | --- |
+| 树顺序 | 根与同级按ID码点排序，再按先父后子的深度优先顺序读取 |
+| 子树 | 不传`--root`读取全树；传入后只选该子树，根节点也在范围内 |
+| 候选 | 只取全树叶子；先排`in_progress`，再排`planned`；组节点不入选 |
+| 待答问题 | 叶子或任一祖先关联待答问题时跳过；`--root`以上祖先也生效 |
+| 未完成依赖 | 叶子或任一祖先依赖未完成节点时跳过；没有依赖扩展时视为无依赖 |
+| 可开始 | 待答问题与未完成依赖都为空；`task`是第一个可开始候选 |
+| 自动续接 | 仅确认事实`pm.autoContinue=on`时开启，并返回其来源输入ID |
+| 跳过项 | 按候选顺序最多列20项；`counts.skipped`仍返回总数 |
+
+| 输出字段 | 含义 |
+| --- | --- |
+| `revision` | 本次一致读取的计划库revision |
+| `rootId` | 查询子树根；全树查询为`null` |
+| `autoContinue` | `enabled`表示开关；`inputId`表示当前事实来源 |
+| `task` | 第一个可开始叶子；没有时为`null` |
+| `counts.pending` | 所有`in_progress`与`planned`叶子候选数 |
+| `counts.ready` | 可开始候选数 |
+| `counts.skipped` | 因问题或依赖跳过的候选总数 |
+| `skipped` | 前20个跳过项及其`openQuestionIds`、`waitsFor` |
+
+首次开启须先保存用户原话，再在同批或后续批次写入确认事实：
+
+```json
+{
+  "expectedRevision": 1,
+  "actor": "planner",
+  "reason": "保存用户开启自动续接的决定",
+  "changes": [
+    {"op":"input.add","id":"U-AUTO-ON-001","kind":"user","text":"开启自动续接","source":"synthetic dialogue"},
+    {"op":"fact.set","key":"pm.autoContinue","value":"on","certainty":"confirmed","inputId":"U-AUTO-ON-001"}
+  ]
+}
+```
+
+| 限制 | 说明 |
+| --- | --- |
+| Git | CLI不检查提交、推送或远端状态 |
+| 状态 | CLI不修改节点状态 |
+| 执行 | CLI不启动智能体或任务，只返回候选与阻塞原因 |
+
 ## 节省上下文
 
 ```

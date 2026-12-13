@@ -82,6 +82,8 @@ export const CAPABILITIES = Object.freeze([
     P, "brief", "--project ROOT [--limit N]", "pm_brief", "docs/project-database.md"),
   cap("plan.next", "pm", "下一个待答澄清问题；null表示没有", "read", "none",
     P, "next", "--project ROOT", "pm_next", "docs/project-database.md"),
+  cap("plan.next-task", "pm", "当前任务完全完成后可开始的下一个待办（排期顺序）及自动续接是否已开启", "read", "none",
+    P, "next-task", "--project ROOT [--root ID]", null, "docs/project-database.md"),
   cap("plan.tree", "pm", "完整计划树或指定根节点的子树", "read", "none",
     P, "tree", "--project ROOT [--root ID]", "pm_tree", "docs/project-database.md"),
   cap("plan.input", "pm", "按ID读取一条原话或观察的全文", "read", "none",

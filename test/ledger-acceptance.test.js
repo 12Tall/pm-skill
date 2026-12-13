@@ -1363,6 +1363,7 @@ test("CLI help, prevalidation, record/records success and failure use strict one
     "kinds",
     "labels",
     "next",
+    "next-task",
     "owners",
     "progress",
     "record",
