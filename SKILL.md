@@ -40,14 +40,17 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `effect` | `read` `write`（须传刚读到的revision） `file` `model` `external` `destructive` |
 | `consent: user` | 每次须用户明确同意；默认值、加载技能、已登记MCP都不是同意 |
 
-## 首次加载
+## 每次加载
 
 | 步骤 | 能力 | 规则 |
 | --- | --- | --- |
 | 1 | `project.info` | 核实是用户要管理的项目；`NOT_INITIALIZED`时用户同意才`project.init`；其它错误停止 |
-| 2 | `runtime.show` | 无、v1或有变化：读`dispatch`角色卡的首次配置 |
-| 3 | `progress-file.show` | 每次加载；原样展示；失败时说明原因并继续 |
-| 4 | `skill.check-update` | 每次加载；有新版问是否更新；查不到则说明并继续 |
+| 2 | `runtime.show` | 无、v1或有变化：读`dispatch`卡首次配置 |
+| 3 | `progress-file.show` | 原样展示 |
+| 4 | `skill.check-update` | 有新版问是否更新 |
+| 5 | `git.issue-intake` | 已开启：名单内Issue即用户输入 |
+
+3–5失败则说明原因后继续
 
 ## 始终遵守
 

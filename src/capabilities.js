@@ -306,6 +306,8 @@ export const CAPABILITIES = Object.freeze([
     "scripts/release-notes.js", null, "--repo DIR --to REF [--from REF] [--tag TAG]", null, "docs/nightly.md"),
   cap("git.release-pages", "git", "生成GitHub工作流：每次Release上传已提交的plan与gantt网页；写入须用户同意", "file", "user",
     "src/git-cli.js", "release-pages", "--repo ROOT [--html-dir DIR] [--write]", null, "docs/git/release-pages.md"),
+  cap("git.issue-intake", "git", "把打开的GitHub Issue转成计划批次：名单内作者为用户输入并建任务，其他为观察；输出todo标签命令", "read", "none",
+    "src/git-cli.js", "issue-intake", "--project ROOT --repo OWNER/REPO --allow LOGIN [--allow LOGIN ...] [--label NAME] [--parent ID] < ISSUES_JSON", null, "docs/git/issue-intake.md"),
 
   // evolve — 自进化（仅技能自身仓库）
   cap("evolve.eligible", "evolve", "列出可自进化的叶子", "read", "none",
