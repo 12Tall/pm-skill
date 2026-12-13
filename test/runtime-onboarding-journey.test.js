@@ -855,8 +855,9 @@ test("C3 runtime onboarding journey — SYNTHETIC TEST ONLY", async (t) => {
   });
 
   await t.test("8. exact Linux x64 Node matrix contract and receipt coverage", () => {
-    assert.equal(process.platform, "linux");
-    assert.equal(process.arch, "x64");
+    // Journeys also run on Windows/macOS in CI (scripts/test-full.js); the Linux x64 matrix applies on Linux.
+    if (process.platform === "linux") assert.equal(process.arch, "x64");
+    else assert.ok(["win32", "darwin"].includes(process.platform));
     assert.ok(["v22.13.0", "v26.13.1"].includes(process.version));
     assert.equal(realpathSync(bundle), bundle);
     assert.equal(dirname(journeyRoot), realpathSync(dirname(journeyRoot)));

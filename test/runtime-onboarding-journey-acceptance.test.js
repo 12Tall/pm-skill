@@ -680,8 +680,9 @@ await test("C3 independent runtime onboarding acceptance — SYNTHETIC TEST ONLY
       subtest.skip("requires the completed shared runtime journey");
       return;
     }
-    assert.equal(process.platform, "linux");
-    assert.equal(process.arch, "x64");
+    // Journeys also run on Windows/macOS in CI (scripts/test-full.js); the Linux x64 matrix applies on Linux.
+    if (process.platform === "linux") assert.equal(process.arch, "x64");
+    else assert.ok(["win32", "darwin"].includes(process.platform));
     assert.ok(["v22.13.0", "v26.13.1"].includes(process.version));
     assert.equal(realpathSync(bundle), bundle);
     assert.equal(existsSync(commandIndexPath), true);
