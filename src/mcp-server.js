@@ -14,6 +14,7 @@ import { DOCUMENT_KIND_VALUES } from "./document-store.js";
 import { run as runProjectCli } from "./project-cli.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS } from "./task-models.js";
+import { renderMandatoryLines } from "./mandatory-rules.js";
 import { openUsageLog } from "./usage-log.js";
 
 const PROTOCOL_VERSIONS = [
@@ -27,7 +28,8 @@ const PACKAGE_VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 const INSTRUCTIONS =
-  "| 步骤 | 规则 |\n| --- | --- |\n| 1 | `pm_roles` 列角色。 |\n| 2 | `pm_caps` 按角色列能力。 |\n| 3 | `pm_cap` 查能力、命令与参数 schema。 |\n| 4 | 先调用 `pm_cap`，再用 `pm_call` 执行可调用能力。 |\n| 边界 | 不提供 init、confirm、restore 或 upgrade。 |";
+  "| 步骤 | 规则 |\n| --- | --- |\n| 1 | `pm_roles` 列角色。 |\n| 2 | `pm_caps` 按角色列能力。 |\n| 3 | `pm_cap` 查能力、命令与参数 schema。 |\n| 4 | 先调用 `pm_cap`，再用 `pm_call` 执行可调用能力。 |\n| 边界 | 不提供 init、confirm、restore 或 upgrade。 |" +
+  `\n\n强制约定（全部，必须遵守）：\n${renderMandatoryLines()}`;
 
 function objectSchema(properties, required = []) {
   return {

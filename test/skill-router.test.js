@@ -49,14 +49,14 @@ function frontmatter(markdown) {
   }));
 }
 
-test("S1 SKILL.md token estimate is at most 1500", () => {
+test("S1 SKILL.md token estimate is at most 2600", () => {
   const chars = Array.from(readSkill());
   const han = chars.filter((char) => {
     const point = char.codePointAt(0);
     return point >= 0x3400 && point <= 0x9fff;
   }).length;
   const estimate = han + Math.round((chars.length - han) / 3.5);
-  assert.ok(estimate <= 1500, `estimated tokens: ${estimate}`);
+  assert.ok(estimate <= 2600, `estimated tokens: ${estimate}`);
 });
 
 test("S2 role table lists public registry roles in order with card links", () => {
@@ -96,8 +96,13 @@ test("S4 router contains all CLI and MCP query steps", () => {
   }
 });
 
-test("S5 router and role cards contain no HTML comments", () => {
-  for (const path of [skillPath, ...roleCardPaths()]) {
+test("S5 only the mandatory managed block adds HTML comments", () => {
+  const skill = readFileSync(skillPath, "utf8");
+  assert.deepEqual(skill.match(/<!--[^\n]*-->/gu), [
+    "<!-- pm-skill:mandatory v1 begin -->",
+    "<!-- pm-skill:mandatory v1 end -->",
+  ]);
+  for (const path of roleCardPaths()) {
     assert.equal(readFileSync(path, "utf8").includes("<!--"), false, path);
   }
 });

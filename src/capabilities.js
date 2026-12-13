@@ -256,6 +256,8 @@ export const CAPABILITIES = Object.freeze([
     I, "verify", "--to DIR", null, "docs/install.md"),
   cap("skill.check-update", "admin", "加载时检查技能有无新正式版（git ls-remote）；无法检查时说明原因并继续", "external", "none",
     "src/release-check-cli.js", "check", "[--skill DIR] [--remote URL] [--timeout SECONDS]", null, "docs/install.md"),
+  cap("rules.agents-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的强制约定受管区块", "file", "user",
+    "src/rules-cli.js", "agents-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/mandatory-rules.md"),
 
   // git — 代码平台
   externalCap("git.status", "改动前查看分支与工作区；保留无关改动", "read", "none",

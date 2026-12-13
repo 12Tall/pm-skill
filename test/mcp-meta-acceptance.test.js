@@ -268,7 +268,7 @@ test("M12 initialize instructions describe the flow with short Markdown cells", 
   assert.equal(typeof instructions, "string");
   assert.match(instructions, /pm_roles/);
   assert.match(instructions, /pm_call/);
-  assert.ok(Array.from(instructions).length <= 600);
+  assert.ok(Array.from(instructions).length <= 2000);
 
   const tableLines = instructions.split("\n").filter((line) => line.trim().startsWith("|"));
   assert.ok(tableLines.length >= 2, instructions);

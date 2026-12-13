@@ -291,7 +291,7 @@ test("help, argument parsing, and initialize instructions meet the interface", a
   const client = startServer(t);
   const initialized = await client.request("initialize", { protocolVersion: "2025-11-25" });
   const instructions = initialized.result.instructions;
-  assert.ok(Array.from(instructions).length <= 600);
+  assert.ok(Array.from(instructions).length <= 2000);
   assert.match(instructions, /pm_roles/);
   assert.match(instructions, /pm_call/);
   assert.match(instructions, /pm_cap/);

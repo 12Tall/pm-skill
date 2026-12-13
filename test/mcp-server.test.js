@@ -159,7 +159,7 @@ test("JSON-RPC protocol, negotiation, notifications, errors, and tool catalog", 
     assert.equal(initialized.result.protocolVersion, protocolVersion);
     assert.deepEqual(initialized.result.capabilities, { tools: { listChanged: false } });
     assert.deepEqual(initialized.result.serverInfo, { name: "pm-skill", version: "0.4.2" });
-    assert.ok(Array.from(initialized.result.instructions).length <= 600);
+    assert.ok(Array.from(initialized.result.instructions).length <= 2000);
   }
 
   const fallback = await client.request("initialize", { protocolVersion: "unknown" });

@@ -209,7 +209,7 @@ test("E-MCP-SERVER black-box acceptance", async (t) => {
       assert.deepEqual(response.result.capabilities, { tools: { listChanged: false } });
       assert.equal(response.result.serverInfo.name, "pm-skill");
       assert.match(response.result.serverInfo.version, /^\d+\.\d+\.\d+/);
-      assert.ok(Array.from(response.result.instructions).length <= 600);
+      assert.ok(Array.from(response.result.instructions).length <= 2000);
     }
   });
 
