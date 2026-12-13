@@ -66,11 +66,11 @@
   | 纯文档 | 只审1轮，只看改动 | 链接检查与文档相关测试 |
   | 普通功能 | 同“所有任务” | 同“所有任务” |
   | 高风险：写计划库、备份恢复、派工与沙箱 | 同“所有任务”；中/高级bug修复后必审 | 同“普通功能” |
-  | 正式版（`vX.Y.Z`）发布前 | 不另审查 | main上全量`node scripts/test-full.js`（两版本）+ CI矩阵`standard`（Ubuntu/Windows）；修正后再打标签 |
+  | 正式版（`vX.Y.Z`）发布前 | 不另审查 | main上CI矩阵`standard`（Ubuntu/Windows两版本，含全量与旅程）；修正后再打标签；发布工作流复用同一提交结果（U-RELEASE-REUSE-ANSWERS-20261214） |
 
-  每个任务只在本机当前平台与当前环境测试，不跑分支CI；两个精确Node版本与多平台兼容只在正式版发布前测试并修正（`U-LOCAL-ENV-20261213`）。nightly不变。
+  每个任务只在本机当前平台与当前环境测试，不跑分支CI；两个精确Node版本与多平台兼容只在正式版发布前由CI测试并修正（`U-LOCAL-ENV-20261213`）。nightly不变。
 
-  每任务只跑按改动挑选的测试（U-TEST-AFFECTED-ANSWERS-20261214），可移植性检查必跑；全量只在正式版发布前。见`docs/testing.md`。
+  每任务只跑按改动挑选的测试（U-TEST-AFFECTED-ANSWERS-20261214），可移植性检查必跑；发布前全量由CI `standard`执行。见`docs/testing.md`。
 
   适配平台分支例外：新平台本机无法测试，在`platform/<名>`分支用`ci-matrix.yml`跑Actions，按结果修复与审查。
 

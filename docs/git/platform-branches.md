@@ -54,7 +54,7 @@ flowchart LR
 | 单平台CI | `gh workflow run ci-matrix.yml -R OWNER/REPO --ref platform/<平台> -f tier=ubuntu\|windows\|macos` |
 | 修正 | 先写失败测试再修复，并按审查规则审查 |
 | 整合 | 各分支通过后合并回main |
-| 再验证 | main上运行`node scripts/test-full.js`两版本和`tier=standard`；通过后打标签 |
+| 再验证 | main上运行`tier=standard`；通过并核对运行SHA后打标签 |
 | 删除 | 沿用本文件的删除规则 |
 
 ## 命令

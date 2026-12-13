@@ -52,10 +52,11 @@ test("W3 verify validates the formal tag, main ancestry, version, and previous t
   assert.match(verify, /GITHUB_OUTPUT/);
 });
 
-test("W4 test reuses the CI matrix after verify at the standard tier", () => {
+test("W4 test reuses the CI matrix only when no verified run was found", () => {
   const text = releaseWorkflow();
   const reused = jobBlock(text, "test", "publish");
   assert.match(reused, /needs:\s*verify/);
+  assert.match(reused, /if:\s*needs\.verify\.outputs\.reused != 'true'/);
   assert.match(reused, /uses:\s*\.\/\.github\/workflows\/ci-matrix\.yml/);
   assert.match(reused, /tier:\s*standard/);
   assert.match(reused, /permissions:\s*\n\s+contents:\s*read/);
@@ -65,6 +66,7 @@ test("W5 publish never overwrites and keeps draft through downloaded verificatio
   const text = releaseWorkflow();
   const publish = jobBlock(text, "publish");
   assert.match(publish, /needs:\s*\[verify,\s*test\]/);
+  assert.ok(publish.includes("if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.verify.outputs.reused == 'true')) }}"));
   assert.match(publish, /permissions:\s*\n\s+contents:\s*write/);
   assert.match(publish, /releases\?per_page=100/);
   assert.match(publish, /matching-refs\/tags\//);
@@ -104,6 +106,23 @@ test("W5 publish never overwrites and keeps draft through downloaded verificatio
   assert.ok(create < download && download < checksum && checksum < verify && verify < publicRelease);
   assert.match(publish, /nightly\.js\s+verify[^\n]*--commit[^\n]*\$SHA/);
   assert.match(publish, /gh\s+release\s+edit[^\n]*--draft=false[^\n]*--latest/);
+});
+
+test("W7 verify has exact read permissions, exports reuse results, and calls the reuse CLI safely", () => {
+  const verify = jobBlock(releaseWorkflow(), "verify", "test");
+  const permissions = /permissions:\s*\n((?:\s{6}[^\n]+\n)+)/m.exec(verify)?.[1] ?? "";
+  assert.deepEqual(
+    [...permissions.matchAll(/^\s+([a-z]+):\s*([^\s]+)\s*$/gm)].map((match) => match.slice(1)),
+    [["contents", "read"], ["actions", "read"]],
+  );
+  assert.match(verify, /reused:\s*\$\{\{ steps\.reuse\.outputs\.reused \}\}/);
+  assert.match(verify, /reused_url:\s*\$\{\{ steps\.reuse\.outputs\.reused_url \}\}/);
+  assert.match(verify, /id:\s*reuse/);
+  assert.match(verify, /GH_TOKEN:\s*\$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(verify, /SHA:\s*\$\{\{ steps\.verify\.outputs\.sha \}\}/);
+  assert.match(verify, /node scripts\/release-reuse\.js --repo "\$GITHUB_REPOSITORY" --sha "\$SHA"/);
+  assert.match(verify, /GITHUB_OUTPUT/);
+  assert.match(verify, /GITHUB_STEP_SUMMARY/);
 });
 
 test("W6 actions are pinned, checkout credentials are disabled, and token use is narrow", () => {

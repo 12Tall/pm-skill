@@ -92,7 +92,7 @@ node scripts/test-affected.js --root /absolute/repository --run
 npm run test:affected
 ```
 
-每任务只运行`node scripts/test-affected.js --run`。正式版发布前才运行两版Node全量与CI `standard`。
+每任务只运行`node scripts/test-affected.js --run`。正式版发布前在main上运行CI `standard`；发布工作流复用同一提交结果。
 
 | 选择器之外的检查 | 做法 |
 | --- | --- |
@@ -124,6 +124,9 @@ CLI扫描git已跟踪的`test/**/*.js`，输出`{ ok, violations }` JSON。
 退出码0表示通过，1表示存在违规，2表示参数或准备错误。
 
 ## 全量测试
+
+正式版发布前的全量验证是main上的CI `standard`：Ubuntu与Windows各跑两个Node版本的全量套件与旅程。
+发布工作流复用同一提交已全绿的运行；没有可复用结果时才重新运行标准矩阵。
 
 ```mermaid
 flowchart LR

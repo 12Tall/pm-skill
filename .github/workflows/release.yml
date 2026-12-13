@@ -17,10 +17,13 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     outputs:
       sha: ${{ steps.verify.outputs.sha }}
       previous: ${{ steps.verify.outputs.previous }}
       tag_object: ${{ steps.verify.outputs.tag_object }}
+      reused: ${{ steps.reuse.outputs.reused }}
+      reused_url: ${{ steps.reuse.outputs.reused_url }}
     steps:
       - name: Check out the tagged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -107,9 +110,31 @@ jobs:
             printf 'previous=%s\n' "$previous"
             printf 'tag_object=%s\n' "$tag_object"
           } >> "$GITHUB_OUTPUT"
+      - name: Reuse an already verified standard CI run
+        id: reuse
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          result=$(node scripts/release-reuse.js --repo "$GITHUB_REPOSITORY" --sha "$SHA")
+          RESULT="$result" node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+
+          const result = JSON.parse(process.env.RESULT);
+          const reused = result.verified === true ? "true" : "false";
+          const url = reused === "true" && typeof result.url === "string" ? result.url : "";
+          appendFileSync(process.env.GITHUB_OUTPUT, `reused=${reused}\nreused_url=${url}\n`);
+          const summary = reused === "true"
+            ? `复用同一提交已全绿的standard运行：${url}`
+            : `未复用既有standard运行：${result.reason}`;
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          NODE
 
   test:
     needs: verify
+    if: needs.verify.outputs.reused != 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/ci-matrix.yml
@@ -118,6 +143,7 @@ jobs:
 
   publish:
     needs: [verify, test]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.test.result == 'success' || (needs.test.result == 'skipped' && needs.verify.outputs.reused == 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:

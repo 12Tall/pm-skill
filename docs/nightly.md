@@ -23,7 +23,7 @@ flowchart LR
 | 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `plan.html` `gantt.html` `SHA256SUMS` |
 | 网页 | `plan.html`与`gantt.html`取自发布提交中的`progress/`，原样上传，计入`SHA256SUMS` |
 | NOTES.md | 列出上一版以来全部提交，按新功能/修复/文档/其它分组 |
-| 正式版 | main上的`vX.Y.Z`标签触发测试、打包、草稿校验与公开发布 |
+| 正式版 | main上的`vX.Y.Z`标签触发核对；复用同提交全绿`standard`，否则测试，再打包与发布 |
 | 不包含 | `.pm/`、数据库、日志、会话、`AGENTS.md` |
 | 权限 | 测试步骤没有令牌；只有发布任务可写`contents` |
 | 已有的release、标签 | 从不覆盖或删除 |
@@ -32,7 +32,10 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  V[核对标签与main] --> T[标准矩阵测试] --> D[创建草稿] --> C[下载校验] --> P[公开为latest]
+  V[核对标签与main] --> R{同一提交已有全绿standard?}
+  R -->|是| D[创建草稿]
+  R -->|否| T[标准矩阵测试] --> D
+  D --> C[下载校验] --> P[公开为latest]
 ```
 
 | 步骤 | 操作 |
@@ -40,9 +43,9 @@ flowchart LR
 | 1 | 在main提交`package.json`版本更新，版本须等于标签去掉`v`后的值 |
 | 2 | 可选新增`docs/releases/<tag>.md`；格式见[手写摘要](releases/README.md) |
 | 2a | 合并Actions全绿且审查通过的`platform/`分支；未通过的留待下次；见[适配平台分支](git/platform-branches.md) |
-| 3 | 推送待发布main；运行`node scripts/test-full.js`（两版本）与`tier=standard`并核对SHA。某平台失败按[发布验证失败][platform-fix]在平台分支修正；整合回main后重验 |
+| 3 | 推送待发布main；在该提交上运行`gh workflow run ci-matrix.yml -f tier=standard`并核对SHA。某平台失败按[发布验证失败][platform-fix]处理；整合回main后重验 |
 | 3a | 全部通过后，在已验证的SHA上创建并推送`vX.Y.Z`标签 |
-| 4 | Actions选择低于当前版本的最高正式标签，运行标准矩阵并生成六个资产 |
+| 4 | Actions选择低于当前版本的最高正式标签；同一提交已有全绿`standard`运行则复用，否则运行标准矩阵；生成六个资产 |
 | 5 | 工作流创建草稿，下载后核对校验和与提交；成功才公开并设为latest |
 | 5a | 发布核实后，删除已合并进该发布标签的`platform/`分支，包括本地与远端；其它分支不动 |
 
