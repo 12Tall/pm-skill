@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
+// 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
+const GUARD_UNSUPPORTED = process.platform === "win32" ? "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）" : false;
+
 const fileStateDir = mkdtempSync(join(tmpdir(), "pm-mandatory-hooks-file-state-"));
 process.env.PM_SKILL_STATE_DIR = fileStateDir;
 after(() => rmSync(fileStateDir, { recursive: true, force: true }));
@@ -141,7 +144,7 @@ test("B2 K2：Claude Code 四类 SessionStart、恢复顺序、非法会话与�
   assert.match(invalid.result.stderr, /次数读不出来/u);
 });
 
-test("B3 K3：Claude Code matcher 与 enforcement-check 新旧配置结果", (t) => {
+test("B3 K3：Claude Code matcher 与 enforcement-check 新旧配置结果", { skip: GUARD_UNSUPPORTED }, (t) => {
   const stateDir = temporaryDirectory(t, "pm-claude-check-state-");
   const newProject = temporaryDirectory(t, "pm-claude-check-new-");
   const generatedResult = runNode(claudeGuard, ["hooks", "--project", newProject], { stateDir });
@@ -217,16 +220,10 @@ test("B4 K4：pi before_agent_start 对 sections 异常形态回退且不重复"
   }
 });
 
-test("B5 K5：Antigravity 会话与压缩后注入、去重、损坏恢复、上限及检查器", (t) => {
+test("B5 K5：Antigravity 会话与压缩后注入、去重、损坏恢复与上限", (t) => {
   const project = temporaryDirectory(t, "pm-agy-hooks-project-");
   const stateDir = temporaryDirectory(t, "pm-agy-hooks-state-");
   const injection = renderMandatoryInjection();
-
-  const generatedResult = runNode(antigravityGuard, ["hooks", "--project", project], { stateDir });
-  assert.equal(generatedResult.status, 0, generatedResult.stderr);
-  const generated = parseJsonOutput(generatedResult, "Antigravity hooks");
-  assert.ok(Array.isArray(generated["pm-compaction-limit"].SessionStart));
-  assert.ok(Array.isArray(generated["pm-compaction-limit"].PreInvocation));
 
   const sessionStart = runHook(antigravityGuard, project, stateDir, {
     hookEventName: "SessionStart",
@@ -286,6 +283,16 @@ test("B5 K5：Antigravity 会话与压缩后注入、去重、损坏恢复、上
   const invalid = runHook(antigravityGuard, project, stateDir, "{not-json");
   assert.equal(invalid.result.status, 0, invalid.result.stderr);
   assertAntigravityKeys(invalid.output);
+});
+
+test("B5b K5：Antigravity 生成配置含 SessionStart，检查器对旧配置报 missing", { skip: GUARD_UNSUPPORTED }, (t) => {
+  const project = temporaryDirectory(t, "pm-agy-hooks-project-");
+  const stateDir = temporaryDirectory(t, "pm-agy-hooks-state-");
+  const generatedResult = runNode(antigravityGuard, ["hooks", "--project", project], { stateDir });
+  assert.equal(generatedResult.status, 0, generatedResult.stderr);
+  const generated = parseJsonOutput(generatedResult, "Antigravity hooks");
+  assert.ok(Array.isArray(generated["pm-compaction-limit"].SessionStart));
+  assert.ok(Array.isArray(generated["pm-compaction-limit"].PreInvocation));
 
   const oldProject = temporaryDirectory(t, "pm-agy-hooks-old-");
   const oldConfigPath = join(oldProject, ".agents/hooks.json");

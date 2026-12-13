@@ -363,7 +363,8 @@ test("A6 R6 CLI errors are JSON, help/registry are exact, and the role card reso
   });
   assert.equal(cardResult.status, 0, cardResult.stderr);
   const card = JSON.parse(cardResult.stdout);
-  const slashRoot = root.replaceAll("\\", "/");
+  // 与产品一致：技能根目录为本机原生路径（不解析符号链接），相对部分用“/”（同 skill-router S6）。
+  const slashRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
   assert.deepEqual(card, {
     id: "rules.agents-block",
     role: "admin",

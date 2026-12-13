@@ -14,6 +14,9 @@ import {
 } from "../src/mandatory-rules.js";
 import { saveSessionCheckpoint } from "../src/session-checkpoint.js";
 
+// 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
+const GUARD_UNSUPPORTED = process.platform === "win32" ? "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）" : false;
+
 const ROOT = resolve(import.meta.dirname, "..");
 const STATE_ROOT = join(tmpdir(), `pm-mandatory-hooks-${process.pid}`);
 process.env.PM_SKILL_STATE_DIR = STATE_ROOT;
@@ -127,7 +130,7 @@ test("K2 Claude SessionStart always injects and appends recovery context", async
   assert.ok(JSON.parse(invalid.stdout).hookSpecificOutput.additionalContext.includes(injection));
 });
 
-test("K3 Claude matcher and host enforcement follow generated hooks", async (t) => {
+test("K3 Claude matcher and host enforcement follow generated hooks", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = fixture(t);
   const generated = JSON.parse((await runClaude(["hooks", "--project", project])).stdout);
   assert.equal(
@@ -199,7 +202,10 @@ test("K5 Antigravity injects at start and once after each new checkpoint", async
   });
   assert.equal(stopped.terminationBehavior, "terminate");
   assert.equal(systemMessage(stopped), undefined);
+});
 
+test("K5b Antigravity generated hooks include SessionStart and PreInvocation", { skip: GUARD_UNSUPPORTED }, async (t) => {
+  const project = fixture(t);
   const generated = await runAntigravity(["hooks", "--project", project]);
   assert.ok(generated["pm-compaction-limit"].SessionStart);
   assert.ok(generated["pm-compaction-limit"].PreInvocation);
