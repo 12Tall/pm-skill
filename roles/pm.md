@@ -27,15 +27,16 @@
 ## 每轮需求与计划管理
 
 ```
-brief+next ─► input.add ─► fact.set ─► question.add ─► (回答) question.answer ─► node.add/update ─► apply ─► brief/tree
-    ▲                                                                                                │
-    └────────────────────────────── STALE_REVISION：重读并复核，不只改数字 ◄─────────────────────────┘
+brief+next ─► input.add ─► 找工具 ─► fact.set ─► question.add ─► (回答) question.answer ─► node.add/update ─► apply ─► brief/tree
+    ▲                                                                                                           │
+    └───────────────────────────────────────── STALE_REVISION：重读并复核，不只改数字 ◄─────────────────────────┘
 ```
 
 | 步骤 | 做 | 不做 |
 | --- | --- | --- |
 | 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
 | 新请求 | 只读计划库（`info`/`brief`/`next`）后第一步`input.add`，再读其它文件、跑命令或派工 | 先做事，事后补记 |
+| 找工具 | 存原话后先找已有MCP（`pm_roles`/`pm_caps`）、技能、函数调用或宿主能力；没有再问用户是否安装、怎么装；最后才写脚本（M10） | 跳过查找直接写脚本；未经同意安装 |
 | 标签 | 保存用户输入时，同批添加`label.set`且`by=agent`；用户可用新原话纠正 | 改写原话；把代理标签当用户决定 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
 | 界面改动 | 任务会改用户界面时，提供`ux.catalog`/`ux.prepare`与`review`角色的UX检查，请用户决定 | 自动派UX检查；不说明就跳过 |

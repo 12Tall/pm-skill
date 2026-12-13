@@ -10,6 +10,7 @@ import {
   listCapabilities,
   listRoles,
 } from "../src/capability-query.js";
+import { MANDATORY_RULES } from "../src/mandatory-rules.js";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const skillPath = join(repositoryRoot, "SKILL.md");
@@ -149,4 +150,18 @@ test("S9 git card keeps confirmation-scope rules", () => {
     assert.ok(card.includes(text), text);
   }
   assert.ok(faq.includes("分别询问是否提交、是否push"), "faq commit/push question");
+});
+
+// S10（T-112）：pm角色卡必须保留工具优先步骤。
+test("S10 pm card keeps the tools-first step", () => {
+  const card = readFileSync(join(repositoryRoot, "roles", "pm.md"), "utf8");
+  const toolsRow = card.split("\n").find((line) => line.startsWith("| 找工具 |"));
+  assert.ok(toolsRow, "pm tools-first row");
+  for (const text of ["M10", "问用户是否安装", "最后才写脚本"]) {
+    assert.ok(toolsRow.includes(text), text);
+  }
+  assert.ok(card.split("\n").some((line) => line.includes("input.add") && line.includes("找工具")));
+
+  const m10 = MANDATORY_RULES.find(({ id }) => id === "M10");
+  assert.ok(m10?.text.includes("最后才写脚本"), "M10 script fallback");
 });
