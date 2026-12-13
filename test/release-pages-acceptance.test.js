@@ -217,7 +217,7 @@ test("A4 P4 write is create-only, byte-idempotent, current on rerun, and conflic
   ]);
   assert.deepEqual(created, {
     repo: realpathSync.native(repo),
-    path: target,
+    path: join(realpathSync.native(repo), RELEASE_PAGES_WORKFLOW),
     htmlDir: "docs/status",
     status: "absent",
     written: true,
