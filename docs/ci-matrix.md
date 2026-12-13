@@ -16,13 +16,16 @@ CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固�
 workflow_dispatch(tier)
   └─ plan：生成 include 矩阵
        └─ test：准备环境
-            ├─ 完整测试 → tests.tap
+            ├─ test-full suite → tests.tap + test-full-suite.json
             ├─ ci-triage → triage.md + triage.json
+            ├─ test-full journeys → 干净导出 + 5个TAP + 汇总
             ├─ Step Summary
             └─ artifact
 ```
 
-每个测试作业限时 30 分钟。单项测试的 Node 超时为 300 秒，并启用强制退出。
+普通套件与旅程都由`scripts/test-full.js`编排。CI保留独立分类步骤，供Step Summary展示。
+
+每个测试作业限时 30 分钟。普通套件的 Node 超时为 300 秒，并启用强制退出。
 
 ## 基线规则
 
@@ -37,6 +40,8 @@ workflow_dispatch(tier)
 基线文件是 `test/fixtures/ci-known-failures.json`。匹配键是 `file + name`，并检查平台与 Node 主版本。
 
 基线只降不升。删除已恢复的 known 条目前，应先核对各适用矩阵项。
+
+5个旅程已改为在干净导出中运行，对应的缺少配置 known 条目已删除。
 
 新增 flaky 条目必须填写具体原因。不得用 flaky 隐藏稳定复现的新失败。
 

@@ -109,7 +109,8 @@ jobs:
           head -2 pi-help.txt | tee -a environment.txt
           # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
           if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
-          node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test/*.test.js test/evolved/*.test.js > tests.tap 2>&1 || true
+          mkdir -p "$RUNNER_TEMP/test-full-suite"
+          node scripts/test-full.js --phase suite --tap tests.tap --keep --work "$RUNNER_TEMP/test-full-suite" > test-full-suite.json 2>&1 || true
       - name: Classify TAP failures
         shell: bash
         env:
@@ -131,6 +132,15 @@ jobs:
             --json triage.json || status=$?
           cat triage.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+      - name: Run the journey suites in a clean export
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
+          if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
+          mkdir -p "$RUNNER_TEMP/test-full-journeys"
+          node scripts/test-full.js --phase journeys --keep --work "$RUNNER_TEMP/test-full-journeys" | tee test-full-journeys.json
       - name: Upload CI evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -142,4 +152,7 @@ jobs:
             tests.tap
             triage.md
             triage.json
+            test-full-suite.json
+            test-full-journeys.json
+            ${{ runner.temp }}/test-full-journeys/*.tap
           retention-days: 14

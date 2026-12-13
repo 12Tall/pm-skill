@@ -13,6 +13,8 @@ flowchart LR
 | 命令 | 用途 | 固定文件 |
 | --- | --- | --- |
 | `npm test` | 默认回归 | 10个核心/清单测试 + `test/test-entrypoints.test.js` |
+| `node scripts/test-full.js` | 全量：CI同参数套件 + 干净导出跑5个旅程，单一汇总 | 自动发现套件 |
+| `node --test test/*.test.js` | 非支持入口；5个旅程按设计拒绝缺少显式配置 | 不作全量验收 |
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
 | `npm run test:journey` | 合成旅程 | `test/skill-journey-acceptance.test.js` |
 | [CI 分级矩阵](ci-matrix.md) | 手动矩阵、TAP 分类与已知失败基线 | `.github/workflows/ci-matrix.yml` |
@@ -68,6 +70,42 @@ flowchart LR
 | `src/compaction-policy.js`、`src/session-checkpoint.js`、其它`hosts/`、`.pi/` | 再加压缩上限测试 |
 
 三个npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减；旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。
+
+## 全量测试
+
+```mermaid
+flowchart LR
+  A[发现套件] --> B[排除5个旅程]
+  B --> C[CI参数运行套件]
+  C --> D[ci-triage分类]
+  D --> E[Git干净导出]
+  E --> F[5个新根逐项运行]
+  F --> G[每项ci-triage]
+  G --> H[单行JSON汇总]
+```
+
+| 选项 | 作用 |
+| --- | --- |
+| `--phase all\|suite\|journeys` | 选择全部、普通套件或旅程 |
+| `--tap FILE` | 仅`suite`；复制套件TAP供CI再次分类 |
+| `--work DIR` | 使用已有的空白非符号链接目录；不自动删除 |
+| `--keep` | 成功时保留自动创建的工作目录 |
+| `--list` | 只输出文件计划，不创建目录 |
+| `--help` | 输出JSON用法 |
+
+| 汇总字段 | 内容 |
+| --- | --- |
+| 顶层 | `node`、`platform`、`work`、`ok`、`phases` |
+| 阶段 | 名称、文件、测试退出码、分类退出码、TAP路径 |
+| 分类 | `tests/pass/fail/skipped`及`new/known/flaky/stale`数量 |
+
+| 退出码 | 含义 |
+| ---: | --- |
+| 0 | 所有阶段TAP完整，且无新失败 |
+| 1 | 至少一个阶段不通过 |
+| 2 | 参数或准备错误 |
+
+默认工作目录位于系统真实临时目录。成功时删除；失败或使用`--keep`时保留证据。
 
 ## 在干净导出中测试
 

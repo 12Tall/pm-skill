@@ -242,9 +242,10 @@ test('W3 test job consumes plan matrix with advisory and timeout 30', () => {
   assert.match(text, /timeout-minutes:\s*30/);
 });
 
-test('W4 TAP command has concurrency, timeout, force-exit, and tolerated test exit', () => {
+test('W4 suite command uses test-full with TAP copy and tolerated suite exit', () => {
   const text = workflow();
-  assert.match(text, /node --test --test-reporter=tap --test-concurrency=4 --test-timeout=300000 --test-force-exit test\/\*\.test\.js test\/evolved\/\*\.test\.js > tests\.tap 2>&1 \|\| true/);
+  assert.match(text, /mkdir -p "\$RUNNER_TEMP\/test-full-suite"/);
+  assert.match(text, /node scripts\/test-full\.js --phase suite --tap tests\.tap --keep --work "\$RUNNER_TEMP\/test-full-suite" > test-full-suite\.json 2>&1 \|\| true/);
   for (const retained of ['CRLF', 'bubblewrap', 'pi', 'git', 'TMPDIR']) assert.match(text, new RegExp(retained, 'i'));
 });
 
@@ -255,11 +256,16 @@ test('W5 triage maps platforms, writes reports, appends summary, and propagates 
   assert.match(text, /Windows[\s\S]*?win32/);
   assert.match(text, /scripts\/ci-triage\.js[\s\S]*?--markdown\s+triage\.md[\s\S]*?--json\s+triage\.json/);
   assert.match(text, /triage\.md\s*>>\s*["']?\$GITHUB_STEP_SUMMARY["']?/);
-  assert.match(text, /exit\s+\$?[A-Za-z_][A-Za-z0-9_]*/);
+  assert.match(text, /exit\s+["']?\$[A-Za-z_][A-Za-z0-9_]*["']?/);
 });
 
-test('W6 always uploads the complete artifact file list', () => {
+test('W6 journeys run after triage and evidence uploads both full-test summaries', () => {
   const text = workflow();
+  assert.match(text, /if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/);
+  assert.match(text, /node scripts\/test-full\.js --phase journeys --keep --work "\$RUNNER_TEMP\/test-full-journeys" \| tee test-full-journeys\.json/);
   assert.match(text, /if:\s*(?:\$\{\{\s*)?always\(\)(?:\s*\}\})?/);
-  for (const file of ['environment.txt', 'pi-help.txt', 'tests.tap', 'triage.md', 'triage.json']) assert.match(text, new RegExp(`^\\s+${file.replace('.', '\\.') }\\s*$`, 'm'));
+  for (const file of ['environment.txt', 'pi-help.txt', 'tests.tap', 'triage.md', 'triage.json', 'test-full-suite.json', 'test-full-journeys.json']) {
+    assert.match(text, new RegExp(`^\\s+${file.replaceAll('.', '\\.') }\\s*$`, 'm'));
+  }
+  assert.match(text, /\$\{\{ runner\.temp \}\}\/test-full-journeys\/\*\.tap/);
 });
