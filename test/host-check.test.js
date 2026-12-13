@@ -17,6 +17,9 @@ import test from "node:test";
 import { CAPABILITIES } from "../src/capabilities.js";
 import { check } from "../src/host-check-cli.js";
 
+// 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
+const GUARD_UNSUPPORTED = process.platform === "win32" ? "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）" : false;
+
 const ROOT = resolve(import.meta.dirname, "..");
 const CLI = join(ROOT, "src/host-check-cli.js");
 const ROLES_CLI = join(ROOT, "src/roles-cli.js");
@@ -89,7 +92,7 @@ function tokenEstimate(text) {
   return han + Math.round((chars.length - han) / 3.5);
 }
 
-test("H1 generated Claude settings pass while this repository old matcher is different", async (t) => {
+test("H1 generated Claude settings pass while this repository old matcher is different", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = temporaryDirectory(t);
   const expected = generated(CLAUDE_GUARD, project);
   writeJson(join(project, ".claude/settings.json"), {
@@ -126,7 +129,7 @@ test("H1 generated Claude settings pass while this repository old matcher is dif
   assert.deepEqual(shaped.items.map(({ status }) => status), ["ok", "ok", "ok", "different"]);
 });
 
-test("H2 Claude reports missing and different trigger and hook metadata", async (t) => {
+test("H2 Claude reports missing and different trigger and hook metadata", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const absent = temporaryDirectory(t);
   const missing = await check({ project: absent, host: "claude-code" });
   assert.deepEqual(statusMap(missing), {
@@ -156,7 +159,7 @@ test("H2 Claude reports missing and different trigger and hook metadata", async 
   }
 });
 
-test("H3 Claude local values win and malformed JSON yields unknown items", async (t) => {
+test("H3 Claude local values win and malformed JSON yields unknown items", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = temporaryDirectory(t);
   const expected = generated(CLAUDE_GUARD, project);
   writeJson(join(project, ".claude/settings.json"), {
@@ -183,7 +186,7 @@ test("H3 Claude local values win and malformed JSON yields unknown items", async
   }
 });
 
-test("H4 Antigravity checks hook identity and launch environment", async (t) => {
+test("H4 Antigravity checks hook identity and launch environment", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = temporaryDirectory(t);
   writeJson(join(project, ".agents/hooks.json"), generated(ANTIGRAVITY_GUARD, project));
   const ok = await check({
@@ -328,7 +331,7 @@ test("H8 a project extension file that re-exports the pi guard counts as install
 
 // —— 第1轮审查（T-110b）证实的缺陷：先写失败测试 ——
 
-test("H9 失效的 node 路径不能判为已安装", async (t) => {
+test("H9 失效的 node 路径不能判为已安装", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = temporaryDirectory(t);
   const expected = generated(CLAUDE_GUARD, project);
   const text = JSON.stringify(expected).replaceAll(JSON.stringify(process.execPath).slice(1, -1), "/nonexistent/bin/node");
@@ -442,7 +445,7 @@ test("H17 行注释结束符、长空白与带前导零的码点转义", async (
 
 // —— T-110c：Antigravity 增加 SessionStart 注入钩子后，检查器须逐个事件核对 ——
 
-test("H18 Antigravity 旧配置只有 PreInvocation 时报告 hook.SessionStart 缺失", async (t) => {
+test("H18 Antigravity 旧配置只有 PreInvocation 时报告 hook.SessionStart 缺失", { skip: GUARD_UNSUPPORTED }, async (t) => {
   const project = temporaryDirectory(t);
   const expected = generated(ANTIGRAVITY_GUARD, project);
   assert.deepEqual(Object.keys(expected["pm-compaction-limit"]), ["PreInvocation", "SessionStart"]);
@@ -467,4 +470,23 @@ test("H18 Antigravity 旧配置只有 PreInvocation 时报告 hook.SessionStart 
   };
   const unavailable = await check({ project, host: "antigravity", generate: failing });
   assert.deepEqual(unavailable.items.map((entry) => entry.id), ["hook.PreInvocation", "hook.SessionStart", "trigger70"]);
+});
+
+// —— v0.4.3 发布验证（platform/windows）：Windows 上守卫按设计不支持，检查器须如实报 unknown 而不是误报 ——
+
+test("H19 Windows 上守卫不支持时 Claude Code 与 Antigravity 各项均为 unknown", { skip: process.platform !== "win32" && "仅在Windows上运行" }, async (t) => {
+  const project = temporaryDirectory(t);
+  for (const [host, ids] of [
+    ["claude-code", ["trigger70", "hook.PreCompact", "hook.Stop", "hook.SessionStart"]],
+    ["antigravity", ["hook.PreInvocation", "hook.SessionStart", "trigger70"]],
+  ]) {
+    const payload = await check({ project, host, environment: {} });
+    assert.equal(payload.ok, false, host);
+    assert.deepEqual(payload.items.map((entry) => entry.id), ids, host);
+    for (const entry of payload.items) {
+      assert.equal(entry.status, "unknown", `${host} ${entry.id}`);
+      assert.match(entry.detail, new RegExp(`^无法生成期望配置：cannot generate ${host} hook expectation`, "u"), `${host} ${entry.id}`);
+      assert.notEqual(entry.fix, null, `${host} ${entry.id}`);
+    }
+  }
 });

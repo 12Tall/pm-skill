@@ -18,6 +18,9 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
+const GUARD_UNSUPPORTED = process.platform === "win32" ? "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）" : false;
+
 const repo = realpathSync.native(resolve('.'));
 const cli = join(repo, 'src', 'host-check-cli.js');
 const rolesCli = join(repo, 'src', 'roles-cli.js');
@@ -153,7 +156,7 @@ function assertSameTree(before, after) {
   }
 }
 
-test('A1 H1: Claude 合并守卫配置，另一技能目录与不同 node 路径仍全部 ok', (t) => {
+test('A1 H1: Claude 合并守卫配置，另一技能目录与不同 node 路径仍全部 ok', { skip: GUARD_UNSUPPORTED }, (t) => {
   const project = fixture(t);
   const expected = guardHooks(claudeGuard, project);
   const otherNode = join(project, 'bin', 'different-node');
@@ -183,7 +186,7 @@ test('A1 H1: Claude 合并守卫配置，另一技能目录与不同 node 路径
   assertItem(result.json, 'hook.SessionStart', 'ok', join(project, '.claude', 'settings.local.json'), true);
 });
 
-test('A2 H2: Claude 缺失、不同阈值、matcher 与 onFailure 精确分类', (t) => {
+test('A2 H2: Claude 缺失、不同阈值、matcher 与 onFailure 精确分类', { skip: GUARD_UNSUPPORTED }, (t) => {
   const empty = fixture(t, 'host-check-empty-');
   let result = runCheck(empty, 'claude-code');
   assertSuccessfulCheck(result, empty, 'claude-code');
@@ -218,7 +221,7 @@ test('A2 H2: Claude 缺失、不同阈值、matcher 与 onFailure 精确分类',
   }
 });
 
-test('A3 H3: Claude local 优先、损坏 JSON 为 unknown、相对 project 返回 realpath', (t) => {
+test('A3 H3: Claude local 优先、损坏 JSON 为 unknown、相对 project 返回 realpath', { skip: GUARD_UNSUPPORTED }, (t) => {
   const project = fixture(t);
   const config = guardHooks(claudeGuard, project);
   writeJson(join(project, '.claude', 'settings.json'), config);
@@ -242,7 +245,7 @@ test('A3 H3: Claude local 优先、损坏 JSON 为 unknown、相对 project 返�
   }
 });
 
-test('A4 H4: Antigravity 钩子与启动环境分别判定 ok、missing、different、unknown', (t) => {
+test('A4 H4: Antigravity 钩子与启动环境分别判定 ok、missing、different、unknown', { skip: GUARD_UNSUPPORTED }, (t) => {
   const project = fixture(t);
   writeJson(join(project, '.agents', 'hooks.json'), guardHooks(antigravityGuard, project));
   let result = runCheck(project, 'antigravity', { env: withoutAgyEnv('70%') });
@@ -296,8 +299,9 @@ test('A5 H5: pi settings 扩展存在、缺失、不存在，trigger70 始终 un
 
 test('A6 H6: 三宿主检查只读，文件字节和 mtime 不变且不创建文件', (t) => {
   const project = fixture(t);
-  writeJson(join(project, '.claude', 'settings.local.json'), guardHooks(claudeGuard, project));
-  writeJson(join(project, '.agents', 'hooks.json'), guardHooks(antigravityGuard, project));
+  // Windows 上守卫按设计不生成配置：写入占位配置，仍验证三宿主检查都只读。
+  writeJson(join(project, '.claude', 'settings.local.json'), GUARD_UNSUPPORTED ? { hooks: {} } : guardHooks(claudeGuard, project));
+  writeJson(join(project, '.agents', 'hooks.json'), GUARD_UNSUPPORTED ? { 'pm-compaction-limit': {} } : guardHooks(antigravityGuard, project));
   writeJson(join(project, '.pi', 'settings.json'), { extensions: [piGuard] });
   const before = snapshotTree(project);
 
