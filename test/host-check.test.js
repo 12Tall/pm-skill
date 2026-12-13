@@ -89,7 +89,7 @@ function tokenEstimate(text) {
   return han + Math.round((chars.length - han) / 3.5);
 }
 
-test("H1 generated Claude settings pass while this repository old matcher is different", async (t) => {
+test("H1 generated Claude settings pass while an old-matcher install is different", async (t) => {
   const project = temporaryDirectory(t);
   const expected = generated(CLAUDE_GUARD, project);
   writeJson(join(project, ".claude/settings.json"), {
@@ -110,16 +110,23 @@ test("H1 generated Claude settings pass while this repository old matcher is dif
   const otherSkill = join(shapedProject, "installed-skill/hosts/claude-code/compaction-guard.js");
   mkdirSync(dirname(otherSkill), { recursive: true });
   writeFileSync(otherSkill, "// existing guard path\n");
-  const realShape = JSON.parse(readFileSync(join(ROOT, ".claude/settings.local.json"), "utf8"));
-  const oldProject = "/home/doumiao2/pm-skill";
-  const oldGuard = "/home/doumiao2/.claude/skills/pm-skill/hosts/claude-code/compaction-guard.js";
+  const otherNode = join(shapedProject, "other-node/bin/node");
+  mkdirSync(dirname(otherNode), { recursive: true });
+  writeFileSync(otherNode, "");
+  // 旧版安装形态：另一技能目录的守卫 + SessionStart 旧 matcher。
+  // 在测试内由守卫生成后改写，不读开发者本机未入库的 .claude/settings.local.json（CI 中不存在）。
+  const realShape = generated(CLAUDE_GUARD, shapedProject);
   for (const groups of Object.values(realShape.hooks)) {
     for (const group of groups) {
       for (const hook of group.hooks) {
-        hook.command = hook.command.replace(oldGuard, otherSkill).replace(oldProject, shapedProject);
+        const node = /^'([^']+)'/u.exec(hook.command)[1];
+        hook.command = hook.command.split(CLAUDE_GUARD).join(otherSkill).split(`'${node}'`).join(`'${otherNode}'`);
       }
     }
   }
+  realShape.hooks.SessionStart[0].matcher = "startup|clear";
+  const commands = Object.values(realShape.hooks).flat().flatMap((group) => group.hooks.map((hook) => hook.command));
+  assert.ok(commands.length === 3 && commands.every((command) => command.startsWith(`'${otherNode}' '${otherSkill}'`) && !command.includes(CLAUDE_GUARD)));
   writeJson(join(shapedProject, ".claude/settings.local.json"), realShape);
   const shaped = await check({ project: shapedProject, host: "claude-code" });
   assert.equal(shaped.ok, false);
