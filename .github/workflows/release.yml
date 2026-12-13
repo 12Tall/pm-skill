@@ -194,6 +194,8 @@ jobs:
             "$package_dir/$tar_name" \
             "$package_dir/manifest.json" \
             "$package_dir/NOTES.md" \
+            "$package_dir/plan.html" \
+            "$package_dir/gantt.html" \
             "$package_dir/SHA256SUMS"
 
           download_dir="$RUNNER_TEMP/formal-download"

@@ -78,11 +78,25 @@ test("W5 publish never overwrites and keeps draft through downloaded verificatio
   assert.match(publish, /--verify-tag/);
   assert.match(publish, /--draft/);
   assert.match(publish, /--title\s+"pm-skill \$TAG"/);
-  for (const asset of [".tar.gz", "manifest.json", "NOTES.md", "SHA256SUMS"]) {
+  for (const asset of [
+    ".tar.gz",
+    "manifest.json",
+    "NOTES.md",
+    "plan.html",
+    "gantt.html",
+    "SHA256SUMS",
+  ]) {
     assert.match(publish, new RegExp(asset.replaceAll(".", "\\.")));
   }
 
   const create = publish.indexOf("gh release create");
+  const createEnd = publish.indexOf("download_dir=", create);
+  const createBlock = publish.slice(create, createEnd);
+  const notesAsset = createBlock.indexOf('"$package_dir/NOTES.md"');
+  const planAsset = createBlock.indexOf('"$package_dir/plan.html"');
+  const ganttAsset = createBlock.indexOf('"$package_dir/gantt.html"');
+  const sumsAsset = createBlock.indexOf('"$package_dir/SHA256SUMS"');
+  assert.ok(notesAsset < planAsset && planAsset < ganttAsset && ganttAsset < sumsAsset);
   const download = publish.indexOf("gh release download");
   const checksum = publish.indexOf("sha256sum -c SHA256SUMS");
   const verify = publish.indexOf("nightly.js verify", download);

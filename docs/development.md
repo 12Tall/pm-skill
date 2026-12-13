@@ -52,7 +52,7 @@ flowchart LR
 | 改进计划 | 子树`IMPR-ROOT`；不另建Markdown待办 |
 | `.pm/` | 隐藏、Git忽略；不随克隆或技能包分发；`ls -la .pm`查看 |
 | `PROGRESS.md` | 由计划库生成、可随交付提交的快照；不是备份或任务真源，每次交付提交前刷新 |
-| `progress/plan.html` `progress/gantt.html` | 与`PROGRESS.md`同次生成（`progress-cli.js write --html-dir progress`）；计划页不含详情；仓库公开 |
+| `progress/plan.html` `progress/gantt.html` | 同`PROGRESS.md`运行`progress-cli.js write --html-dir progress`生成；计划页无详情；nightly/正式版均上传两页为资产 |
 | `SKILL_HOME` | 已审查的干净技能目录，不用开发树里的候选代码 |
 | 没有本库的克隆 | 按[上手指南](getting-started.md)确认建档；不复制开发库，不重放旧批次 |
 | 进度 | 状态数量 ≠ 工作量百分比 |

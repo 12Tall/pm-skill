@@ -15,6 +15,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,12 @@ const test = skipOnWindows(baseTest, "nightly packaging runs on ubuntu only");
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CLI = join(ROOT, "scripts", "nightly.js");
 const WORKFLOW = join(ROOT, ".github", "workflows", "nightly.yml");
+const PLAN_HTML = Buffer.from(
+  "<!doctype html>\n<!-- pm-skill:plan-html v1 -->\n<p>committed plan</p>\n",
+);
+const GANTT_HTML = Buffer.from(
+  "<!doctype html>\n<!-- pm-skill:gantt-html v1 -->\n<p>committed gantt</p>\n",
+);
 
 function temporaryRoot(t, prefix = "pm-nightly-test-") {
   const root = mkdtempSync(join(tmpdir(), prefix));
@@ -127,6 +134,8 @@ function initializeRepository(t, { copyNightly = false } = {}) {
   writeRepoFile(fixture, "SKILL.md", "# Synthetic entry\n");
   writeRepoFile(fixture, "package.json", '{"name":"synthetic","private":true,"type":"module"}\n');
   writeRepoFile(fixture, "src/project-cli.js", 'process.stdout.write("synthetic\\n");\n');
+  writeRepoFile(fixture, "progress/plan.html", PLAN_HTML);
+  writeRepoFile(fixture, "progress/gantt.html", GANTT_HTML);
   if (copyNightly) {
     mkdirSync(join(repo, "scripts"), { recursive: true });
     mkdirSync(join(repo, "src"), { recursive: true });
@@ -190,6 +199,8 @@ function rewriteSums(directory) {
     `pm-skill-${manifest.tag}.tar.gz`,
     "manifest.json",
     "NOTES.md",
+    "plan.html",
+    "gantt.html",
   ];
   writeFileSync(
     join(directory, "SHA256SUMS"),
@@ -349,6 +360,8 @@ test("pack is reproducible, reads committed blobs, filters payloads, and extract
   const commit = commitAll(fixture, "feat: <unsafe> @team #123 | table");
 
   writeRepoFile(fixture, "SKILL.md", "DIRTY WORKTREE MUST NOT ENTER PACKAGE\n");
+  writeRepoFile(fixture, "progress/plan.html", "DIRTY PLAN MUST NOT SHIP\n");
+  rmSync(join(fixture.repo, "progress", "gantt.html"));
   writeRepoFile(fixture, ".pm/project.sqlite", "private\n");
   const outOne = join(fixture.root, "package-one");
   const outTwo = join(fixture.root, "package-two");
@@ -359,7 +372,32 @@ test("pack is reproducible, reads committed blobs, filters payloads, and extract
     "pack", "--repo", fixture.repo, "--ref", commit, "--out", outTwo,
   ], { env: fixture.gitEnv, timeout: 90000 }));
   assert.deepEqual(first.assets, second.assets);
+  assert.deepEqual(first.assets.map(({ name }) => name), [
+    `pm-skill-${first.tag}.tar.gz`,
+    "manifest.json",
+    "NOTES.md",
+    "plan.html",
+    "gantt.html",
+    "SHA256SUMS",
+  ]);
   assert.deepEqual(fileDigests(outOne), fileDigests(outTwo));
+  assert.deepEqual(readFileSync(join(outOne, "plan.html")), PLAN_HTML);
+  assert.deepEqual(readFileSync(join(outOne, "gantt.html")), GANTT_HTML);
+  const sumLines = readFileSync(join(outOne, "SHA256SUMS"), "utf8")
+    .trimEnd()
+    .split("\n");
+  assert.deepEqual(sumLines.map((line) => line.slice(66)), [
+    `pm-skill-${first.tag}.tar.gz`,
+    "manifest.json",
+    "NOTES.md",
+    "plan.html",
+    "gantt.html",
+  ]);
+  const sumCheck = runProgram("sha256sum", ["-c", "SHA256SUMS"], {
+    cwd: outOne,
+    env: fixture.gitEnv,
+  });
+  assert.equal(sumCheck.status, 0, sumCheck.stderr);
 
   const manifest = JSON.parse(readFileSync(join(outOne, "manifest.json"), "utf8"));
   assert.deepEqual(Object.keys(manifest), ["contract", "version", "commit", "previous", "tag", "files"]);
@@ -431,6 +469,70 @@ test("pack rejects unsafe output locations and invalid selected source without r
   assert.equal(existsSync(missing), false);
 });
 
+test("pack rejects missing, non-regular, oversized, and wrongly marked release pages without output", (t) => {
+  const cases = [
+    {
+      label: "missing plan",
+      change(fixture) { rmSync(join(fixture.repo, "progress", "plan.html")); },
+      message: "the package source is missing progress/plan.html",
+    },
+    {
+      label: "missing gantt",
+      change(fixture) { rmSync(join(fixture.repo, "progress", "gantt.html")); },
+      message: "the package source is missing progress/gantt.html",
+    },
+    {
+      label: "plan symlink",
+      change(fixture) {
+        rmSync(join(fixture.repo, "progress", "plan.html"));
+        symlinkSync("gantt.html", join(fixture.repo, "progress", "plan.html"));
+      },
+      message: "progress/plan.html is not a regular file",
+    },
+    {
+      label: "wrong plan marker",
+      change(fixture) { writeRepoFile(fixture, "progress/plan.html", "<!doctype html>\nwrong\n"); },
+      message: "progress/plan.html is not a pm-skill plan page",
+    },
+    {
+      label: "gantt page as plan",
+      change(fixture) { writeRepoFile(fixture, "progress/plan.html", GANTT_HTML); },
+      message: "progress/plan.html is not a pm-skill plan page",
+    },
+    {
+      label: "oversized gantt",
+      change(fixture) {
+        writeRepoFile(
+          fixture,
+          "progress/gantt.html",
+          Buffer.concat([GANTT_HTML, Buffer.alloc(16 * 1024 * 1024, 0x20)]),
+        );
+      },
+      message: "progress/gantt.html is too large",
+    },
+    {
+      label: "plan beyond the Git read buffer",
+      change(fixture) {
+        const page = join(fixture.repo, "progress", "plan.html");
+        writeFileSync(page, PLAN_HTML);
+        truncateSync(page, 257 * 1024 * 1024);
+      },
+      message: "progress/plan.html is too large",
+    },
+  ];
+  for (const entry of cases) {
+    const fixture = initializeRepository(t);
+    entry.change(fixture);
+    const commit = commitAll(fixture, entry.label);
+    const out = join(fixture.root, `rejected-${entry.label.replaceAll(" ", "-")}`);
+    const error = parseFailure(runCli([
+      "pack", "--repo", fixture.repo, "--ref", commit, "--out", out,
+    ], { env: fixture.gitEnv }), "INVALID_SOURCE");
+    assert.equal(error.message, entry.message);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("verify is read-only and rejects commit mismatch, missing, extra, hard-linked, and internally inconsistent assets", (t) => {
   const fixture = initializeRepository(t);
   const out = join(fixture.root, "valid");
@@ -457,6 +559,30 @@ test("verify is read-only and rejects commit mismatch, missing, extra, hard-link
   rmSync(join(missing, "NOTES.md"));
   parseFailure(runCli(["verify", "--dir", missing]), "INVALID_PACKAGE");
 
+  const tamperedPlan = join(fixture.root, "tampered-plan");
+  cpSync(out, tamperedPlan, { recursive: true });
+  writeFileSync(join(tamperedPlan, "plan.html"), "tampered\n");
+  parseFailure(runCli(["verify", "--dir", tamperedPlan]), "INVALID_PACKAGE");
+
+  const missingGantt = join(fixture.root, "missing-gantt");
+  cpSync(out, missingGantt, { recursive: true });
+  rmSync(join(missingGantt, "gantt.html"));
+  const missingGanttError = parseFailure(
+    runCli(["verify", "--dir", missingGantt]),
+    "INVALID_PACKAGE",
+  );
+  assert.equal(missingGanttError.message, "package assets are missing or excessive");
+
+  const invalidMarker = join(fixture.root, "invalid-marker");
+  cpSync(out, invalidMarker, { recursive: true });
+  writeFileSync(join(invalidMarker, "plan.html"), GANTT_HTML);
+  rewriteSums(invalidMarker);
+  const markerError = parseFailure(
+    runCli(["verify", "--dir", invalidMarker]),
+    "INVALID_PACKAGE",
+  );
+  assert.equal(markerError.message, "progress/plan.html is not a pm-skill plan page");
+
   const inconsistent = join(fixture.root, "inconsistent");
   cpSync(out, inconsistent, { recursive: true });
   const manifestPath = join(inconsistent, "manifest.json");
@@ -474,7 +600,7 @@ test("verify is read-only and rejects commit mismatch, missing, extra, hard-link
   writeFileSync(originalNotes, readFileSync(join(out, "NOTES.md")));
   linkSync(originalNotes, notesPath);
   parseFailure(runCli(["verify", "--dir", hardLinked]), "INVALID_PACKAGE");
-  assert.equal(packed.assets.length, 4);
+  assert.equal(packed.assets.length, 6);
 });
 
 test("NOTES lists every commit without leaking authors", (t) => {
@@ -531,6 +657,17 @@ test("workflow has pinned actions, isolated test credentials, required groups, a
   assert.ok(text.indexOf("- name: Plan and package") > text.indexOf("- name: Run repository tests"));
   assert.match(text, /gh release create[\s\S]*--draft[\s\S]*--prerelease[\s\S]*--target/u);
   assert.match(text, /gh release download/u);
+  const createBlock = text.slice(
+    text.indexOf("gh release create"),
+    text.indexOf("download_dir=", text.indexOf("gh release create")),
+  );
+  const notesAsset = createBlock.indexOf('"$package_dir/NOTES.md"');
+  const planAsset = createBlock.indexOf('"$package_dir/plan.html"');
+  const ganttAsset = createBlock.indexOf('"$package_dir/gantt.html"');
+  const sumsAsset = createBlock.indexOf('"$package_dir/SHA256SUMS"');
+  assert.ok(notesAsset < planAsset && planAsset < ganttAsset && ganttAsset < sumsAsset);
+  assert.match(text, /cmp -- "\$package_dir\/plan\.html" "\$download_dir\/plan\.html"/u);
+  assert.match(text, /cmp -- "\$package_dir\/gantt\.html" "\$download_dir\/gantt\.html"/u);
   assert.match(text, /gh release edit[\s\S]*--draft=false[\s\S]*--latest=false/u);
   assert.match(text, /gh api "repos\/\$REPOSITORY\/releases\/tags\/\$NIGHTLY_TAG"/u);
   assert.match(text, /gh api "repos\/\$REPOSITORY\/releases\/latest"/u);
@@ -687,7 +824,7 @@ if (args[0] === "api") {
     parsed.flags.size !== 2 ||
     !parsed.flags.has("--draft") ||
     !parsed.flags.has("--prerelease") ||
-    parsed.positionals.length !== 4
+    parsed.positionals.length !== 6
   ) fail("invalid fake gh release create arguments");
   for (const source of parsed.positionals) {
     if (!fs.existsSync(source) || !fs.statSync(source).isFile()) {
@@ -957,7 +1094,9 @@ test("all workflow run blocks execute locally and API readback accepts a missing
   assert.deepEqual(state.assets.map(({ name }) => name).sort(), [
     "NOTES.md",
     "SHA256SUMS",
+    "gantt.html",
     "manifest.json",
+    "plan.html",
     `pm-skill-${outputs.tag}.tar.gz`,
   ]);
   const calls = readFileSync(join(fake.state, "calls.jsonl"), "utf8")

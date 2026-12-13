@@ -302,6 +302,8 @@ jobs:
             "$package_dir/$tar_name" \
             "$package_dir/manifest.json" \
             "$package_dir/NOTES.md" \
+            "$package_dir/plan.html" \
+            "$package_dir/gantt.html" \
             "$package_dir/SHA256SUMS"
 
           download_dir="$RUNNER_TEMP/nightly-download"
@@ -311,6 +313,8 @@ jobs:
           cmp -- "$package_dir/$tar_name" "$download_dir/$tar_name"
           cmp -- "$package_dir/manifest.json" "$download_dir/manifest.json"
           cmp -- "$package_dir/NOTES.md" "$download_dir/NOTES.md"
+          cmp -- "$package_dir/plan.html" "$download_dir/plan.html"
+          cmp -- "$package_dir/gantt.html" "$download_dir/gantt.html"
           cmp -- "$package_dir/SHA256SUMS" "$download_dir/SHA256SUMS"
 
           gh release edit "$NIGHTLY_TAG" --repo "$REPOSITORY" --draft=false --prerelease --latest=false

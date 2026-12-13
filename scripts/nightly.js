@@ -70,6 +70,21 @@ try {
 const GIT_TIMEOUT_MS = 15000;
 const GIT_MAX_BUFFER = 256 * 1024 * 1024;
 const MAX_ENTRIES = 20000;
+const MAX_RELEASE_PAGE_BYTES = 16 * 1024 * 1024;
+const RELEASE_PAGES = [
+  {
+    name: "plan.html",
+    path: "progress/plan.html",
+    marker: "<!doctype html>\n<!-- pm-skill:plan-html v1 -->\n",
+    label: "plan",
+  },
+  {
+    name: "gantt.html",
+    path: "progress/gantt.html",
+    marker: "<!doctype html>\n<!-- pm-skill:gantt-html v1 -->\n",
+    label: "gantt",
+  },
+];
 const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const TAG_PATTERN = /^nightly-(\d{8})-([0-9a-f]{12})$/u;
 const ROOT_FILES = new Set(["README.md", "SKILL.md", "package.json"]);
@@ -579,6 +594,17 @@ function readBlob(root, oid) {
   );
 }
 
+function blobSize(root, oid) {
+  const output = requireGitSuccess(
+    runGit(root, ["cat-file", "-s", oid]),
+    "Git could not read a package blob size",
+  ).toString("ascii").trim();
+  if (!/^\d+$/u.test(output)) {
+    throw codedError("GIT_FAILED", "Git returned an invalid blob size");
+  }
+  return Number(output);
+}
+
 function readPayloadBlobs(root, entries) {
   const cache = new Map();
   return entries.map((entry) => {
@@ -588,6 +614,44 @@ function readPayloadBlobs(root, entries) {
       cache.set(entry.oid, bytes);
     }
     return { ...entry, bytes };
+  });
+}
+
+function pageMarkerValid(bytes, page) {
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return false;
+  }
+  return bytes.subarray(0, Buffer.byteLength(page.marker)).equals(
+    Buffer.from(page.marker, "utf8"),
+  );
+}
+
+function releasePageAssets(root, tree) {
+  return RELEASE_PAGES.map((page) => {
+    const entry = tree.find(({ rawPath }) => rawEquals(rawPath, page.path));
+    if (entry === undefined) {
+      const prefix = Buffer.from(`${page.path}/`, "utf8");
+      if (tree.some(({ rawPath }) => rawPath.subarray(0, prefix.length).equals(prefix))) {
+        invalidSource(`${page.path} is not a regular file`);
+      }
+      invalidSource(`the package source is missing ${page.path}`);
+    }
+    if (entry.kind !== "file" && entry.kind !== "executable") {
+      invalidSource(`${page.path} is not a regular file`);
+    }
+    if (blobSize(root, entry.oid) > MAX_RELEASE_PAGE_BYTES) {
+      invalidSource(`${page.path} is too large`);
+    }
+    const bytes = readBlob(root, entry.oid);
+    if (bytes.length > MAX_RELEASE_PAGE_BYTES) {
+      invalidSource(`${page.path} is too large`);
+    }
+    if (!pageMarkerValid(bytes, page)) {
+      invalidSource(`${page.path} is not a pm-skill ${page.label} page`);
+    }
+    return { name: page.name, bytes };
   });
 }
 
@@ -808,22 +872,25 @@ function assetNames(tag) {
     `pm-skill-${tag}.tar.gz`,
     "manifest.json",
     "NOTES.md",
+    "plan.html",
+    "gantt.html",
     "SHA256SUMS",
   ];
 }
 
-function assetsPayload(tag, tar, manifest, notes) {
+function assetsPayload(tag, tar, manifest, notes, pages) {
   const names = assetNames(tag);
   const values = new Map([
     [names[0], tar],
     [names[1], manifest],
     [names[2], notes],
+    ...pages.map(({ name, bytes }) => [name, bytes]),
   ]);
   const sums = Buffer.from(
-    names.slice(0, 3).map((name) => `${sha256(values.get(name))}  ${name}`).join("\n") + "\n",
+    names.slice(0, 5).map((name) => `${sha256(values.get(name))}  ${name}`).join("\n") + "\n",
     "utf8",
   );
-  values.set(names[3], sums);
+  values.set(names[5], sums);
   return names.map((name) => ({ name, bytes: values.get(name) }));
 }
 
@@ -903,6 +970,7 @@ function pack(options) {
   const out = checkedOutputDirectory(selected.root, options.out);
   const tree = listTree(selected.root, selected.commit);
   const source = readPayloadBlobs(selected.root, payloadEntries(tree));
+  const pages = releasePageAssets(selected.root, tree);
   const timestamp = commitTimestamp(selected.root, selected.commit);
   const tag = tagFor(selected.commit, timestamp);
   const manifestValue = manifestFor(selected.commit, previous, tag, source);
@@ -921,7 +989,7 @@ function pack(options) {
     changedFiles,
   );
   const tar = payloadTar(source, timestamp);
-  const assets = assetsPayload(tag, tar, manifest, notes);
+  const assets = assetsPayload(tag, tar, manifest, notes, pages);
   writeAssets(out, assets);
   return {
     dir: out,
@@ -1315,7 +1383,12 @@ function verify(options) {
   ) invalidPackage("package assets are missing or excessive");
   const assets = new Map();
   for (const name of names) assets.set(name, readAsset(directory, name));
-  parseSums(assets.get("SHA256SUMS"), names.slice(0, 3), assets);
+  parseSums(assets.get("SHA256SUMS"), names.slice(0, 5), assets);
+  for (const page of RELEASE_PAGES) {
+    if (!pageMarkerValid(assets.get(page.name), page)) {
+      invalidPackage(`${page.path} is not a pm-skill ${page.label} page`);
+    }
+  }
   verifyTar(assets.get(names[0]), manifest);
   return {
     dir: directory,

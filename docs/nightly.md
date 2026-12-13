@@ -20,7 +20,8 @@ flowchart LR
 | --- | --- |
 | 功能文件 | `SKILL.md` `package.json` `src/` `hosts/` `config/` `scripts/`（不含`scripts/nightly.js`）；只改文档不发布 |
 | 标签 | `nightly-<提交日期>-<提交号前12位>`；同一提交只发布一次 |
-| 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `SHA256SUMS` |
+| 资产 | `pm-skill-<标签>.tar.gz` `manifest.json` `NOTES.md` `plan.html` `gantt.html` `SHA256SUMS` |
+| 网页 | `plan.html`与`gantt.html`取自发布提交中的`progress/`，原样上传，计入`SHA256SUMS` |
 | NOTES.md | 列出上一版以来全部提交，按新功能/修复/文档/其它分组 |
 | 正式版 | main上的`vX.Y.Z`标签触发测试、打包、草稿校验与公开发布 |
 | 不包含 | `.pm/`、数据库、日志、会话、`AGENTS.md` |
@@ -39,7 +40,7 @@ flowchart LR
 | 1 | 在main提交`package.json`版本更新，版本须等于标签去掉`v`后的值 |
 | 2 | 可选新增`docs/releases/<tag>.md`；格式见[手写摘要](releases/README.md) |
 | 3 | 推送提交后创建并推送`vX.Y.Z`标签 |
-| 4 | Actions选择低于当前版本的最高正式标签，运行标准矩阵并生成四个资产 |
+| 4 | Actions选择低于当前版本的最高正式标签，运行标准矩阵并生成六个资产 |
 | 5 | 工作流创建草稿，下载后核对校验和与提交；成功才公开并设为latest |
 
 | 失败位置 | 结果与处理 |
@@ -65,6 +66,7 @@ sha256sum -c SHA256SUMS && tar -xzf pm-skill-nightly-*.tar.gz
 | 现象 | 处理 |
 | --- | --- |
 | 测试失败 | 不发布；修复后等下次运行 |
+| 网页缺失或标记不符 | 不发布；本地运行`progress-cli.js write --html-dir progress`后提交，再发布 |
 | 留下草稿release | 上传或回读没有完成；人工检查后删除草稿，再重新运行 |
 | 有标签但没有release | 人工核对该标签，工作流不会覆盖它 |
 | 发布后核对失败 | release已公开但任务标为失败；人工检查资产 |

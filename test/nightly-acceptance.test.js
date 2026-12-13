@@ -51,6 +51,12 @@ const CHECKOUT_ACTION =
   "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const SETUP_NODE_ACTION =
   "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+const PLAN_HTML = Buffer.from(
+  "<!doctype html>\n<!-- pm-skill:plan-html v1 -->\n<p>committed plan</p>\n",
+);
+const GANTT_HTML = Buffer.from(
+  "<!doctype html>\n<!-- pm-skill:gantt-html v1 -->\n<p>committed gantt</p>\n",
+);
 
 function temporaryDirectory(t, prefix = "pm-nightly-acceptance-") {
   const directory = mkdtempSync(join(tmpdir(), prefix));
@@ -184,6 +190,8 @@ function writeMinimumSource(fixture) {
     "src/project-cli.js",
     "export const syntheticProjectCli = true;\n",
   );
+  writeRepoFile(fixture, "progress/plan.html", PLAN_HTML);
+  writeRepoFile(fixture, "progress/gantt.html", GANTT_HTML);
 }
 
 function commitStaged(fixture, subject, date = null) {
@@ -402,6 +410,8 @@ function assetNames(tag) {
     `pm-skill-${tag}.tar.gz`,
     "manifest.json",
     "NOTES.md",
+    "plan.html",
+    "gantt.html",
     "SHA256SUMS",
   ];
 }
@@ -628,6 +638,8 @@ function readPackage(directory, tag) {
     tarPath: join(directory, tarName),
     manifestPath: join(directory, "manifest.json"),
     notesPath: join(directory, "NOTES.md"),
+    planPath: join(directory, "plan.html"),
+    ganttPath: join(directory, "gantt.html"),
     sumsPath: join(directory, "SHA256SUMS"),
     manifest: JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8")),
     notes: readFileSync(join(directory, "NOTES.md"), "utf8"),
@@ -747,15 +759,17 @@ function assertRichPackage(t, rich, directory, tag) {
     status: 0,
   });
   assert.equal(sumsResult.stderr, "");
-  for (const name of [pkg.tarName, "manifest.json", "NOTES.md"]) {
+  for (const name of [pkg.tarName, "manifest.json", "NOTES.md", "plan.html", "gantt.html"]) {
     assert.match(sumsResult.stdout, new RegExp(`${escapeRegExp(name)}: OK`, "u"));
   }
   const sumLines = pkg.sums.split("\n").filter(Boolean);
-  assert.equal(sumLines.length, 3);
+  assert.equal(sumLines.length, 5);
   assert.deepEqual(
-    sumLines.map((line) => line.replace(/^[0-9a-f]{64}\s+[ *]?/u, "")).sort(),
-    [pkg.tarName, "manifest.json", "NOTES.md"].sort(),
+    sumLines.map((line) => line.replace(/^[0-9a-f]{64}\s+[ *]?/u, "")),
+    [pkg.tarName, "manifest.json", "NOTES.md", "plan.html", "gantt.html"],
   );
+  assert.deepEqual(readFileSync(pkg.planPath), PLAN_HTML);
+  assert.deepEqual(readFileSync(pkg.ganttPath), GANTT_HTML);
   return { ...pkg, extractionRoot, packageRoot };
 }
 
@@ -1459,12 +1473,16 @@ test("pack uses only committed whitelist blobs, writes a valid deterministic tar
 
   writeRepoFile(rich.fixture, rich.exactPath, "DIRTY WORKTREE MUST NOT SHIP\n");
   writeRepoFile(rich.fixture, "package.json", '{"dirty":true}\n');
+  writeRepoFile(rich.fixture, "progress/plan.html", "DIRTY PLAN MUST NOT SHIP\n");
+  rmSync(join(rich.fixture.repo, "progress/gantt.html"));
   rmSync(join(rich.fixture.repo, "docs/guide.md"));
   writeRepoFile(rich.fixture, "src/untracked.js", "UNTRACKED MUST NOT SHIP\n");
   const porcelain = runGit(rich.fixture, ["status", "--porcelain=v1"]).stdout;
   assert.match(porcelain, /src\/exact-format\.txt/u);
   assert.match(porcelain, /package\.json/u);
   assert.match(porcelain, /docs\/guide\.md/u);
+  assert.match(porcelain, /progress\/plan\.html/u);
+  assert.match(porcelain, /progress\/gantt\.html/u);
   assert.match(porcelain, /src\/untracked\.js/u);
   const sourceBefore = filesystemSnapshot(rich.fixture.repo);
 
@@ -1755,6 +1773,26 @@ test("verify catches missing, extra, byte-tampered, wrong-commit, and internally
   const extra = copyPackage(t, out, "extra-asset");
   writeFileSync(join(extra, "unexpected.asset"), "EXTRA\n");
   assertInvalidPackage(extra, { label: "extra asset" });
+
+  const invalidPage = copyPackage(t, out, "invalid-plan-marker");
+  writeFileSync(join(invalidPage, "plan.html"), GANTT_HTML);
+  replaceChecksum(invalidPage, "plan.html");
+  runProgram("sha256sum", ["-c", "SHA256SUMS"], {
+    cwd: invalidPage,
+    env: rich.fixture.gitEnv,
+    status: 0,
+  });
+  const invalidPageBefore = filesystemSnapshot(invalidPage);
+  const invalidPageError = assertFailure(
+    runNightly(["verify", "--dir", invalidPage], { env: rich.fixture.gitEnv }),
+    "INVALID_PACKAGE",
+    "checksum-valid invalid plan marker",
+  );
+  assert.equal(
+    invalidPageError.error.message,
+    "progress/plan.html is not a pm-skill plan page",
+  );
+  assert.deepEqual(filesystemSnapshot(invalidPage), invalidPageBefore);
 
   const wrongCommit = `${rich.commit[0] === "0" ? "1" : "0"}${rich.commit.slice(1)}`;
   assertInvalidPackage(copyPackage(t, out, "wrong-commit"), {
@@ -2139,6 +2177,8 @@ test("repository-test step fails when install or ER groups are absent and never 
     "package.json",
     '{"name":"workflow-test-groups","private":true,"type":"module"}\n',
   );
+  writeRepoFile(fixture, "progress/plan.html", PLAN_HTML);
+  writeRepoFile(fixture, "progress/gantt.html", GANTT_HTML);
   const commonFiles = [
     "test/evolved/sample.test.js",
     "test/html-view.test.js",
