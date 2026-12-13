@@ -21,7 +21,7 @@ flowchart LR
 | --- | --- |
 | 用户原话 | 用户确认仓库、作者名单、标签和调度后，先保存原话 |
 | 事实 | 用`fact.set`保存`git.issueIntake`，`certainty: confirmed` |
-| value | `{"repo":"OWNER/REPO","allow":["login"],"label":"todo","schedule":"daily"}` |
+| value | `{"repo":"OWNER/REPO","allow":["login"],"label":"todo","schedule":"daily"}`；`schedule`取`daily`或`manual` |
 | 名单 | `--allow`只取该事实；不自行添加作者 |
 
 ## 每次收件
@@ -82,7 +82,8 @@ flowchart LR
 | 加载时 | 存在已确认的`git.issueIntake`事实时运行；失败说明并继续 |
 | 按需 | 用户要求时运行一次 |
 | 定时 | 用户选择宿主调度器，或`headless-cli jobs --repeat 0 --interval 86400` |
-| 同意 | 启用定时任务前取得用户同意；本仓库选择daily |
+| 同意 | 启用定时任务前取得用户同意 |
+| `manual` | 不装定时；只在加载时与用户按需唤醒时收件。本仓库选择`manual` |
 
 ## 限制
 
