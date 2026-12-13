@@ -17,6 +17,7 @@ flowchart LR
 | 实现 | `hosts/pi/compaction-settings.js`设置命令 + `compaction-guard.js`扩展 | `hosts/antigravity/compaction-guard.js`命令钩子 | `hosts/claude-code/compaction-guard.js`命令钩子 |
 | 70%触发 | 按每个模型的上下文窗口写入pi项目设置 | 启动时环境变量`AGY_CLI_AUTO_COMPACT_OVERRIDE=70%` | 项目设置`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:"70"` |
 | 检查时机 | 压缩开始前 | 每次模型调用前的`PreInvocation` | 压缩开始前的`PreCompact` |
+| 强制约定注入 | 每次`before_agent_start` | `SessionStart`；每次压缩后的首次`PreInvocation` | 四类`SessionStart` |
 | 第5次之后 | 第6次压缩被取消 | 第5次压缩所在调用完成；下一次调用前停止，因此不会发生第6次 | 第6次压缩被取消；对话继续，`Stop`再提醒 |
 | 计数来源 | pi session里的`compaction`记录 | 当前`conversationId`的JSONL中`CHECKPOINT`且`status:DONE`或无`status` | 当前记录JSONL中`type:"system"`且`subtype:"compact_boundary"` |
 | 恢复 | `/pm-restore` | `restore --project DIR [--exclude SESSION_ID]` | `restore --project DIR [--exclude SESSION_ID]` |
@@ -32,7 +33,7 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | 宿主 | 检查项 |
 | --- | --- |
 | Claude Code | `trigger70`、`hook.PreCompact`、`hook.Stop`、`hook.SessionStart` |
-| Antigravity CLI | `hook.PreInvocation`、`trigger70` |
+| Antigravity CLI | `hook.PreInvocation`、`hook.SessionStart`、`trigger70` |
 | pi | `extension`、`trigger70` |
 
 | `status` | 含义 |
@@ -47,6 +48,7 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | 输出 | 每个非`ok`项给出`fix.doc`、`fix.command`与`consent:"user"` |
 | 同意 | 先展示修复，用户逐项同意后才安装 |
 | 安装 | 按[启用pi](#启用pi)、[启用Antigravity CLI](#启用antigravity-cli)或[启用Claude Code](#启用claude-code)操作 |
+| 旧配置 | 守卫生成结果变化时会报`different`；须用户同意后按修复命令重新生成并合并，保留其它钩子 |
 
 ## 启用pi
 
@@ -54,7 +56,10 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | --- | --- |
 | 本仓库 | 已有`.pi/extensions/compaction-guard.js`；信任项目后自动加载，已打开的session用`/reload` |
 | 其它项目（由你决定） | 在该项目`.pi/settings.json`加入`"extensions": ["/绝对路径/pm-skill/hosts/pi/compaction-guard.js"]` |
-| 70%触发点 | 用下方命令按模型写`compaction.modelOverrides`；扩展只管次数 |
+| 扩展作用 | 限制压缩次数；每次`before_agent_start`把M1–M25写入固定系统提示节，有强制提示时追加其后；不叠加 |
+| 加载顺序 | pi按此顺序运行扩展：命令行或SDK额外路径、项目设置、项目`.pi/extensions`、用户设置、用户扩展目录、包、内置、内联（SDK） |
+| 强制替换 | 本扩展只能把注入追加进先加载扩展的强制提示；后加载扩展整段替换系统提示时以它为准，注入会丢失 |
+| 70%触发点 | 用下方命令按模型写`compaction.modelOverrides` |
 
 | 设置步骤 | 规则 |
 | --- | --- |
@@ -114,8 +119,10 @@ node /绝对路径/pm-skill/hosts/antigravity/compaction-guard.js hooks --projec
 | 步骤 | 做法 |
 | --- | --- |
 | 1 | 把输出对象的`pm-compaction-limit`键合并进项目`.agents/hooks.json`；已有文件时保留其它键 |
-| 2 | 用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
-| 3 | 停止后新开session，再运行下方`restore`命令读取最新现场 |
+| 2 | 生成配置含`SessionStart`与`PreInvocation`；前者在会话开始注入M1–M25 |
+| 3 | `PreInvocation`发现CHECKPOINT数增加时注入一次；达到上限时终止优先 |
+| 4 | 用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
+| 5 | 停止后新开session，再运行下方`restore`命令读取最新现场 |
 
 ```sh
 node /绝对路径/pm-skill/hosts/antigravity/compaction-guard.js restore --project /绝对路径/项目
@@ -139,7 +146,8 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js hooks --projec
 | --- | --- |
 | 1 | 把输出合并进项目`.claude/settings.local.json`，保留已有`env`键和各事件已有钩子；不要整段覆盖 |
 | 2 | 确认`env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`为`"70"`；`PreCompact`命令保留`onFailure:"block"` |
-| 3 | 新开Claude Code session使项目设置生效 |
+| 3 | `SessionStart.matcher`须为`startup\|resume\|clear\|compact`，四类开始都注入M1–M25 |
+| 4 | 新开Claude Code session使项目设置生效 |
 
 | 达到上限后 | 结果 |
 | --- | --- |
@@ -148,11 +156,13 @@ node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js hooks --projec
 | 自动压缩取消 | 对话继续；本轮结束时`Stop`提醒 |
 | 继续留在原session | 可能耗尽上下文并报错 |
 
-新session的`SessionStart`会在最近24小时内存在其它已达上限现场时提示恢复命令；它不会把摘要或消息正文直接放进上下文。也可手动只读恢复：
+`SessionStart`总会注入M1–M25。`startup`或`clear`遇到最近24小时内其它已达上限现场时，再追加恢复提示；不注入摘要或消息正文。也可手动只读恢复：
 
 ```sh
 node /绝对路径/pm-skill/hosts/claude-code/compaction-guard.js restore --project /绝对路径/项目
 ```
+
+旧配置若仍用`startup|clear`，`host.enforcement-check`会报告`different`。按修复命令重新生成并合并前，须取得用户同意。
 
 ### 停用Claude Code
 

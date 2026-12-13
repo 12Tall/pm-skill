@@ -101,7 +101,7 @@ test("hooks emits mergeable Claude settings with exact event configuration and w
     { type: pre.type, timeout: pre.timeout, onFailure: pre.onFailure },
     { type: "command", timeout: 30, onFailure: "block" },
   );
-  assert.equal(payload.hooks.SessionStart[0].matcher, "startup|clear");
+  assert.equal(payload.hooks.SessionStart[0].matcher, "startup|resume|clear|compact");
   assert.equal(payload.hooks.Stop[0].hooks[0].timeout, 30);
   assert.match(pre.command, new RegExp(realpathSync(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(pre.command, /'hook' '--project'/);
@@ -372,7 +372,7 @@ test("Stop emits empty output below five, resaves at five, and never saves an un
   }
 });
 
-test("SessionStart advertises only a recent qualifying other checkpoint without exposing its content", async (t) => {
+test("SessionStart always injects mandatory rules and only appends a qualifying recovery reference", async (t) => {
   const project = temporaryDirectory(t);
   const saved = await saveSessionCheckpoint({
     cwd: project,
@@ -420,17 +420,20 @@ test("SessionStart advertises only a recent qualifying other checkpoint without 
 
   for (const [source, time] of [
     ["resume", now],
+    ["compact", now],
     ["startup", Date.parse(saved.checkpoint.createdAt) - 1],
     ["clear", Date.parse(saved.checkpoint.createdAt) + 24 * 60 * 60 * 1_000 + 1],
   ]) {
-    const ignored = await run(["hook", "--project", project], {
+    const injected = await run(["hook", "--project", project], {
       stdinText: input(project, "missing", "SessionStart", {
         session_id: "new-session",
         source,
       }),
       now: time,
     });
-    assert.deepEqual(JSON.parse(ignored.stdout), {});
+    const additional = JSON.parse(injected.stdout).hookSpecificOutput.additionalContext;
+    assert.match(additional, /pm-skill强制约定/u);
+    assert.doesNotMatch(additional, /上一个session已达到压缩上限/u);
   }
 });
 

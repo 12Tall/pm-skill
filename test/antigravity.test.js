@@ -134,11 +134,12 @@ test("hook ignores other events and allows fewer than five matching completed ch
     }),
     {},
   );
-  assert.deepEqual(
-    await run(["hook", "--project", project], {
-      stdinText: hookInput("session-a", transcript),
-    }),
-    {},
+  const injected = await run(["hook", "--project", project], {
+    stdinText: hookInput("session-a", transcript),
+  });
+  assert.match(
+    injected.injectSteps[0].systemMessage.systemMessage,
+    /^pm-skill强制约定/u,
   );
   assert.equal(existsSync(join(project, ".pm")), false);
 });
@@ -195,11 +196,12 @@ test("an invalid unterminated tail is ignored, but an invalid complete line fail
   writeJsonl(transcript, [checkpoint("session-a", "one"), "{unfinished"], {
     finalNewline: false,
   });
-  assert.deepEqual(
-    await run(["hook", "--project", project], {
-      stdinText: hookInput("session-a", transcript),
-    }),
-    {},
+  const injected = await run(["hook", "--project", project], {
+    stdinText: hookInput("session-a", transcript),
+  });
+  assert.match(
+    injected.injectSteps[0].systemMessage.systemMessage,
+    /^pm-skill强制约定/u,
   );
 
   writeJsonl(transcript, [checkpoint("session-a", "one"), "not-json"]);

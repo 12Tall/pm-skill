@@ -314,25 +314,32 @@ async function antigravityItems(project, environment, expectation) {
   const hooksPath = join(project, ".agents/hooks.json");
   const loaded = await readJson(hooksPath);
   const hookName = Object.keys(expectation)[0];
-  const event = Object.keys(expectation[hookName])[0];
   const install = antigravityHookFix(project);
-  let hookItem;
-  if (loaded.state === "malformed" || loaded.state === "unreadable") {
-    hookItem = item("hook.PreInvocation", "unknown", hooksPath, `JSON cannot be read from ${hooksPath}`, install);
-  } else {
+  // 按守卫生成的每个事件（PreInvocation 计数与注入、SessionStart 注入）逐项核对。
+  const hookItems = [];
+  for (const event of Object.keys(expectation[hookName])) {
+    const id = `hook.${event}`;
+    if (loaded.state === "malformed" || loaded.state === "unreadable") {
+      hookItems.push(item(id, "unknown", hooksPath, `JSON cannot be read from ${hooksPath}`, install));
+      continue;
+    }
     const key = loaded.value?.[hookName];
     if (key === undefined) {
-      hookItem = item("hook.PreInvocation", "missing", hooksPath, `${hookName} is missing`, install);
-    } else {
-      const hooks = Array.isArray(key?.[event]) ? key[event] : [];
-      let matched = false;
-      for (const hook of hooks) {
-        if (await matchingGuardCommand(hook?.command, "antigravity", project)) matched = true;
-      }
-      hookItem = matched
-        ? item("hook.PreInvocation", "ok", hooksPath, "PreInvocation compaction guard is installed")
-        : item("hook.PreInvocation", "different", hooksPath, `${hookName} does not use the expected guard`, install);
+      hookItems.push(item(id, "missing", hooksPath, `${hookName} is missing`, install));
+      continue;
     }
+    const hooks = Array.isArray(key?.[event]) ? key[event] : [];
+    if (hooks.length === 0) {
+      hookItems.push(item(id, "missing", hooksPath, `${hookName}.${event} is missing`, install));
+      continue;
+    }
+    let matched = false;
+    for (const hook of hooks) {
+      if (await matchingGuardCommand(hook?.command, "antigravity", project)) matched = true;
+    }
+    hookItems.push(matched
+      ? item(id, "ok", hooksPath, `${event} compaction guard is installed`)
+      : item(id, "different", hooksPath, `${hookName}.${event} does not use the expected guard`, install));
   }
 
   const triggerFix = fix("启用antigravity-cli", "AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy");
@@ -342,7 +349,7 @@ async function antigravityItems(project, environment, expectation) {
     : value === undefined
       ? item("trigger70", "unknown", "environment:AGY_CLI_AUTO_COMPACT_OVERRIDE", "launch environment is not persisted in project files", triggerFix)
       : item("trigger70", "different", "environment:AGY_CLI_AUTO_COMPACT_OVERRIDE", "AGY_CLI_AUTO_COMPACT_OVERRIDE is not 70%", triggerFix);
-  return [hookItem, trigger];
+  return [...hookItems, trigger];
 }
 
 function piExtensionFix(project) {
@@ -521,7 +528,7 @@ function unavailableItems(host, project, message) {
       .map((id) => item(id, "unknown", join(project, ".claude/settings.local.json"), detail, install));
   }
   const install = antigravityHookFix(project);
-  return ["hook.PreInvocation", "trigger70"]
+  return ["hook.PreInvocation", "hook.SessionStart", "trigger70"]
     .map((id) => item(id, "unknown", join(project, ".agents/hooks.json"), detail, install));
 }
 

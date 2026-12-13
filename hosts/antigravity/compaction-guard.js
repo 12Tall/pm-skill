@@ -1,6 +1,16 @@
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, realpath, stat } from "node:fs/promises";
-import { resolve } from "node:path";
+import {
+  chmod,
+  lstat,
+  open,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+} from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import {
@@ -11,6 +21,8 @@ import {
   latestSessionCheckpoint,
   saveSessionCheckpoint,
 } from "../../src/session-checkpoint.js";
+import { renderMandatoryInjection } from "../../src/mandatory-rules.js";
+import { ensurePrivateDirectoryTree, stateRoot } from "../../src/state-dir.js";
 
 const HOOK_NAME = "pm-compaction-limit";
 const SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
@@ -132,6 +144,14 @@ function stopDecision(message) {
   };
 }
 
+function injectionDecision() {
+  return {
+    injectSteps: [
+      { systemMessage: { systemMessage: renderMandatoryInjection() } },
+    ],
+  };
+}
+
 function errorText(error) {
   return error instanceof Error && error.message.length > 0
     ? error.message
@@ -241,6 +261,64 @@ async function readCheckpointCount(path, conversationId) {
   return state;
 }
 
+function injectionStatePath(project, conversationId, create) {
+  const projectHash = createHash("sha256").update(project).digest("hex").slice(0, 32);
+  const directory = join(stateRoot(), "mandatory-injections", projectHash);
+  if (create) ensurePrivateDirectoryTree(directory);
+  return join(directory, `${conversationId}.json`);
+}
+
+async function readInjectedCount(project, conversationId) {
+  const path = injectionStatePath(project, conversationId, false);
+  let metadata;
+  try {
+    metadata = await lstat(path);
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size > 1024) {
+    throw new Error("mandatory injection state is invalid");
+  }
+  const value = JSON.parse(await readFile(path, "utf8"));
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).length !== 1 ||
+    !Number.isSafeInteger(value.checkpointCount) ||
+    value.checkpointCount < 0
+  ) {
+    throw new Error("mandatory injection state is invalid");
+  }
+  return value.checkpointCount;
+}
+
+async function writeInjectedCount(project, conversationId, checkpointCount) {
+  const path = injectionStatePath(project, conversationId, true);
+  const existing = await lstat(path).catch((error) => {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  });
+  if (existing !== null && (!existing.isFile() || existing.isSymbolicLink())) {
+    throw new Error("mandatory injection state is invalid");
+  }
+  const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
+  let handle = null;
+  try {
+    handle = await open(temporary, "wx", 0o600);
+    await handle.writeFile(`${JSON.stringify({ checkpointCount })}\n`, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = null;
+    await rename(temporary, path);
+    await chmod(path, 0o600);
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+    await rm(temporary, { force: true }).catch(() => {});
+  }
+}
+
 async function saveHookCheckpoint({ project, input, compactions, reason, summary }) {
   return saveSessionCheckpoint({
     cwd: project,
@@ -277,38 +355,76 @@ async function unknownDecision(error, project, input = null) {
   return stopDecision(`压缩次数读不出来：${reason}。${checkpointText} 请新开session。`);
 }
 
+async function handleSessionStart(project, input) {
+  if (project !== null && validSessionId(input.conversationId)) {
+    let count = 0;
+    try {
+      if (typeof input.transcriptPath === "string" && input.transcriptPath.length > 0) {
+        count = (await readCheckpointCount(input.transcriptPath, input.conversationId)).count;
+      }
+      await writeInjectedCount(project, input.conversationId, count);
+    } catch {
+      // 注入状态写入失败不阻断会话开始。
+    }
+  }
+  return injectionDecision();
+}
+
 async function runHook(options, stdinText) {
   let project = null;
   let input = null;
   try {
-    project = await projectDirectory(options.project);
     input = parseHookInput(stdinText ?? await readStdin());
+    if (input.hookEventName === "SessionStart") {
+      try {
+        project = await projectDirectory(options.project);
+      } catch {
+        // 会话开始必须尽量注入；项目路径只影响外部状态记录。
+      }
+      return handleSessionStart(project, input);
+    }
     if (input.hookEventName !== "PreInvocation") return {};
+
+    project = await projectDirectory(options.project);
     if (!validSessionId(input.conversationId)) {
       throw new Error("conversationId is unavailable");
     }
     const path = transcriptPath(input.transcriptPath);
     const counted = await readCheckpointCount(path, input.conversationId);
     const decision = decideCompaction({ status: "known", count: counted.count });
-    if (decision.action === "allow") return {};
-
-    try {
-      const saved = await saveHookCheckpoint({
-        project,
-        input,
-        compactions: decision.count,
-        reason: "limit",
-        summary: counted.summary,
-      });
-      const command = await restoreCommand(project);
-      return stopDecision(
-        `压缩次数：${decision.count}；上限：${MAX_COMPACTIONS}。现场已保存：${saved.path}。请新开session，并运行恢复命令：${command}`,
-      );
-    } catch (saveError) {
-      return stopDecision(
-        `压缩次数：${decision.count}；上限：${MAX_COMPACTIONS}。现场未保存：${errorText(saveError)}。请新开session。`,
-      );
+    if (decision.action !== "allow") {
+      try {
+        const saved = await saveHookCheckpoint({
+          project,
+          input,
+          compactions: decision.count,
+          reason: "limit",
+          summary: counted.summary,
+        });
+        const command = await restoreCommand(project);
+        return stopDecision(
+          `压缩次数：${decision.count}；上限：${MAX_COMPACTIONS}。现场已保存：${saved.path}。请新开session，并运行恢复命令：${command}`,
+        );
+      } catch (saveError) {
+        return stopDecision(
+          `压缩次数：${decision.count}；上限：${MAX_COMPACTIONS}。现场未保存：${errorText(saveError)}。请新开session。`,
+        );
+      }
     }
+
+    let injectedCount = null;
+    try {
+      injectedCount = await readInjectedCount(project, input.conversationId);
+    } catch {
+      // 损坏或不可读状态按未记录处理；注入本身优先。
+    }
+    if (counted.count <= (injectedCount ?? 0)) return {};
+    try {
+      await writeInjectedCount(project, input.conversationId, counted.count);
+    } catch {
+      // 状态写入失败不阻断本次模型调用。
+    }
+    return injectionDecision();
   } catch (error) {
     return unknownDecision(error, project, input);
   }
@@ -320,18 +436,26 @@ async function hooksPayload(projectValue) {
   }
   const project = await projectDirectory(projectValue);
   const paths = await executablePaths();
+  const command = shellCommand([
+    paths.node,
+    paths.script,
+    "hook",
+    "--project",
+    project,
+  ]);
   return {
     [HOOK_NAME]: {
       PreInvocation: [
         {
           type: "command",
-          command: shellCommand([
-            paths.node,
-            paths.script,
-            "hook",
-            "--project",
-            project,
-          ]),
+          command,
+          timeout: 30,
+        },
+      ],
+      SessionStart: [
+        {
+          type: "command",
+          command,
           timeout: 30,
         },
       ],

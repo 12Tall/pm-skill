@@ -353,7 +353,10 @@ test("hook allows fewer than five completed checkpoints and ignores lookalikes",
     input: JSON.stringify(hookInput(project, transcript)),
   });
   assertSuccessfulProcess(result);
-  assert.deepEqual(parseOnlyJsonLine(result.stdout), {});
+  assert.match(
+    parseOnlyJsonLine(result.stdout).injectSteps[0].systemMessage.systemMessage,
+    /^pm-skill强制约定/u,
+  );
   assert.equal(existsSync(join(project, ".pm")), false);
 });
 

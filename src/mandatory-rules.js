@@ -66,6 +66,10 @@ export function renderMandatoryLines() {
   return lines.join("\n");
 }
 
+export function renderMandatoryInjection() {
+  return `pm-skill强制约定（M1–M25，必须遵守；来源 src/mandatory-rules.js）：\n${renderMandatoryLines()}`;
+}
+
 export function renderMandatoryBlock() {
   return `${MANDATORY_BEGIN}\n## pm-skill强制约定（M1–M25，完全暴露）\n\n${renderMandatoryTable()}\n${MANDATORY_END}\n`;
 }

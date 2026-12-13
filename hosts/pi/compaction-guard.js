@@ -7,11 +7,20 @@ import {
   latestSessionCheckpoint,
   saveSessionCheckpoint,
 } from "../../src/session-checkpoint.js";
+import { renderMandatoryInjection } from "../../src/mandatory-rules.js";
 
+const MANDATORY_SECTION = "pm_skill_mandatory_rules";
 const BASELINE_TYPE = "pm-compaction-baseline";
 const REMINDER_TYPE = "pm-compaction-limit-reminded";
 const STATUS_KEY = "pm-compaction-guard";
 const RESTORE_MESSAGE_TYPE = "pm-session-checkpoint";
+
+function mandatorySystemPrompt(systemPrompt, injection) {
+  const base = typeof systemPrompt === "string"
+    ? systemPrompt.split(injection).join("").trimEnd()
+    : "";
+  return base.length > 0 ? `${base}\n\n${injection}` : injection;
+}
 
 function safeEntries(ctx) {
   try {
@@ -282,6 +291,18 @@ function markReminder(pi, sessionId, reminderSessions) {
 export default function compactionGuard(pi) {
   const baselineProblems = new Map();
   const reminderSessions = new Set();
+
+  pi.on("before_agent_start", (event) => {
+    const injection = renderMandatoryInjection();
+    const options = event?.systemPromptOptions;
+    const sections = options?.sections;
+    if (sections !== null && typeof sections === "object" && !Array.isArray(sections)) {
+      sections[MANDATORY_SECTION] = injection;
+      // 已有强制提示（预置或其它扩展返回了 systemPrompt）时 pi 忽略 sections，须在强制提示里追加。
+      if (options.forceSystemPrompt === undefined) return undefined;
+    }
+    return { systemPrompt: mandatorySystemPrompt(event?.systemPrompt, injection) };
+  });
 
   pi.on("session_start", async (event, ctx) => {
     const entriesBefore = safeEntries(ctx);

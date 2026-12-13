@@ -11,7 +11,8 @@
 | `SKILL.md` | 已实现 | 包含`renderMandatoryBlock()`的逐字结果 |
 | MCP `instructions` | 已实现 | 导航表后附`renderMandatoryLines()` |
 | 项目`AGENTS.md`/`CLAUDE.md` | 已实现 | `rules.agents-block`预览；经同意写入受管区块 |
-| 宿主加载 | T-110c/T-110b待实现 | 钩子注入与加载检查都必须复用`src/mandatory-rules.js` |
+| 宿主钩子注入 | 已实现 | Claude Code四类`SessionStart`；pi每次`before_agent_start`；Antigravity会话开始及压缩后首次调用 |
+| 宿主加载检查 | 已实现 | `host.enforcement-check`按守卫生成配置检查；修复须用户同意 |
 
 ## 受管区块
 
@@ -41,8 +42,8 @@ src/mandatory-rules.js
 ├─ SKILL.md
 ├─ MCP instructions
 ├─ AGENTS.md / CLAUDE.md受管区块
-├─ T-110c宿主钩子（待实现）
-└─ T-110b加载检查（待实现）
+├─ 三宿主钩子注入
+└─ host.enforcement-check加载检查
 ```
 
 只编辑`src/mandatory-rules.js`中的版本和规则。其它渠道由渲染器更新，测试逐字检查同步与长度预算。

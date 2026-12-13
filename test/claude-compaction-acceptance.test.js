@@ -246,7 +246,7 @@ test("hooks prints mergeable Claude settings, writes nothing, and safely quotes 
   const sessionStart = commandHook(settings, "SessionStart");
   assert.equal(preCompact.group.matcher, undefined);
   assert.equal(stop.group.matcher, undefined);
-  assert.equal(sessionStart.group.matcher, "startup|clear");
+  assert.equal(sessionStart.group.matcher, "startup|resume|clear|compact");
   for (const { hook } of [preCompact, stop, sessionStart]) {
     assert.equal(hook.type, "command");
     assert.equal(hook.timeout, 30);
@@ -676,7 +676,7 @@ test("Stop count-read failure exits zero, explains the cause, and does not save"
   assert.equal(existsSync(join(project, ".pm")), false);
 });
 
-test("SessionStart startup and clear expose only a recent other-session recovery reference", (t) => {
+test("SessionStart startup and clear inject rules before a recent recovery reference", (t) => {
   const project = temporaryDirectory(t);
   const previous = writeCheckpoint(project, {
     sessionId: "previous-session",
@@ -709,6 +709,7 @@ test("SessionStart startup and clear expose only a recent other-session recovery
     assert.equal(output?.hookEventName, "SessionStart");
     const context = output?.additionalContext;
     assert.equal(typeof context, "string");
+    assert.match(context, /^pm-skill强制约定/u);
     assert.ok(context.includes(previous.path));
     assert.match(context, /上一个\s*session|previous\s*session/iu);
     assert.match(context, /restore/u);
@@ -719,7 +720,7 @@ test("SessionStart startup and clear expose only a recent other-session recovery
   }
 });
 
-test("SessionStart ignores unsupported sources, under-limit, stale, future, and unreadable checkpoints", (t) => {
+test("SessionStart injects for every source and omits unusable recovery references", (t) => {
   const unsupported = temporaryDirectory(t, "pm-claude-source-");
   writeCheckpoint(unsupported, {
     sessionId: "previous",
@@ -737,7 +738,10 @@ test("SessionStart ignores unsupported sources, under-limit, stale, future, and 
     }),
   });
   assertExited(unsupportedResult, 0);
-  assert.deepEqual(parseOnlyJsonLine(unsupportedResult.stdout), {});
+  assert.match(
+    parseOnlyJsonLine(unsupportedResult.stdout).hookSpecificOutput.additionalContext,
+    /^pm-skill强制约定/u,
+  );
 
   const cases = [
     { name: "under", compactions: LIMIT - 1, createdAt: new Date().toISOString() },
@@ -764,7 +768,9 @@ test("SessionStart ignores unsupported sources, under-limit, stale, future, and 
     });
     assertExited(result, 0);
     assert.equal(result.stderr, "");
-    assert.deepEqual(parseOnlyJsonLine(result.stdout), {}, entry.name);
+    const context = parseOnlyJsonLine(result.stdout).hookSpecificOutput.additionalContext;
+    assert.match(context, /^pm-skill强制约定/u, entry.name);
+    assert.doesNotMatch(context, /上一个session已达到压缩上限/u, entry.name);
   }
 
   const unreadable = temporaryDirectory(t, "pm-claude-unreadable-");
@@ -783,7 +789,10 @@ test("SessionStart ignores unsupported sources, under-limit, stale, future, and 
     }),
   });
   assertExited(unreadableResult, 0);
-  assert.deepEqual(parseOnlyJsonLine(unreadableResult.stdout), {});
+  assert.match(
+    parseOnlyJsonLine(unreadableResult.stdout).hookSpecificOutput.additionalContext,
+    /^pm-skill强制约定/u,
+  );
 });
 
 test("SessionStart treats an untrusted symlink checkpoint as no recovery context", (t) => {
@@ -811,5 +820,8 @@ test("SessionStart treats an untrusted symlink checkpoint as no recovery context
   });
   assertExited(result, 0);
   assert.equal(result.stderr, "");
-  assert.deepEqual(parseOnlyJsonLine(result.stdout), {});
+  assert.match(
+    parseOnlyJsonLine(result.stdout).hookSpecificOutput.additionalContext,
+    /^pm-skill强制约定/u,
+  );
 });
