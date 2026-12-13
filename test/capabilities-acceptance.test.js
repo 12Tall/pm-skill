@@ -236,6 +236,8 @@ test("I8 executable entry files are represented or explicitly exempt", () => {
     "scripts/ci-fs-probe.js",
     "scripts/ci-triage.js",
     "scripts/test-full.js",
+    // 本仓库开发用的测试可移植性检查（npm test 内运行），不是技能能力。
+    "scripts/test-portability.js",
     "scripts/label-rules.js",
   ]);
   const registered = new Set(CAPABILITIES.map((capability) => capability.entry.path));
