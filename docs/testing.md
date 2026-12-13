@@ -12,7 +12,8 @@ flowchart LR
 
 | 命令 | 用途 | 固定文件 |
 | --- | --- | --- |
-| `npm test` | 默认回归 | 10个核心/清单测试 + 入口自测 + 可移植性检查 |
+| `npm test` | 固定回归清单；只用于选择器回退与显式核验 | 10个核心/清单测试 + 入口自测 + 可移植性检查 |
+| `npm run test:affected` | 每任务按改动挑选并运行测试 | 自动选择；可移植性检查必跑 |
 | `node scripts/test-full.js` | 全量：CI同参数套件 + 干净导出跑5个旅程，单一汇总 | 自动发现套件 |
 | `node --test test/*.test.js` | 非支持入口；5个旅程按设计拒绝缺少显式配置 | 不作全量验收 |
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
@@ -48,32 +49,60 @@ flowchart LR
 | └─&nbsp;设置与验收 | 设置合并与安全写入；模拟pi | `test/pi-window-acceptance.test.js` |
 | [压缩上限测试](compaction-limit.md#限制) | pi、Antigravity CLI与Claude Code的次数、现场；真实pi | 七个文件 |
 
-| 改了什么 | 至少运行 |
-| --- | --- |
-| 任何代码 | `npm test` + `test/evolved/` |
-| `README.md`、`docs/project-database.md` | `test/evolved/`（会读取这两个文件） |
-| `src/headless*.js`、`src/run-control.js`、`src/process-freeze.js` | 再加无头与自进化测试 |
-| ├─&nbsp;`src/cgroup-freeze.js`、`src/evolve*.js` | 同上 |
-| └─&nbsp;暂停/控制改动 | 另跑`test/cgroup-freeze*.test.js`、`test/run-control*.test.js` |
-| └─&nbsp;暂停/控制改动续 | 另跑`test/queue-pause*.test.js`与`test/pause-more*.test.js` |
-| `src/kind-store.js`、`src/node-dispatch.js` | 再加`node --test test/node-dispatch.test.js` |
-| `src/kind-suggest.js`、`project-cli.js kind-suggest`、`ProjectStore.kindSuggestions` | 再加`node --test test/kind-suggest.test.js test/kind-suggest-acceptance.test.js` |
-| `src/repo-*.js`、`src/html-cli.js` | 再加仓库视图测试；改页面时用浏览器看一次 |
-| `src/html-*.js`、`src/project-store.js` | 再加HTML视图测试；改页面时用浏览器看一次 |
-| `src/*backup*.js`、`src/project-store.js`、`src/store.js`、`src/workload.js` | 再加备份恢复测试 |
-| `src/gantt-*.js`、`src/html-cli.js` | 再加甘特网页测试 |
-| `src/er-*.js`、`src/html-cli.js` | 再加ER网页测试 |
-| `src/advisor*.js`、`src/headless.js` | 再加Claude顾问测试 |
-| `scripts/nightly.js`、`.github/workflows/nightly.yml` | 再加nightly测试，推送后先`dry_run` |
-| `scripts/install.js`、`src/repo-snapshot.js` | 再加安装测试 |
-| `hosts/pi/compaction-settings.js` | 再加`node --test test/pi-window.test.js test/pi-window-acceptance.test.js` |
-| `src/compaction-policy.js`、`src/session-checkpoint.js`、其它`hosts/`、`.pi/` | 再加压缩上限测试 |
+每任务不再手工维护“改了什么、至少运行什么”的命令表。依赖、路径引用与规则表由选择器统一计算。
 
-三个npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减；旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。
+固定测试npm脚本逐一列出文件，不用目录发现或glob，也不随环境变量增减。按改动选测脚本使用确定性发现。
+旅程与候选测试只能显式运行。入口自测只解析脚本，不递归运行默认集合。
+
+## 按改动挑选测试
+
+```mermaid
+flowchart LR
+  C[Git改动] --> D[依赖图]
+  C --> P[路径字面量]
+  C --> R[规则表]
+  D --> S[测试清单]
+  P --> S
+  R --> S
+  S --> T[必跑可移植性检查]
+  U[未映射改动] --> F[npm test回退清单]
+  F --> S
+```
+
+| 顺序 | 选择规则 |
+| ---: | --- |
+| ① | 改动的`test/**/*.test.js`自身入选。 |
+| ② | 相对静态导入、再导出与字面量动态导入构成反向依赖图；传递依赖改动JS的测试入选。 |
+| ③ | 测试字符串含仓库相对路径，或同一调用依次含各路径段时入选；注释不参与。 |
+| ④ | 脚本内表驱动规则补充文档、登记、强制规则、入口与工作流测试。 |
+
+| 边界 | 行为 |
+| --- | --- |
+| 必跑 | 有任何改动时加入`test/test-portability.test.js`。 |
+| 旅程 | 5个旅程只在其文件自身改动时入选；其余列入`journeysSkipped`。 |
+| 回退 | 非测试改动未被②–④覆盖且不在无需测试清单时，加入`npm test`的固定文件。 |
+| 无改动 | `tests`为空；`--run`退出0。 |
+| 输出 | `base`、`changed`、`tests`、`reasons`、`unmapped`、`journeysSkipped`。 |
+
+```sh
+node scripts/test-affected.js --list
+node scripts/test-affected.js --run
+node scripts/test-affected.js --base origin/main --list
+node scripts/test-affected.js --root /absolute/repository --run
+npm run test:affected
+```
+
+每任务只运行`node scripts/test-affected.js --run`。正式版发布前才运行两版Node全量与CI `standard`。
+
+| 选择器之外的检查 | 做法 |
+| --- | --- |
+| 改了网页：`src/html-*.js`、`src/repo-*.js`、`src/gantt-*.js`、`src/er-*.js` | 用浏览器打开生成的页面看一次 |
+| 改了`scripts/nightly.js`或`.github/workflows/nightly.yml` | 推送后先以`dry_run`手动运行一次nightly |
+可移植性检查属于必跑项，不依赖固定`npm test`是否因回退入选。
 
 ## 本机可移植性检查
 
-`npm test`运行`test/test-portability.test.js`，在任务阶段拦住原本只在CI暴露的问题。
+按改动选测始终加入`test/test-portability.test.js`，在任务阶段拦住原本只在CI暴露的问题。
 
 | 规则 | 检查 | 违规条件 |
 | --- | --- | --- |

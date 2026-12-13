@@ -44,9 +44,40 @@ function decodeLiteral(value) {
     if (index >= body.length) return null;
     const escaped = body[index];
     const simple = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0" };
-    if (Object.hasOwn(simple, escaped)) output += simple[escaped];
-    else if (escaped === quote || escaped === "\\" || escaped === "/") output += escaped;
-    else return null;
+    if (Object.hasOwn(simple, escaped)) {
+      if (escaped === "0" && /[0-9]/u.test(body[index + 1] ?? "")) return null;
+      output += simple[escaped];
+    } else if (escaped === quote || escaped === "\\" || escaped === "/") {
+      output += escaped;
+    } else if (escaped === "x") {
+      const digits = body.slice(index + 1, index + 3);
+      if (!/^[0-9A-Fa-f]{2}$/u.test(digits)) return null;
+      output += String.fromCodePoint(Number.parseInt(digits, 16));
+      index += 2;
+    } else if (escaped === "u") {
+      if (body[index + 1] === "{") {
+        const closing = body.indexOf("}", index + 2);
+        if (closing === -1) return null;
+        const digits = body.slice(index + 2, closing);
+        if (!/^[0-9A-Fa-f]+$/u.test(digits)) return null;
+        const point = Number.parseInt(digits, 16);
+        if (point > 0x10FFFF) return null;
+        output += String.fromCodePoint(point);
+        index = closing;
+      } else {
+        const digits = body.slice(index + 1, index + 5);
+        if (!/^[0-9A-Fa-f]{4}$/u.test(digits)) return null;
+        output += String.fromCodePoint(Number.parseInt(digits, 16));
+        index += 4;
+      }
+    } else if (escaped === "\n") {
+      // 行续接不产生字符。
+    } else if (escaped === "\r") {
+      if (body[index + 1] === "\n") index += 1;
+    } else {
+      // JavaScript 的非转义字符按其自身解码，例如 "\\-"。
+      output += escaped;
+    }
   }
   return output;
 }
@@ -238,6 +269,16 @@ function lexicalScan(text) {
   const result = { code: code.join(""), plain: plain.join(""), literals, commentRanges };
   LEXICAL_CACHE.set(text, result);
   return result;
+}
+
+// 供其它开发脚本复用同一套词法边界；返回副本，避免调用方改动缓存。
+export function scanJavaScriptLexical(text) {
+  const result = lexicalScan(text);
+  return {
+    code: result.code,
+    plain: result.plain,
+    literals: result.literals.map((literal) => ({ ...literal })),
+  };
 }
 
 function findClosing(text, start, open, close) {

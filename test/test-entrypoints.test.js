@@ -56,9 +56,11 @@ test("package metadata is unchanged apart from the frozen scripts", () => {
   });
   assert.deepEqual(Object.keys(scripts).sort(), [
     "test",
+    "test:affected",
     "test:entrypoints",
     "test:journey",
   ]);
+  assert.equal(scripts["test:affected"], "node scripts/test-affected.js --run");
 });
 
 test("default entrypoint is the fixed accepted regression set plus this self-test", () => {

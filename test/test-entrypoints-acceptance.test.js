@@ -110,7 +110,7 @@ function runSyntheticSelection(t, scriptName, expectedFiles, environment = {}) {
   }
 }
 
-test("package exposes only the three frozen literal Node/TAP entrypoints", () => {
+test("package exposes frozen Node/TAP entrypoints and the affected-test entrypoint", () => {
   const { scripts, ...metadata } = packageJson;
   assert.deepEqual(metadata, {
     name: "pm-skill",
@@ -119,7 +119,8 @@ test("package exposes only the three frozen literal Node/TAP entrypoints", () =>
     type: "module",
     engines: { node: ">=22.13.0" },
   });
-  assert.deepEqual(Object.keys(scripts).sort(), ["test", "test:entrypoints", "test:journey"]);
+  assert.deepEqual(Object.keys(scripts).sort(), ["test", "test:affected", "test:entrypoints", "test:journey"]);
+  assert.equal(scripts["test:affected"], "node scripts/test-affected.js --run");
   assert.deepEqual(scriptArgv("test").slice(3), DEFAULT_FILES);
   assert.deepEqual(scriptArgv("test:entrypoints").slice(3), ENTRYPOINT_FILES);
   assert.deepEqual(scriptArgv("test:journey").slice(3), JOURNEY_FILES);
