@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -133,8 +134,10 @@ test("P2 html-dir defaults, renders, and rejects unsafe paths", () => {
 test("P3 preview reports absent content and writes nothing", async () => {
   const repo = repository("preview");
   const result = await releasePages({ repo });
-  assert.equal(result.repo, repo);
-  assert.equal(result.path, join(repo, RELEASE_PAGES_WORKFLOW));
+  // Windows temp paths may use 8.3 short names; the result is the canonical long path.
+  const canonical = realpathSync.native(repo);
+  assert.equal(result.repo, canonical);
+  assert.equal(result.path, join(canonical, RELEASE_PAGES_WORKFLOW));
   assert.equal(result.htmlDir, "progress");
   assert.equal(result.status, "absent");
   assert.equal(result.written, false);
@@ -150,7 +153,9 @@ test("P4 write creates once, recognizes current, and preserves a conflict", asyn
   assert.equal(created.status, "absent");
   assert.equal(created.written, true);
   assert.equal(readFileSync(target, "utf8"), renderReleasePagesWorkflow({ pagesDir: "progress" }));
-  assert.equal(lstatSync(target).mode & 0o777, 0o644);
+  if (process.platform !== "win32") {
+    assert.equal(lstatSync(target).mode & 0o777, 0o644);
+  }
 
   const current = await releasePages({ repo, write: true });
   assert.equal(current.status, "current");

@@ -173,7 +173,7 @@ test("A3 P3 preview reports absent with exact content and creates nothing", (t) 
   const relativeRepo = basename(repo);
   const result = successJson(runGit(["release-pages", "--repo", relativeRepo], { cwd: root }));
   const content = renderReleasePagesWorkflow({ pagesDir: "progress" });
-  const target = join(realpathSync(repo), RELEASE_PAGES_WORKFLOW);
+  const target = join(realpathSync.native(repo), RELEASE_PAGES_WORKFLOW);
 
   assert.deepEqual(Object.keys(result).sort(), [
     "bytes",
@@ -186,7 +186,7 @@ test("A3 P3 preview reports absent with exact content and creates nothing", (t) 
     "written",
   ]);
   assert.deepEqual(result, {
-    repo: realpathSync(repo),
+    repo: realpathSync.native(repo),
     path: target,
     htmlDir: "progress",
     status: "absent",
@@ -216,7 +216,7 @@ test("A4 P4 write is create-only, byte-idempotent, current on rerun, and conflic
     "written",
   ]);
   assert.deepEqual(created, {
-    repo: realpathSync(repo),
+    repo: realpathSync.native(repo),
     path: target,
     htmlDir: "docs/status",
     status: "absent",
@@ -225,7 +225,9 @@ test("A4 P4 write is create-only, byte-idempotent, current on rerun, and conflic
     sha256: createHash("sha256").update(expected).digest("hex"),
   });
   assert.equal(readFileSync(target, "utf8"), expected);
-  assert.equal(statSync(target).mode & 0o777, 0o644);
+  if (process.platform !== "win32") {
+    assert.equal(statSync(target).mode & 0o777, 0o644);
+  }
   const initialBytes = readFileSync(target);
 
   const rerun = successJson(runGit(args));
@@ -355,7 +357,7 @@ test("A6 P6 repo must exist as a directory root with .git, while a .git file is 
   const gitFileRepo = makeRepo(root, "git-file-repo", { gitFile: true });
   const result = successJson(runGit(["release-pages", "--repo", gitFileRepo]));
   assert.equal(result.status, "absent");
-  assert.equal(result.repo, realpathSync(gitFileRepo));
+  assert.equal(result.repo, realpathSync.native(gitFileRepo));
 });
 
 test("A7 P7 CLI help and argument failures are exact, while checks and merge-gate remain stable", () => {
@@ -460,10 +462,10 @@ test("A8 P8 capability registry row is exact and the public role card resolves",
     effectMeaning: "写计划库以外的文件",
     consent: "user",
     consentMeaning: "每次须用户明确同意",
-    run: `node ${join(PROJECT_ROOT, "src", "git-cli.js")} release-pages --repo ROOT [--html-dir DIR] [--write]`,
-    help: `node ${join(PROJECT_ROOT, "src", "git-cli.js")} --help`,
+    run: `node ${PROJECT_ROOT}/src/git-cli.js release-pages --repo ROOT [--html-dir DIR] [--write]`,
+    help: `node ${PROJECT_ROOT}/src/git-cli.js --help`,
     mcp: null,
-    doc: join(PROJECT_ROOT, "docs", "git", "release-pages.md"),
+    doc: `${PROJECT_ROOT}/docs/git/release-pages.md`,
   });
 });
 
