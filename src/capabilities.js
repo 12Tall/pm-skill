@@ -170,6 +170,8 @@ export const CAPABILITIES = Object.freeze([
     "hosts/claude-code/compaction-guard.js", null, null, null, "docs/compaction-limit.md"),
   cap("compaction.guard-antigravity", "dispatch", "Antigravity CLI命令钩子：每session最多5次压缩，保存并恢复现场", "file", "user",
     "hosts/antigravity/compaction-guard.js", null, null, null, "docs/compaction-limit.md"),
+  cap("host.enforcement-check", "dispatch", "加载时只读检查本项目宿主的70%触发与压缩守卫是否已安装；缺失给出修复命令", "read", "none",
+    "src/host-check-cli.js", "check", "--project ROOT --host claude-code|pi|antigravity", null, "docs/compaction-limit.md"),
 
   // review — 验收
   cap("evidence.bind", "review", "把节点证据绑定到提交中的文件，输出待检查后应用的批次", "file", "none",

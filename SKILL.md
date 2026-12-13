@@ -49,8 +49,9 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 3 | `progress-file.show` | 原样展示 |
 | 4 | `skill.check-update` | 有新版问是否更新 |
 | 5 | `git.issue-intake` | 已开启：名单内Issue即用户输入 |
+| 6 | `host.enforcement-check` | 缺失则报告，逐项请用户同意后安装 |
 
-3–5失败则说明原因后继续
+3–6失败则说明原因后继续
 
 <!-- pm-skill:mandatory v1 begin -->
 ## pm-skill强制约定（M1–M25，完全暴露）

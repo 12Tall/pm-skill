@@ -500,7 +500,7 @@ test("A10 I10 registry row, role card, roles CLI, and SKILL step are exact", () 
   // Amended after review (1500-token router budget): the allowlist exception lives in step 5.
   const missingSkillRequirements = [
     "| 5 | `git.issue-intake` | 已开启：名单内Issue即用户输入 |",
-    "3–5失败则说明原因后继续",
+    "3–6失败则说明原因后继续",
   ].filter((required) => !skill.includes(required));
   assert.deepEqual(missingSkillRequirements, []);
 });

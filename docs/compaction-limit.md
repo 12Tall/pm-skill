@@ -21,6 +21,33 @@ flowchart LR
 | 计数来源 | pi session里的`compaction`记录 | 当前`conversationId`的JSONL中`CHECKPOINT`且`status:DONE`或无`status` | 当前记录JSONL中`type:"system"`且`subtype:"compact_boundary"` |
 | 恢复 | `/pm-restore` | `restore --project DIR [--exclude SESSION_ID]` | `restore --project DIR [--exclude SESSION_ID]` |
 
+## 检查是否已启用
+
+每次加载按实际宿主运行一次；命令只读，不调用模型、不访问网络。
+
+```sh
+node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/项目 --host claude-code|pi|antigravity
+```
+
+| 宿主 | 检查项 |
+| --- | --- |
+| Claude Code | `trigger70`、`hook.PreCompact`、`hook.Stop`、`hook.SessionStart` |
+| Antigravity CLI | `hook.PreInvocation`、`trigger70` |
+| pi | `extension`、`trigger70` |
+
+| `status` | 含义 |
+| --- | --- |
+| `ok` | 项目配置与现有守卫期望一致 |
+| `missing` | 没有对应配置 |
+| `different` | 有配置，但值、元数据或路径不同 |
+| `unknown` | 文件损坏、启动环境不可见，或pi模型窗口尚未查询 |
+
+| 修复 | 规则 |
+| --- | --- |
+| 输出 | 每个非`ok`项给出`fix.doc`、`fix.command`与`consent:"user"` |
+| 同意 | 先展示修复，用户逐项同意后才安装 |
+| 安装 | 按[启用pi](#启用pi)、[启用Antigravity CLI](#启用antigravity-cli)或[启用Claude Code](#启用claude-code)操作 |
+
 ## 启用pi
 
 | 项目 | 做法 |

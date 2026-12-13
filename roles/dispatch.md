@@ -142,6 +142,7 @@ PDCA    Plan 定义验收 ─► Do 执行 ─► Check 检查 ─► Act 验收
 
 | 项 | 规则 |
 | --- | --- |
+| 每次加载 | 运行`host.enforcement-check`；缺失项先展示修复，用户同意才安装 |
 | 由谁触发 | 宿主；提示词或SQLite记录不能保证 |
 | 技能记录的阈值 | 0.7（运行配置的声明值，不触发压缩） |
 | pi | 用`compaction-settings.js`按每个模型窗口计算70%触发点；每session ≤ 5次，见[压缩次数上限](../docs/compaction-limit.md#启用pi) |
