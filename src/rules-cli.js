@@ -7,6 +7,7 @@ import {
   readFile,
   realpath,
   rename,
+  link,
   unlink,
 } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -111,7 +112,9 @@ function inspectContent(bytes, block) {
     return { status: "conflict" };
   }
   let end = ends[0] + Buffer.byteLength(MANDATORY_END);
-  if (bytes[end] === 0x0a) end += 1;
+  // The line break after the end marker belongs to the block, in LF and CRLF files alike.
+  if (bytes[end] === 0x0d && bytes[end + 1] === 0x0a) end += 2;
+  else if (bytes[end] === 0x0a) end += 1;
   const existing = bytes.subarray(begins[0], end);
   return {
     status: existing.equals(Buffer.from(block)) ? "current" : "stale",
@@ -141,6 +144,9 @@ function desiredContent(status, existing, inspected, block) {
 }
 
 async function writeAtomic(target, content, expectedStat, expectedBytes) {
+  // Always stage the full content in a temporary file first, so a failed write never
+  // leaves a partial target. An absent target is then published with link(), which is
+  // atomic and fails with EEXIST instead of replacing a file that appeared meanwhile.
   const temporary = resolve(`${target}.tmp-${process.pid}-${randomUUID()}`);
   let handle;
   try {
@@ -149,15 +155,24 @@ async function writeAtomic(target, content, expectedStat, expectedBytes) {
     await handle.sync();
     await handle.close();
     handle = null;
-    if (expectedStat !== null) await chmod(temporary, expectedStat.mode & 0o777);
 
-    const current = await statOrNull(target);
-    let unchanged = expectedStat === null ? current === null :
-      current !== null && !current.isSymbolicLink() && current.isFile() &&
-      current.dev === expectedStat.dev && current.ino === expectedStat.ino;
-    if (unchanged && expectedStat !== null) {
-      unchanged = (await readFile(target)).equals(expectedBytes);
+    if (expectedStat === null) {
+      try {
+        await link(temporary, target);
+      } catch (error) {
+        if (error?.code === "EEXIST") {
+          throw failure("CONFLICT", "the target changed before it could be written");
+        }
+        throw error;
+      }
+      return;
     }
+
+    await chmod(temporary, expectedStat.mode & 0o777);
+    const current = await statOrNull(target);
+    let unchanged = current !== null && !current.isSymbolicLink() && current.isFile() &&
+      current.dev === expectedStat.dev && current.ino === expectedStat.ino;
+    if (unchanged) unchanged = (await readFile(target)).equals(expectedBytes);
     if (!unchanged) throw failure("CONFLICT", "the target changed before it could be written");
     await rename(temporary, target);
   } finally {

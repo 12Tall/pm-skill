@@ -98,6 +98,9 @@ test("S4 router contains all CLI and MCP query steps", () => {
 
 test("S5 only the mandatory managed block adds HTML comments", () => {
   const skill = readFileSync(skillPath, "utf8");
+  // Count every opener and closer, so multi-line or unterminated comments cannot hide text.
+  assert.equal(skill.split("<!--").length - 1, 2);
+  assert.equal(skill.split("-->").length - 1, 2);
   assert.deepEqual(skill.match(/<!--[^\n]*-->/gu), [
     "<!-- pm-skill:mandatory v1 begin -->",
     "<!-- pm-skill:mandatory v1 end -->",

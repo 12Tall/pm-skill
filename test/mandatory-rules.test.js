@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -243,4 +244,21 @@ test("R7 this repository has exactly one current AGENTS.md block", async () => {
   assert.equal(preview.bytes, Buffer.byteLength(renderMandatoryBlock()));
   assert.equal(preview.sha256,
     createHash("sha256").update(renderMandatoryBlock()).digest("hex"));
+});
+
+test("R8 writes stage a temporary file and leave none behind", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "pm-mandatory-staging-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const leftovers = () => readdirSync(root).filter((name) => name.includes(".tmp-"));
+
+  const created = await agentsBlock({ project: root, write: true });
+  assert.equal(created.status, "absent");
+  assert.equal(readFileSync(join(root, "AGENTS.md"), "utf8"), renderMandatoryBlock());
+  assert.deepEqual(leftovers(), []);
+
+  writeFileSync(join(root, "AGENTS.md"), "user text\n");
+  const appended = await agentsBlock({ project: root, write: true });
+  assert.equal(appended.status, "missing");
+  assert.equal(readFileSync(join(root, "AGENTS.md"), "utf8"), `user text\n\n${renderMandatoryBlock()}`);
+  assert.deepEqual(leftovers(), []);
 });
