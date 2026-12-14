@@ -184,12 +184,25 @@ function hasOrderedSegments(values, segments) {
   return false;
 }
 
-function referencesPath(text, changedPath) {
-  const lexical = scanJavaScriptLexical(text);
+function referencesPath(text, changedPath, scanned = null) {
+  const lexical = scanned ?? scanJavaScriptLexical(text);
   if (lexical.literals.some((literal) => typeof literal.value === "string"
     && literal.value.replaceAll("\\", "/").includes(changedPath))) return true;
   const segments = changedPath.split("/");
   return callLiteralGroups(lexical).some((values) => hasOrderedSegments(values, segments));
+}
+
+function closureAnalysis(text) {
+  const lexical = scanJavaScriptLexical(text);
+  return {
+    lexical,
+    imports: importSpecifiers(text),
+    literalDirectories: lexical.literals
+      .map((literal) => typeof literal.value === "string" ? literal.value : null)
+      .filter((value) => value !== null)
+      .map((value) => normalizePath(value).replace(/\/+$/u, () => ""))
+      .filter(Boolean),
+  };
 }
 
 function addReason({ reasons, tests, candidates, skipped, directlyChanged }, test, reason) {
@@ -216,6 +229,82 @@ function validateOptions(options) {
     if (!(value instanceof RegExp)) invalid(`${name}必须是RegExp`);
   }
   return root;
+}
+
+export function dependencyClosure(options) {
+  const root = validateOptions(options);
+  const ignorePattern = options.ignorePattern ?? DEFAULT_IGNORE_PATTERN;
+  if (!Array.isArray(options.tests) || options.tests.some((test) => typeof test !== "string" || test === "")) {
+    invalid("tests必须是字符串数组");
+  }
+
+  assertRepository(root);
+  const files = repositoryFiles(root)
+    .filter((path) => !matches(ignorePattern, path))
+    .filter((path) => existsSync(join(root, ...path.split("/"))));
+  const knownFiles = new Set(files);
+  const directories = new Map();
+  for (const path of files) {
+    let directory = posix.dirname(path);
+    while (directory !== "." && directory !== "/") {
+      const rows = directories.get(directory) ?? [];
+      rows.push(path);
+      directories.set(directory, rows);
+      directory = posix.dirname(directory);
+    }
+  }
+  for (const rows of directories.values()) rows.sort();
+
+  const analyses = new Map();
+  function analysis(path) {
+    if (!analyses.has(path)) {
+      let text = "";
+      try {
+        text = readFileSync(join(root, ...path.split("/")), "utf8");
+      } catch {
+        // 不可读文件仍留在闭包；cacheKey会把其内容哈希记为null。
+      }
+      analyses.set(path, { text, ...closureAnalysis(text) });
+    }
+    return analyses.get(path);
+  }
+
+  // 全局文件按磁盘是否存在判断，不受.gitignore影响（有的项目忽略锁文件，但它仍决定依赖版本）。
+  const globals = [
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+  ].filter((path) => !matches(ignorePattern, path) && existsSync(join(root, path)));
+  const result = new Map();
+  for (const requested of options.tests) {
+    const test = normalizePath(requested);
+    const closure = new Set();
+    const queue = [];
+    function enqueue(path, { force = false } = {}) {
+      if ((!force && !knownFiles.has(path)) || closure.has(path)) return;
+      closure.add(path);
+      queue.push(path);
+    }
+    enqueue(test);
+    for (const path of globals) enqueue(path, { force: true });
+    while (queue.length > 0) {
+      const current = queue.shift();
+      const currentAnalysis = analysis(current);
+      for (const specifier of currentAnalysis.imports) {
+        enqueue(resolveSpecifier(current, specifier, knownFiles));
+      }
+      for (const path of files) {
+        if (path !== current && referencesPath(currentAnalysis.text, path, currentAnalysis.lexical)) enqueue(path);
+      }
+      for (const directory of currentAnalysis.literalDirectories) {
+        for (const path of directories.get(directory) ?? []) enqueue(path);
+      }
+    }
+    result.set(test, [...closure].sort());
+  }
+  return result;
 }
 
 export function planAffectedTests(options) {

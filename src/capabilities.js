@@ -203,8 +203,10 @@ export const CAPABILITIES = Object.freeze([
     "scripts/improvement-preview.js", null, "--input /absolute/input.json --format markdown", null, "docs/improvement-preview.md"),
   cap("test.affected-list", "review", "按git改动挑选Node内置测试器的相关测试（import链、路径引用）；只列出", "read", "none",
     "src/affected-tests-cli.js", null, "--list [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
-  cap("test.affected-run", "review", "挑选后用node --test运行相关测试；未映射改动回退全量", "external", "none",
-    "src/affected-tests-cli.js", null, "--run [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
+  cap("test.affected-run", "review", "挑选后运行相关测试；未映射改动回退全量，--cache复用闭包未变的已通过结果", "external", "none",
+    "src/affected-tests-cli.js", null, "--run [--cache] [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
+  cap("test.cache-clear", "review", "清空本项目在本机的测试结果缓存", "file", "none",
+    "src/affected-tests-cli.js", null, "--clear-cache [--project ROOT]", null, "docs/project-rules.md"),
 
   // report — 视图
   cap("view.tree-table", "report", "计划树Markdown或终端树形表格", "read", "none",
