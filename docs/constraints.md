@@ -81,6 +81,7 @@ flowchart LR
 ## 派工中的使用
 
 派工提示与门禁见[产品约束与测试依据](node-dispatch.md#产品约束与测试依据)。
+跨平台失败的归因、复测、回归与关闭见[失败归因与关闭](platform-check.md#失败归因与关闭)。
 
 ```mermaid
 flowchart LR

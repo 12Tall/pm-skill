@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { platform as hostPlatform, tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { scanJavaScriptLexical } from "./js-lexical.js";
 import { analyzePlatformRisk, parsePlatforms, readPlatformRiskConfig } from "./platform-risk.js";
 
 const DESKTOP_OS = new Set(["ubuntu", "windows", "macos"]);
@@ -180,6 +181,8 @@ export function planPlatformCheck(options, dependencies = {}) {
     base: options.base,
     platforms: Array.isArray(options.platforms) ? options.platforms : parsePlatforms(options.platforms),
     config,
+    // 仅供测试固定本机平台；默认取process.platform。
+    ...(dependencies.processPlatform === undefined ? {} : { processPlatform: dependencies.processPlatform }),
   });
   const branch = currentBranch(execute, project);
   const main = defaultBranch(execute, project);
@@ -381,4 +384,347 @@ export function resultPlatformCheck(options, dependencies = {}) {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+const CLOSE_OS = new Set(["ubuntu", "windows", "macos"]);
+const JS_FILE = /\.(?:[cm]?js|jsx)$/iu;
+const PROSE_FILE = /\.(?:md|markdown|txt|rst|adoc|html?)$/iu;
+const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+
+function requiredText(value, name) {
+  if (typeof value !== "string" || value.trim() === "") invalid(`${name}需要一个值`);
+  return value.trim();
+}
+
+function positiveRevision(value) {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isSafeInteger(number) || number < 1) invalid("--expected-revision须为正整数");
+  return number;
+}
+
+function exactSha(value, name) {
+  if (!SHA_PATTERN.test(String(value ?? ""))) invalid(`${name}须为40位小写SHA`);
+  return String(value);
+}
+
+function oneTest(value) {
+  const tests = parseTests(value);
+  if (tests.length !== 1) invalid("--test只允许一个用例路径");
+  return tests[0];
+}
+
+function desktopOs(value, name = "--platform") {
+  if (!CLOSE_OS.has(value)) invalid(`${name}只允许ubuntu、windows、macos`);
+  return value;
+}
+
+function reviewById(store, id) {
+  const review = store.reviews().find((item) => item.id === id);
+  if (!review) throw failure("NOT_FOUND", "review was not found");
+  return review;
+}
+
+function applyReview(store, expectedRevision, actor, reason, change) {
+  return store.apply({
+    expectedRevision: positiveRevision(expectedRevision),
+    actor: requiredText(actor, "--actor"),
+    reason,
+    changes: [change],
+  });
+}
+
+export function attributePlatformFailure(store, options) {
+  const test = oneTest(options.test);
+  const platform = desktopOs(options.platform);
+  const constraintIds = Array.isArray(options.constraintIds) ? options.constraintIds : [];
+  const applied = applyReview(
+    store,
+    options.expectedRevision,
+    options.actor,
+    "记录跨平台失败归因",
+    {
+      op: "review.add",
+      id: requiredText(options.id, "--id"),
+      nodeId: requiredText(options.node, "--node"),
+      test,
+      assertion: requiredText(options.assertion, "--assertion"),
+      classification: requiredText(options.classification, "--classification"),
+      decision: requiredText(options.decision, "--decision"),
+      platform,
+      failureSha: exactSha(options.failureSha, "--failure-sha"),
+      evidence: options.runUrl === undefined ? "" : requiredText(options.runUrl, "--run-url"),
+      constraintIds,
+    },
+  );
+  return { ...applied, review: reviewById(store, options.id) };
+}
+
+function strictlyPassed(result, test, expectedOs) {
+  return result?.verified === true && result.os === expectedOs && NODE_VERSIONS.every(
+    (node) => result.tests?.[test]?.[node]?.status === "passed",
+  );
+}
+
+function localOs(platform = hostPlatform()) {
+  if (platform === "linux") return "ubuntu";
+  if (platform === "win32") return "windows";
+  if (platform === "darwin") return "macos";
+  return null;
+}
+
+function gitResult(execute, project, args) {
+  const result = execute("git", ["-C", project, ...args], {
+    encoding: "utf8", maxBuffer: 64 * 1024 * 1024, shell: false, windowsHide: true,
+  });
+  if (result?.error?.code === "ENOENT") throw failure("COMMAND_MISSING", "缺少命令：git");
+  if (result?.error) throw failure("COMMAND_FAILED", `git执行失败：${result.error.message}`);
+  return result;
+}
+
+function addedLines(diff) {
+  const rows = [];
+  let file = null;
+  let line = 0;
+  for (const text of String(diff ?? "").split(/\r?\n/u)) {
+    if (text.startsWith("+++ b/")) {
+      file = text.slice(6);
+      continue;
+    }
+    const header = /^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/u.exec(text);
+    if (header) {
+      line = Number(header[1]);
+      continue;
+    }
+    if (text.startsWith("+") && !text.startsWith("+++")) {
+      rows.push({ file, line, text: text.slice(1) });
+      line += 1;
+    } else if (!text.startsWith("-")) {
+      line += 1;
+    }
+  }
+  return rows;
+}
+
+function safeProjectPath(project, value, name) {
+  const full = resolve(project, value);
+  const path = relative(project, full);
+  if (path === "" || path === ".." || path.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)
+    || isAbsolute(path)) invalid(`${name}须位于项目内`);
+  return path.split("\\").join("/");
+}
+
+function showFile(execute, project, sha, path) {
+  const result = gitResult(execute, project, ["show", `${sha}:${path}`]);
+  if (result.status !== 0) return null;
+  return String(result.stdout ?? "");
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.keys(value).toSorted().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function parseJson(text) {
+  if (text === null) return { ok: true, value: undefined };
+  try { return { ok: true, value: JSON.parse(text) }; } catch { return { ok: false, value: undefined }; }
+}
+
+function plainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+// before是否覆盖after：数组只可变少（每个元素被覆盖），对象键集合须相同且逐键覆盖，标量须相等。
+function covers(before, after) {
+  if (Array.isArray(after)) {
+    return Array.isArray(before) && after.every((item) => before.some((old) => covers(old, item)));
+  }
+  if (plainObject(after)) {
+    if (!plainObject(before)) return false;
+    const keys = Object.keys(after).toSorted();
+    const oldKeys = Object.keys(before).toSorted();
+    return keys.length === oldKeys.length && keys.every((key, index) => key === oldKeys[index] && covers(before[key], after[key]));
+  }
+  return canonicalJson(before) === canonicalJson(after);
+}
+
+// 列出after相对before新增或放宽的位置：数组元素按内容（不按下标），删除或缩小已有条目不算新增。
+function widenedEntries(before, after, path = "$", output = []) {
+  if (Array.isArray(after)) {
+    for (const item of after) {
+      if (!(Array.isArray(before) && before.some((old) => covers(old, item)))) output.push(`${path}[]`);
+    }
+  } else if (plainObject(after)) {
+    for (const key of Object.keys(after).toSorted()) {
+      const child = `${path}.${JSON.stringify(key)}`;
+      // 已有键逐层比较；新键无论值是什么（含空对象、空数组）都算新增。
+      if (plainObject(before) && Object.hasOwn(before, key)) widenedEntries(before[key], after[key], child, output);
+      else output.push(child);
+    }
+  } else if (canonicalJson(before) !== canonicalJson(after)) {
+    output.push(path);
+  }
+  return output;
+}
+
+function forbiddenChanges(options, execute, project, review, fixSha) {
+  const reasons = [];
+  const failureSha = exactSha(review.failureSha, "审查failureSha");
+  // 固定前缀与颜色，免得用户配置（diff.noprefix、color.diff等）让解析失效。
+  const diffResult = gitResult(execute, project, [
+    "-c", "color.ui=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+    "--src-prefix=a/", "--dst-prefix=b/", "--unified=0", `${failureSha}..${fixSha}`,
+  ]);
+  if (diffResult.status !== 0) throw failure("COMMAND_FAILED", "无法读取失败到修复的差异");
+  const codeLines = new Map();
+  const codeText = (row) => {
+    if (!JS_FILE.test(row.file ?? "")) return row.text;
+    if (!codeLines.has(row.file)) {
+      const source = showFile(execute, project, fixSha, row.file);
+      codeLines.set(row.file, source === null ? null : scanJavaScriptLexical(source).code.split(/\r?\n/u));
+    }
+    return codeLines.get(row.file)?.[row.line - 1] ?? row.text;
+  };
+  for (const raw of addedLines(diffResult.stdout)) {
+    if (raw.file === null || PROSE_FILE.test(raw.file)) continue;
+    const row = { ...raw, text: codeText(raw) };
+    if (row.file === review.test && /\b(?:test|describe)\.skip\s*\(/u.test(row.text)) {
+      reasons.push(`${row.file}:${row.line} 新增整文件级跳过`);
+    }
+    if (row.file === review.test && /\{[^}]*\bskip\s*:\s*true\b/u.test(row.text)) {
+      reasons.push(`${row.file}:${row.line} 新增文件级skip:true`);
+    }
+    if (row.file === review.test && /\b(?:const|let|var)\s+skip\s*=\s*true\b/u.test(row.text)) {
+      reasons.push(`${row.file}:${row.line} 新增对所有用例生效的skip常量`);
+    }
+    if (/\b(?:retry\s*\(|retries\s*:)/u.test(row.text)) {
+      reasons.push(`${row.file}:${row.line} 新增重试包装`);
+    }
+  }
+
+  const baselineValues = options.baselineFiles?.length > 0
+    ? options.baselineFiles
+    : ["test/fixtures/ci-known-failures.json"];
+  for (const value of baselineValues) {
+    const path = safeProjectPath(project, value, "--baseline-file");
+    // 修复前基线无法解析时视为空：修复后的全部条目都算新增；修复后不存在则无新增，无法解析则拒绝。
+    const before = parseJson(showFile(execute, project, failureSha, path));
+    const after = parseJson(showFile(execute, project, fixSha, path));
+    if (!after.ok) {
+      reasons.push(`${path} 修复后基线无法解析`);
+      continue;
+    }
+    if (after.value === undefined) continue;
+    if (widenedEntries(before.ok ? before.value : undefined, after.value).length > 0) {
+      reasons.push(`${path} 新增已知失败条目`);
+    }
+  }
+  return [...new Set(reasons)];
+}
+
+function remoteVerification(options, dependencies, review, run, os) {
+  const result = (dependencies.resultPlatformCheck ?? resultPlatformCheck)({
+    project: options.project,
+    run,
+    sha: options.fixSha,
+    os,
+    tests: review.test,
+    capabilities: options.capabilities,
+  }, dependencies);
+  return result;
+}
+
+function localRegression(options, dependencies, review, execute, project) {
+  const os = localOs(dependencies.platform?.());
+  if (os === null) return { passed: false, reason: "本机平台不受支持" };
+  if (os === review.platform) return { passed: false, reason: "本机回归平台与原失败平台相同" };
+  const head = gitResult(execute, project, ["rev-parse", "HEAD"]);
+  if (head.status !== 0 || String(head.stdout ?? "").trim() !== options.fixSha) {
+    return { passed: false, reason: "当前检出HEAD不等于修复SHA" };
+  }
+  // 已跟踪文件有未提交改动时，结果不代表修复SHA。
+  const status = gitResult(execute, project, ["status", "--porcelain=v1", "--untracked-files=no"]);
+  if (status.status !== 0) throw failure("COMMAND_FAILED", "无法读取工作树状态");
+  if (String(status.stdout ?? "").trim() !== "") {
+    return { passed: false, reason: "工作树有未提交改动，本机回归不代表修复SHA" };
+  }
+  const result = execute(process.execPath, ["--test", review.test], {
+    cwd: project,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    shell: false,
+    windowsHide: true,
+  });
+  if (result?.error?.code === "ENOENT") throw failure("COMMAND_MISSING", `缺少命令：${process.execPath}`);
+  if (result?.error) throw failure("COMMAND_FAILED", `本机回归执行失败：${result.error.message}`);
+  return {
+    passed: result?.status === 0,
+    reason: result?.status === 0 ? null : `本机回归退出码为${result?.status ?? "未知"}`,
+    os,
+    evidence: `${process.execPath} --test ${review.test}；退出码${result?.status ?? "未知"}`,
+  };
+}
+
+export function closePlatformFailure(store, options, dependencies = {}) {
+  const execute = dependencies.execute ?? defaultExecute;
+  const project = resolve(options.project);
+  const review = reviewById(store, requiredText(options.id, "--id"));
+  if (review.state !== "open") throw failure("INVALID_STATE", "review is already resolved");
+  if (review.platform === null || !CLOSE_OS.has(review.platform)) {
+    throw failure("INVALID_STATE", "review platform is invalid");
+  }
+  oneTest(review.test);
+  const fixSha = exactSha(options.fixSha, "--fix-sha");
+  const reasons = [];
+  const fix = remoteVerification({ ...options, project, fixSha }, dependencies, review, options.fixRun, review.platform);
+  if (!strictlyPassed(fix, review.test, review.platform)) reasons.push("原平台复测未在两个Node版本实际通过");
+
+  let regression = null;
+  if (options.regressionRun !== undefined) {
+    const regressionOs = desktopOs(options.regressionOs, "--regression-os");
+    if (regressionOs === review.platform) reasons.push("回归平台须不同于原失败平台");
+    else {
+      regression = remoteVerification(
+        { ...options, project, fixSha }, dependencies, review, options.regressionRun, regressionOs,
+      );
+      if (!strictlyPassed(regression, review.test, regressionOs)) reasons.push("另一平台回归未在两个Node版本通过");
+    }
+  } else if (options.regressionLocal === true) {
+    regression = localRegression({ ...options, project, fixSha }, dependencies, review, execute, project);
+    if (!regression.passed) reasons.push(regression.reason);
+  } else {
+    reasons.push("缺少另一受支持平台回归");
+  }
+
+  reasons.push(...forbiddenChanges(options, execute, project, review, fixSha));
+  if (reasons.length > 0) return { closed: false, reasons: [...new Set(reasons)] };
+
+  const nodeResults = (result) => NODE_VERSIONS.map((node) => `${node} ${result.tests?.[review.test]?.[node]?.status}`).join("、");
+  const regressionEvidence = options.regressionRun !== undefined
+    ? [
+      `回归平台：${options.regressionOs}`,
+      `回归运行：${regression.url ?? `ID ${options.regressionRun}`}`,
+      `回归结果：${nodeResults(regression)}`,
+    ].join("；")
+    : [`回归平台：${regression.os}（本机）`, `本机回归：${regression.evidence}`].join("；");
+  const evidence = [
+    `失败SHA：${review.failureSha}`,
+    `修复SHA：${fixSha}`,
+    `原平台：${review.platform}`,
+    `用例：${review.test}`,
+    `失败运行：${review.evidence || "未提供"}`,
+    `fix运行：${fix.url ?? `ID ${options.fixRun}`}`,
+    `fix结果：${nodeResults(fix)}`,
+    regressionEvidence,
+  ].join("；");
+  const applied = applyReview(
+    store,
+    options.expectedRevision,
+    options.actor,
+    "关闭跨平台失败审查",
+    { op: "review.update", id: review.id, patch: { state: "resolved", fixSha, evidence } },
+  );
+  return { closed: true, ...applied, review: reviewById(store, review.id) };
 }

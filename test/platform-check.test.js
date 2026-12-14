@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import {
   planPlatformCheck,
@@ -52,16 +53,17 @@ function branchExecutor(branch, main = "main") {
 }
 
 test("C1 plan在默认分支阻断，任务分支列出推送与触发命令", (t) => {
+  // 固定本机为Linux：在Windows runner上windows会是local（CI实测），与本用例要验证的远端路径无关。
   const main = riskRepository(t, "main");
   const blocked = planPlatformCheck({ project: main.directory, base: main.base, platforms: ["windows"] }, {
-    execute: branchExecutor("main"),
+    execute: branchExecutor("main"), processPlatform: "linux",
   });
   assert.equal(blocked.byPlatform.windows.status, "blocked");
   assert.equal(blocked.byPlatform.windows.reason, "定向测试需在任务分支");
 
   git(main.directory, "switch", "-c", "task/platform");
   const planned = planPlatformCheck({ project: main.directory, base: main.base, platforms: ["windows"] }, {
-    execute: branchExecutor("task/platform"),
+    execute: branchExecutor("task/platform"), processPlatform: "linux",
   });
   assert.equal(planned.byPlatform.windows.status, "needs-remote");
   assert.deepEqual(planned.byPlatform.windows.commands, [
@@ -212,7 +214,8 @@ test("C7 platform-reporter统计pass、fail、skip、todo与加载失败", (t) =
   delete env.NODE_TEST_CONTEXT;
   const run = spawnSync(process.execPath, [
     "--test",
-    `--test-reporter=${join(root, "src", "platform-reporter.js")}`,
+    // Windows上绝对路径（D:\\…）不能作模块说明符，须用file URL（CI实测）。
+    `--test-reporter=${pathToFileURL(join(root, "src", "platform-reporter.js")).href}`,
     `--test-reporter-destination=${output}`,
     mixed, broken,
   ], { cwd: root, encoding: "utf8", env });
