@@ -46,6 +46,7 @@ const F = "src/preflight-cli.js";
 const D = "src/delivery-cli.js";
 const U = "src/ux-cli.js";
 const V = "src/html-cli.js";
+const ULOG = "src/usage-cli.js";
 const B = "src/backup-cli.js";
 const T = "src/task-branch-cli.js";
 const I = "scripts/install.js";
@@ -257,11 +258,15 @@ export const CAPABILITIES = Object.freeze([
   cap("progress-file.show", "report", "加载时打印实时进度摘要；不写文件", "read", "none",
     "src/progress-cli.js", "show", "--project ROOT", null, "docs/progress-file.md"),
   cap("usage.summary", "report", "汇总本机MCP调用：按工具、项目、客户端计数与失败", "read", "none",
-    "src/usage-cli.js", "summary", "", null, "docs/monitor.md"),
+    ULOG, "summary", "", null, "docs/monitor.md"),
   cap("usage.calls", "report", "列出最近的MCP调用（已脱敏、截断）", "read", "none",
-    "src/usage-cli.js", "calls", "[--limit N] [--project PATH] [--tool NAME]", null, "docs/monitor.md"),
+    ULOG, "calls", "[--limit N] [--project PATH] [--tool NAME]", null, "docs/monitor.md"),
   cap("usage.runs", "report", "列出最近的无头派工（已脱敏摘要）", "read", "none",
-    "src/usage-cli.js", "runs", "[--limit N] [--kind K] [--source S]", null, "docs/monitor.md"),
+    ULOG, "runs", "[--limit N] [--kind K] [--source S]", null, "docs/monitor.md"),
+  cap("usage.stage-add", "report", "记录阶段耗时、工具次数、令牌、重试、管理开销与会话方式", "file", "none",
+    ULOG, "stage-add", "--project ROOT --stage S --session-mode M [--node ID] [--duration-ms N] [--tool-calls N] [--input-tokens N] [--output-tokens N] [--retries N] [--management-ms N] [--source measured|reported] [--note TEXT]", null, "docs/stage-metrics.md"),
+  cap("usage.stages", "report", "按阶段汇总本机度量；未知值不按零计算", "read", "none",
+    ULOG, "stages", "--project ROOT [--node ID] [--since ISO] [--include-runs] [--accepted-at ISO]", null, "docs/stage-metrics.md"),
   cap("monitor.conversations", "report", "用到本技能的对话轮（读本机Claude Code与pi会话，已脱敏、截断）", "read", "user",
     "src/monitor-cli.js", "conversations", "[--limit N] [--since ISO] [--host claude-code|pi]", null, "docs/monitor.md"),
   cap("monitor.serve", "report", "本机网页预览MCP调用与对话记录（仅127.0.0.1，5秒刷新）", "read", "user",

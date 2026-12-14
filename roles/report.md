@@ -15,6 +15,7 @@
 | [数据库ER网页](../docs/er-view.md)（只读；文件由用户指定） | `src/html-cli.js er` |
 | [剩余天数预测](../docs/forecast.md)（只读；统计估算，不是承诺） | `src/forecast-cli.js forecast` |
 | [本机监视](../docs/monitor.md)：MCP调用记录与用到本技能的对话（只读；仅本机，不上传） | `src/usage-cli.js summary` / `calls`；`src/monitor-cli.js conversations` / `serve` |
+| [阶段度量](../docs/stage-metrics.md)：耗时、工具、令牌、重试、管理开销与会话方式 | `src/usage-cli.js stage-add` / `stages` |
 
 ## 细节文档
 
