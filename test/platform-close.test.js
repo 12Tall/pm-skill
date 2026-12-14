@@ -492,3 +492,77 @@ test("K20 失败运行证据没有用例名（旧reporter）时不接受跳过",
   });
   assert.equal(output.closed, false);
 });
+
+test("K21 有失败运行用例名时以名单为准：改动无关用例的skip行不妨碍关闭", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project, () => writeFileSync(join(project, "test", "example.test.js"), [
+    "import test from 'node:test';",
+    "test('ok', () => {});",
+    "test('目标', () => {});",
+    "test('other', { skip: process.platform === 'win32' && '平台不支持' }, () => {});",
+    "",
+  ].join("\n")));
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") return failureRun(["other"]);
+      return options.run === "101" ? allowedSkipResult(options) : successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, true, JSON.stringify(output.reasons ?? []));
+});
+
+test("K22 有用例名时即使文件严格passed，失败用例被删除或改名也不关闭", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const passedWithout = (options) => {
+    const row = { status: "passed", pass: 1, skipNames: [], passNames: ["ok"], failNames: [], todoNames: [] };
+    return { verified: true, os: options.os, url: "u", tests: { "test/example.test.js": { "22.13.0": row, "26.13.1": row } } };
+  };
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") return failureRun([]);
+      return options.run === "101" ? passedWithout(options) : successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, false);
+});
+
+test("K23 取失败运行出错时按无名单处理（严格passed+新增skip行检查），不抛错", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") throw Object.assign(new Error("gh失败"), { code: "COMMAND_FAILED" });
+      return successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, true, JSON.stringify(output.reasons ?? []));
+});
+
+test("K24 失败只出现在一个Node版本时仍用其名单：删除失败用例不关闭，失败用例通过则关闭", (t) => {
+  const failureOneNode = () => ({
+    verified: false, os: "windows", tests: { "test/example.test.js": {
+      "22.13.0": { status: "failed", fail: 1, skipNames: [], failNames: ["目标"], passNames: ["ok"], todoNames: [] },
+      "26.13.1": { status: "passed", pass: 2, skipNames: [], failNames: [], passNames: ["ok", "目标"], todoNames: [] },
+    } },
+  });
+  const fixRun = (options, passNames) => {
+    const row = { status: "passed", pass: passNames.length, skipNames: [], passNames, failNames: [], todoNames: [] };
+    return { verified: true, os: options.os, url: "u", tests: { "test/example.test.js": { "22.13.0": row, "26.13.1": row } } };
+  };
+  for (const [passNames, closed] of [[["ok"], false], [["ok", "目标"], true]]) {
+    const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+    const fixSha = commitFix(project);
+    const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+      execute: gitAndLocalExecutor(project),
+      resultPlatformCheck: (options) => {
+        if (options.run === "100") return failureOneNode();
+        return options.run === "101" ? fixRun(options, passNames) : successfulRemote(options);
+      },
+    });
+    assert.equal(output.closed, closed, JSON.stringify(passNames));
+  }
+});

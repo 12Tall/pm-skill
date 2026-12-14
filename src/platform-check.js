@@ -478,25 +478,32 @@ function countOf(list, name) {
 
 // 有跳过时，失败运行里每个失败的用例名须在两次运行中都唯一（否则无法区分），且在修复运行中通过；
 // 被跳过的用例（按名计数）不得多于失败运行。这样无论跳过怎样引起，失败用例被跳过都会被发现。
-function failedCasesRan(row, before) {
-  if (!hasNames(row) || !hasNames(before) || before.failNames.length === 0) return false;
+function failedCasesRan(row, before, failing) {
+  if (!hasNames(row) || !hasNames(before) || failing.length === 0) return false;
   const all = (value) => NAME_KEYS.flatMap((key) => value[key]);
   const now = all(row);
   const then = all(before);
-  const failedStillRun = before.failNames.every((name) => countOf(then, name) === 1
+  const failedStillRun = failing.every((name) => countOf(then, name) === 1
     && countOf(now, name) === 1 && row.passNames.includes(name));
   const noNewSkips = row.skipNames.every((name) => countOf(row.skipNames, name) <= countOf(before.skipNames, name));
   return failedStillRun && noNewSkips;
 }
 
-// 原平台须实际跑过：passed；或只有清单允许的跳过、有用例通过，且失败用例确实运行并通过（见failedCasesRan）。
+// 原平台须实际跑过。有失败运行的用例名时：passed或只有允许的跳过且有通过，并且失败用例确实运行并通过
+// （见failedCasesRan，也能发现被删除、改名或标todo）；没有用例名时只接受严格passed。
+// 失败用例名取两个Node版本的并集：只在一个版本失败的用例，在另一版本也须运行并通过。
+function failingNames(failureRows) {
+  return [...new Set(NODE_VERSIONS.flatMap((node) => failureRows.get(node)?.failNames ?? []))];
+}
+
 function strictlyPassed(result, test, expectedOs, failureRows = null) {
+  const failing = failureRows === null ? [] : failingNames(failureRows);
   return result?.verified === true && result.os === expectedOs && NODE_VERSIONS.every((node) => {
     const row = result.tests?.[test]?.[node];
-    if (row?.status === "passed") return true;
-    if (row?.status !== "skipped-allowed" || !(Number(row.pass) > 0)) return false;
-    const before = failureRows?.get(node);
-    return before !== undefined && failedCasesRan(row, before);
+    if (failureRows === null) return row?.status === "passed";
+    const ran = row?.status === "passed" || (row?.status === "skipped-allowed" && Number(row.pass) > 0);
+    const before = failureRows.get(node);
+    return ran && before !== undefined && failedCasesRan(row, before, failing);
   });
 }
 
@@ -619,7 +626,7 @@ function widenedEntries(before, after, path = "$", output = []) {
   return output;
 }
 
-function forbiddenChanges(options, execute, project, review, fixSha) {
+function forbiddenChanges(options, execute, project, review, fixSha, { skipLines = true } = {}) {
   const reasons = [];
   const failureSha = exactSha(review.failureSha, "审查failureSha");
   // 固定前缀与颜色，免得用户配置（diff.noprefix、color.diff等）让解析失效。
@@ -641,7 +648,8 @@ function forbiddenChanges(options, execute, project, review, fixSha) {
     if (raw.file === null || PROSE_FILE.test(raw.file)) continue;
     const row = { ...raw, text: codeText(raw) };
     // 该测试文件里新增或改动任何skip/todo（含整文件、条件跳过、t.skip()）都拒绝。
-    if (row.file === review.test && /\b(?:skip|todo)\b/u.test(row.text)) {
+    // 有用例名证明时不需要（名单已证明失败用例运行并通过）；否则作为兜底。
+    if (skipLines && row.file === review.test && /\b(?:skip|todo)\b/u.test(row.text)) {
       reasons.push(`${row.file}:${row.line} 新增跳过或todo`);
     }
     if (/\b(?:retry\s*\(|retries\s*:)/u.test(row.text)) {
@@ -724,12 +732,21 @@ export function closePlatformFailure(store, options, dependencies = {}) {
   const fixSha = exactSha(options.fixSha, "--fix-sha");
   const reasons = [];
   const fix = remoteVerification({ ...options, project, fixSha }, dependencies, review, options.fixRun, review.platform);
+  // 取失败运行的用例名；出错或旧证据没有名单时按“无名单”处理（更严格），不抛错。
   let failureRows = null;
-  if (NODE_VERSIONS.some((node) => fix?.tests?.[review.test]?.[node]?.status === "skipped-allowed")) {
+  try {
     failureRows = failureRunRows({ ...options, project, fixSha }, dependencies, review);
-    if (failureRows === null) reasons.push("原平台有跳过，但取不到失败运行的用例结果，无法证明失败用例仍在运行");
+  } catch {
+    failureRows = null;
   }
-  if (!strictlyPassed(fix, review.test, review.platform, failureRows)) reasons.push("原平台复测未在两个Node版本实际通过");
+  const named = failureRows !== null && NODE_VERSIONS.every((node) => hasNames(failureRows.get(node)))
+    && failingNames(failureRows).length > 0;
+  if (!named && NODE_VERSIONS.some((node) => fix?.tests?.[review.test]?.[node]?.status === "skipped-allowed")) {
+    reasons.push("原平台有跳过，但取不到失败运行的用例名，无法证明失败用例仍在运行");
+  }
+  if (!strictlyPassed(fix, review.test, review.platform, named ? failureRows : null)) {
+    reasons.push("原平台复测未证明失败用例在两个Node版本实际运行并通过");
+  }
 
   let regression = null;
   if (options.regressionRun !== undefined) {
@@ -748,7 +765,7 @@ export function closePlatformFailure(store, options, dependencies = {}) {
     reasons.push("缺少另一受支持平台回归");
   }
 
-  reasons.push(...forbiddenChanges(options, execute, project, review, fixSha));
+  reasons.push(...forbiddenChanges(options, execute, project, review, fixSha, { skipLines: !named }));
   if (reasons.length > 0) return { closed: false, reasons: [...new Set(reasons)] };
 
   const nodeResults = (result) => NODE_VERSIONS.map((node) => {
