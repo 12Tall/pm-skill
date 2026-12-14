@@ -30,6 +30,7 @@ import { ensureDocumentExtension } from "./document-store.js";
 import { ensureIntakeExtension } from "./intake-store.js";
 import { ensureLabelExtension } from "./label-store.js";
 import { ensureLedgerExtension } from "./ledger.js";
+import { ensureConstraintExtension } from "./constraint-store.js";
 import { sameFileIdentity } from "./file-identity.js";
 import {
   ensurePrivateDirectoryTree,
@@ -633,6 +634,15 @@ function validateLedgerSchema(db) {
   }
 }
 
+function validateConstraintSchema(db) {
+  try {
+    ensureConstraintExtension(db);
+  } catch (error) {
+    if (error?.code === "UNSUPPORTED_SCHEMA_VERSION") throw error;
+    throw invalidBackup("constraint schema is invalid");
+  }
+}
+
 function validateRuntimeSchema(db, names) {
   const runtimeTables = new Map(
     names
@@ -790,6 +800,7 @@ function inspectBackup(path) {
     validateIntakeSchema(db, names);
     validateLabelSchema(db, names);
     validateLedgerSchema(db);
+    validateConstraintSchema(db);
     validateRuntimeSchema(db, names);
   } catch (error) {
     if (OWN_CODES.has(error?.code)) throw error;

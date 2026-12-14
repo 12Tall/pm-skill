@@ -1343,6 +1343,8 @@ test("CLI help, prevalidation, record/records success and failure use strict one
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "constraint",
+    "constraints",
     "dependencies",
     "dependencies --stored",
     "doc",
@@ -1368,7 +1370,9 @@ test("CLI help, prevalidation, record/records success and failure use strict one
     "progress",
     "record",
     "records",
+    "reviews",
     "tree",
+    "verifications",
     "workload",
   ]);
   assert.equal(typeof help.commands.record, "string");

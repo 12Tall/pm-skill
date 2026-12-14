@@ -106,6 +106,22 @@ const COMMANDS = {
     required: ["project"],
     allowed: ["project", "kind", "state", "after", "limit"],
   },
+  constraints: {
+    required: ["project"],
+    allowed: ["project", "status", "node"],
+  },
+  constraint: {
+    required: ["project", "id"],
+    allowed: ["project", "id"],
+  },
+  reviews: {
+    required: ["project"],
+    allowed: ["project", "node", "state"],
+  },
+  verifications: {
+    required: ["project"],
+    allowed: ["project", "constraint", "node"],
+  },
   docs: {
     required: ["project"],
     allowed: ["project", "kind", "node"],
@@ -156,6 +172,10 @@ function helpPayload() {
       labels: "--project ROOT [--label L] [--by agent|user]",
       record: "--project ROOT --id RECORD_ID",
       records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
+      constraints: "--project ROOT [--status proposed|confirmed|retired] [--node ID]",
+      constraint: "--project ROOT --id ID",
+      reviews: "--project ROOT [--node ID] [--state open|resolved]",
+      verifications: "--project ROOT [--constraint ID] [--node ID]",
       docs: "--project ROOT [--kind KIND] [--node ID]",
       doc: "--project ROOT --id ID",
       "doc-check": "--project ROOT",
@@ -593,6 +613,44 @@ function prepare(command, options) {
       return {
         execute: ({ store }) => store.records({ kind, state, afterId, limit }),
       };
+    }
+    case "constraints": {
+      const query = {};
+      if (Object.hasOwn(options, "status")) {
+        query.status = enumValue(
+          options.status,
+          ["proposed", "confirmed", "retired"],
+          "status",
+        );
+      }
+      if (Object.hasOwn(options, "node")) {
+        query.nodeId = idValue(options.node, "node");
+      }
+      return { execute: ({ store }) => store.constraints(query) };
+    }
+    case "constraint": {
+      const id = idValue(options.id, "id");
+      return { execute: ({ store }) => store.constraint(id) };
+    }
+    case "reviews": {
+      const query = {};
+      if (Object.hasOwn(options, "node")) {
+        query.nodeId = idValue(options.node, "node");
+      }
+      if (Object.hasOwn(options, "state")) {
+        query.state = enumValue(options.state, ["open", "resolved"], "state");
+      }
+      return { execute: ({ store }) => store.reviews(query) };
+    }
+    case "verifications": {
+      const query = {};
+      if (Object.hasOwn(options, "constraint")) {
+        query.constraintId = idValue(options.constraint, "constraint");
+      }
+      if (Object.hasOwn(options, "node")) {
+        query.nodeId = idValue(options.node, "node");
+      }
+      return { execute: ({ store }) => store.verifications(query) };
     }
     case "docs": {
       const query = {};

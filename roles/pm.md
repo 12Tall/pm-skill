@@ -14,6 +14,7 @@
 | [需求追踪](../docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
 | [收件处置](../docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
 | [问题/风险台账](../docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
+| [产品约束](../docs/constraints.md)（确认须引用用户输入） | `constraint.add/update`、`project-cli.js constraint/constraints` |
 
 ## 细节文档
 

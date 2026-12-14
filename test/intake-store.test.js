@@ -871,6 +871,8 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "constraint",
+    "constraints",
     "dependencies",
     "dependencies --stored",
     "doc",
@@ -896,7 +898,9 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
     "progress",
     "record",
     "records",
+    "reviews",
     "tree",
+    "verifications",
     "workload",
   ]);
   assert.equal(Object.hasOwn(help.examples, "intake"), false);

@@ -56,6 +56,7 @@ flowchart LR
 | 单条问题/风险 | `node src/project-cli.js record --project /path/to/project --id ISSUE-001` |
 | 问题/风险列表 | `node src/project-cli.js records --project /path/to/project [--kind issue\|risk]` |
 | └─&nbsp;筛选参数 | `[--state open\|closed] [--after ID] [--limit 1..50]` |
+| 产品约束、测试审查与交付核验 | 见[约束数据层](constraints.md) |
 | 依赖顺序 | `node src/project-cli.js dependencies --project /path/to/project --file /path/to/dependency-graph.json` |
 | 下游影响 | `node src/project-cli.js impact --project /path/to/project --file /path/to/dependency-graph.json --changed BUILD,TEST` |
 
@@ -353,6 +354,7 @@ node src/project-cli.js apply --project /path/to/project --file /path/to/project
 | `kind.set` `kind.clear` | [计划节点的任务类型](#计划节点的任务类型) |
 | `doc.add` `doc.update` `doc.remove` | [文档与文件索引](#文档与文件索引) |
 | `ledger.add` `ledger.update` `ledger.close` | [问题/风险台账](ledger.md) |
+| `constraint.*` `review.*` `verification.add` | [约束数据层](constraints.md) |
 
 | 项 | 规则 |
 | --- | --- |

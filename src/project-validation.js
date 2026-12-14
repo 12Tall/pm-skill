@@ -16,6 +16,22 @@ const INTAKE_DISPOSITIONS = new Set(["pending", "accepted", "deferred"]);
 const INPUT_LABELS = new Set(["feature", "bug", "docs", "question", "other"]);
 const LABEL_ACTORS = new Set(["agent", "user"]);
 const LEDGER_KINDS = new Set(["issue", "risk"]);
+const CONSTRAINT_ADD_STATUSES = new Set(["proposed", "confirmed"]);
+const CONSTRAINT_STATUSES = new Set(["proposed", "confirmed", "retired"]);
+const REVIEW_CLASSIFICATIONS = new Set([
+  "implementation-defect",
+  "test-expectation-wrong",
+  "requirement-undecided",
+  "environment",
+]);
+const REVIEW_DECISIONS = new Set([
+  "fix-implementation",
+  "fix-test",
+  "ask-user",
+  "fix-environment",
+]);
+const REVIEW_STATES = new Set(["resolved"]);
+const VERIFICATION_RESULTS = new Set(["pass", "fail", "not-run"]);
 const TASK_KIND_SET = new Set(TASK_KINDS);
 const DOCUMENT_KINDS = new Set([
   "task",
@@ -27,6 +43,7 @@ const DOCUMENT_KINDS = new Set([
 ]);
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,119}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const FORBIDDEN_OWNER_CHARACTERS =
   /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 
@@ -93,6 +110,11 @@ const CHANGE_OPS = Object.freeze([
   "ledger.add",
   "ledger.update",
   "ledger.close",
+  "constraint.add",
+  "constraint.update",
+  "review.add",
+  "review.update",
+  "verification.add",
   "workload.propose",
   "workload.confirm",
   "workload.revoke",
@@ -383,6 +405,107 @@ function ledgerNodeIds(value, name) {
   return idArray(value, name, 100);
 }
 
+function constraintIds(value, name) {
+  return idArray(value, name, 100);
+}
+
+function constraintText(value, name, maximum = 4000, options = {}) {
+  return normalizedText(value, name, maximum, { codePoints: true, ...options });
+}
+
+function nullableConstraintText(value, name) {
+  return value === null ? null : constraintText(value, name);
+}
+
+function nullableSha(value, name) {
+  if (value === null) return null;
+  if (typeof value !== "string" || !SHA_PATTERN.test(value)) {
+    throw invalid(`${name} is invalid`);
+  }
+  return value;
+}
+
+function integer(value, name) {
+  if (!Number.isSafeInteger(value)) {
+    throw invalid(`${name} must be a safe integer`);
+  }
+  return value;
+}
+
+function validReviewDecision(classification, decision) {
+  if (classification === "implementation-defect") return decision === "fix-implementation";
+  if (classification === "environment") return decision === "fix-environment";
+  return decision === "fix-test" || decision === "ask-user";
+}
+
+function validateConstraintPatch(value, name) {
+  plainObject(value, name);
+  exactKeys(value, [], [
+    "title", "rule", "scope", "forbidden", "verification", "status",
+    "confirmedInputId", "nodeIds",
+  ], name);
+  if (Reflect.ownKeys(value).length === 0) throw invalid(`${name} must not be empty`);
+  const result = {};
+  for (const field of ["rule", "scope", "forbidden", "verification"]) {
+    if (Object.hasOwn(value, field)) {
+      result[field] = constraintText(value[field], `${name}.${field}`);
+    }
+  }
+  if (Object.hasOwn(value, "title")) {
+    result.title = constraintText(value.title, `${name}.title`, 200);
+  }
+  if (Object.hasOwn(value, "status")) {
+    result.status = enumValue(value.status, CONSTRAINT_STATUSES, `${name}.status`);
+  }
+  if (Object.hasOwn(value, "confirmedInputId")) {
+    result.confirmedInputId = entityId(value.confirmedInputId, `${name}.confirmedInputId`);
+  }
+  if (Object.hasOwn(value, "nodeIds")) {
+    result.nodeIds = constraintIds(value.nodeIds, `${name}.nodeIds`);
+  }
+  if (result.status !== "confirmed" && Object.hasOwn(result, "confirmedInputId") &&
+      Object.hasOwn(result, "status")) {
+    throw invalid(`${name}.confirmedInputId requires confirmed status`);
+  }
+  return result;
+}
+
+function validateReviewPatch(value, name) {
+  plainObject(value, name);
+  exactKeys(value, [], [
+    "classification", "decision", "state", "fixSha", "evidence", "platform",
+  ], name);
+  if (Reflect.ownKeys(value).length === 0) throw invalid(`${name} must not be empty`);
+  const result = {};
+  if (Object.hasOwn(value, "classification")) {
+    result.classification = enumValue(
+      value.classification,
+      REVIEW_CLASSIFICATIONS,
+      `${name}.classification`,
+    );
+  }
+  if (Object.hasOwn(value, "decision")) {
+    result.decision = enumValue(value.decision, REVIEW_DECISIONS, `${name}.decision`);
+  }
+  if (Object.hasOwn(value, "state")) {
+    result.state = enumValue(value.state, REVIEW_STATES, `${name}.state`);
+  }
+  if (Object.hasOwn(value, "fixSha")) {
+    result.fixSha = nullableSha(value.fixSha, `${name}.fixSha`);
+  }
+  if (Object.hasOwn(value, "evidence")) {
+    result.evidence = constraintText(value.evidence, `${name}.evidence`, 4000, { empty: true });
+  }
+  if (Object.hasOwn(value, "platform")) {
+    result.platform = nullableConstraintText(value.platform, `${name}.platform`);
+  }
+  if (Object.hasOwn(result, "classification") && Object.hasOwn(result, "decision") &&
+      !validReviewDecision(result.classification, result.decision)) {
+    throw invalid(`${name} classification and decision conflict`);
+  }
+  return result;
+}
+
 function validateLedgerPatch(value, name) {
   plainObject(value, name);
   exactKeys(value, [], ["title", "description", "nodeIds"], name);
@@ -648,6 +771,126 @@ function validateChange(value, index) {
         ),
         evidence: normalizedText(value.evidence, `${name}.evidence`, 4000),
       };
+    case "constraint.add": {
+      exactKeys(
+        value,
+        ["op", "id", "title", "rule", "scope", "forbidden", "verification", "status", "sourceInputId"],
+        ["confirmedInputId", "nodeIds"],
+        name,
+      );
+      const status = enumValue(value.status, CONSTRAINT_ADD_STATUSES, `${name}.status`);
+      const hasConfirmation = Object.hasOwn(value, "confirmedInputId");
+      if (hasConfirmation !== (status === "confirmed")) {
+        throw invalid(`${name}.confirmedInputId is invalid for ${name}.status`);
+      }
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        title: constraintText(value.title, `${name}.title`, 200),
+        rule: constraintText(value.rule, `${name}.rule`),
+        scope: constraintText(value.scope, `${name}.scope`),
+        forbidden: constraintText(value.forbidden, `${name}.forbidden`),
+        verification: constraintText(value.verification, `${name}.verification`),
+        status,
+        sourceInputId: entityId(value.sourceInputId, `${name}.sourceInputId`),
+        confirmedInputId: hasConfirmation
+          ? entityId(value.confirmedInputId, `${name}.confirmedInputId`)
+          : null,
+        nodeIds: Object.hasOwn(value, "nodeIds")
+          ? constraintIds(value.nodeIds, `${name}.nodeIds`)
+          : [],
+      };
+    }
+    case "constraint.update":
+      exactKeys(value, ["op", "id", "patch"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        patch: validateConstraintPatch(value.patch, `${name}.patch`),
+      };
+    case "review.add": {
+      exactKeys(
+        value,
+        ["op", "id", "nodeId", "test", "assertion", "classification", "decision"],
+        ["constraintIds", "inputIds", "platform", "failureSha", "evidence"],
+        name,
+      );
+      const classification = enumValue(
+        value.classification,
+        REVIEW_CLASSIFICATIONS,
+        `${name}.classification`,
+      );
+      const decision = enumValue(value.decision, REVIEW_DECISIONS, `${name}.decision`);
+      if (!validReviewDecision(classification, decision)) {
+        throw invalid(`${name} classification and decision conflict`);
+      }
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        nodeId: entityId(value.nodeId, `${name}.nodeId`),
+        test: constraintText(value.test, `${name}.test`),
+        assertion: constraintText(value.assertion, `${name}.assertion`),
+        classification,
+        decision,
+        constraintIds: Object.hasOwn(value, "constraintIds")
+          ? constraintIds(value.constraintIds, `${name}.constraintIds`)
+          : [],
+        inputIds: Object.hasOwn(value, "inputIds")
+          ? constraintIds(value.inputIds, `${name}.inputIds`)
+          : [],
+        platform: Object.hasOwn(value, "platform")
+          ? nullableConstraintText(value.platform, `${name}.platform`)
+          : null,
+        failureSha: Object.hasOwn(value, "failureSha")
+          ? nullableSha(value.failureSha, `${name}.failureSha`)
+          : null,
+        evidence: Object.hasOwn(value, "evidence")
+          ? constraintText(value.evidence, `${name}.evidence`, 4000, { empty: true })
+          : "",
+      };
+    }
+    case "review.update":
+      exactKeys(value, ["op", "id", "patch"], [], name);
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        patch: validateReviewPatch(value.patch, `${name}.patch`),
+      };
+    case "verification.add": {
+      exactKeys(
+        value,
+        ["op", "id", "constraintId", "artifact", "method", "result", "platform", "executor"],
+        ["nodeId", "artifactSha256", "exitCode", "sha", "details"],
+        name,
+      );
+      const result = enumValue(value.result, VERIFICATION_RESULTS, `${name}.result`);
+      const hasDigest = Object.hasOwn(value, "artifactSha256");
+      const hasExitCode = Object.hasOwn(value, "exitCode");
+      if (result === "pass" && (!hasDigest || !hasExitCode)) {
+        throw invalid(`${name} pass requires artifactSha256 and exitCode`);
+      }
+      return {
+        op: value.op,
+        id: entityId(value.id, `${name}.id`),
+        constraintId: entityId(value.constraintId, `${name}.constraintId`),
+        nodeId: Object.hasOwn(value, "nodeId")
+          ? nullableId(value.nodeId, `${name}.nodeId`)
+          : null,
+        artifact: constraintText(value.artifact, `${name}.artifact`),
+        artifactSha256: hasDigest
+          ? sha256(value.artifactSha256, `${name}.artifactSha256`)
+          : null,
+        method: constraintText(value.method, `${name}.method`),
+        exitCode: hasExitCode ? integer(value.exitCode, `${name}.exitCode`) : null,
+        result,
+        platform: constraintText(value.platform, `${name}.platform`),
+        executor: constraintText(value.executor, `${name}.executor`),
+        sha: Object.hasOwn(value, "sha") ? nullableSha(value.sha, `${name}.sha`) : null,
+        details: Object.hasOwn(value, "details")
+          ? constraintText(value.details, `${name}.details`, 4000, { empty: true })
+          : "",
+      };
+    }
     case "workload.propose":
       exactKeys(
         value,

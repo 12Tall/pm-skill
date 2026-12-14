@@ -1338,6 +1338,8 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "constraint",
+    "constraints",
     "dependencies",
     "dependencies --stored",
     "doc",
@@ -1363,7 +1365,9 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
     "progress",
     "record",
     "records",
+    "reviews",
     "tree",
+    "verifications",
     "workload",
   ]);
   assert.deepEqual(help.examples, {

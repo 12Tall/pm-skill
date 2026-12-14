@@ -75,6 +75,14 @@ import {
   readRecord,
   readRecords,
 } from "./ledger.js";
+import {
+  applyConstraintChange,
+  ensureConstraintExtension,
+  readConstraint,
+  readConstraints,
+  readReviews,
+  readVerifications,
+} from "./constraint-store.js";
 
 const SCHEMA_VERSION = 1;
 const MAX_BATCH_CHANGES = 200;
@@ -1041,6 +1049,7 @@ export class ProjectStore {
         ensureIntakeExtension(db);
         ensureLabelExtension(db);
         ensureLedgerExtension(db);
+        ensureConstraintExtension(db);
         const initialized = db
           .prepare("SELECT 1 AS present FROM pm_project_meta WHERE id = 1")
           .get();
@@ -1107,6 +1116,7 @@ export class ProjectStore {
         ensureIntakeExtension(this.#db);
         ensureLabelExtension(this.#db);
         ensureLedgerExtension(this.#db);
+        ensureConstraintExtension(this.#db);
       });
     } catch (error) {
       this.#db.close();
@@ -1140,6 +1150,7 @@ export class ProjectStore {
       let intakeExtensionPresent = ensureIntakeExtension(this.#db);
       let labelExtensionPresent = ensureLabelExtension(this.#db);
       let ledgerExtensionPresent = ensureLedgerExtension(this.#db);
+      let constraintExtensionPresent = ensureConstraintExtension(this.#db);
       const current = this.#db
         .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
         .get();
@@ -1208,6 +1219,17 @@ export class ProjectStore {
             revision,
             ledgerExtensionPresent,
           );
+        } else if (
+          change.op.startsWith("constraint.") ||
+          change.op.startsWith("review.") ||
+          change.op.startsWith("verification.")
+        ) {
+          constraintExtensionPresent = applyConstraintChange(
+            this.#db,
+            change,
+            revision,
+            constraintExtensionPresent,
+          );
         } else {
           applyChange(this.#db, change, revision, index);
         }
@@ -1231,6 +1253,7 @@ export class ProjectStore {
         )
         .run(revision, now);
       if (ledgerExtensionPresent) ensureLedgerExtension(this.#db);
+      if (constraintExtensionPresent) ensureConstraintExtension(this.#db);
       this.#db.prepare(`
         INSERT INTO pm_project_history (
           revision, actor, reason, changes_json, created_at
@@ -1442,6 +1465,74 @@ export class ProjectStore {
       return readRecords(
         this.#db,
         { kind, state, afterId, limit },
+        extensionPresent,
+      );
+    });
+  }
+
+  constraints(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["status", "nodeId"], "constraints options");
+    const status = ledgerFilter(
+      Object.hasOwn(checked, "status") ? checked.status : null,
+      ["proposed", "confirmed", "retired"],
+      "status",
+    );
+    const nodeId = Object.hasOwn(checked, "nodeId") ? checked.nodeId : null;
+    if (nodeId !== null) entityId(nodeId, "nodeId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureConstraintExtension(this.#db);
+      return readConstraints(this.#db, { status, nodeId }, extensionPresent);
+    });
+  }
+
+  constraint(id) {
+    this.#ensureOpen();
+    const checkedId = entityId(id, "id");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureConstraintExtension(this.#db);
+      return readConstraint(this.#db, checkedId, extensionPresent);
+    });
+  }
+
+  reviews(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(options, ["nodeId", "state"], "reviews options");
+    const nodeId = Object.hasOwn(checked, "nodeId") ? checked.nodeId : null;
+    if (nodeId !== null) entityId(nodeId, "nodeId");
+    const state = ledgerFilter(
+      Object.hasOwn(checked, "state") ? checked.state : null,
+      ["open", "resolved"],
+      "state",
+    );
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureConstraintExtension(this.#db);
+      return readReviews(this.#db, { nodeId, state }, extensionPresent);
+    });
+  }
+
+  verifications(options = {}) {
+    this.#ensureOpen();
+    const checked = plainOptions(
+      options,
+      ["constraintId", "nodeId"],
+      "verifications options",
+    );
+    const constraintId = Object.hasOwn(checked, "constraintId")
+      ? checked.constraintId
+      : null;
+    const nodeId = Object.hasOwn(checked, "nodeId") ? checked.nodeId : null;
+    if (constraintId !== null) entityId(constraintId, "constraintId");
+    if (nodeId !== null) entityId(nodeId, "nodeId");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const extensionPresent = ensureConstraintExtension(this.#db);
+      return readVerifications(
+        this.#db,
+        { constraintId, nodeId },
         extensionPresent,
       );
     });

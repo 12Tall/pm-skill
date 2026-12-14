@@ -14,6 +14,7 @@
 | 证据清单声明预检 | `src/evidence-inventory.js`；CLI：`src/preflight-cli.js`（只读一份JSON） |
 | [交接声明预检](../docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（只检查声明，不读声明的真实文件、不批准产品） |
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
+| [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
 
 ## 细节文档
 
