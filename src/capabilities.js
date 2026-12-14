@@ -128,6 +128,10 @@ export const CAPABILITIES = Object.freeze([
     "src/trace-cli.js", "input", "--project ROOT --id ID", null, "docs/trace.md"),
   cap("trace.unused", "pm", "尚未被任何记录引用的输入", "read", "none",
     "src/trace-cli.js", "unused", "--project ROOT [--kind user|observation]", null, "docs/trace.md"),
+  cap("clarify.check", "pm", "把调查结果校验并整理为事实、推测、待决定三张表", "read", "none",
+    "src/clarify-cli.js", "check", "--file JSON|-", null, "docs/clarify.md"),
+  cap("plan.tier-suggest", "pm", "按Git改动规模与风险建议轻量、标准或严格档位；不写计划库", "read", "none",
+    "src/plan-tier-cli.js", "suggest", "--project ROOT [--base REF]", null, "docs/plan-tiers.md"),
 
   // dispatch — 派工
   cap("runtime.defaults", "dispatch", "生成recommended、team或current运行配置候选；不打开数据库", "read", "none",
@@ -220,6 +224,14 @@ export const CAPABILITIES = Object.freeze([
     "src/affected-tests-cli.js", null, "--run [--cache] [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
   cap("test.cache-clear", "review", "清空本项目在本机的测试结果缓存", "file", "none",
     "src/affected-tests-cli.js", null, "--clear-cache [--project ROOT]", null, "docs/project-rules.md"),
+  cap("template.list", "review", "列出本机可跨项目复用的失败场景检查模板", "read", "none",
+    "src/check-templates-cli.js", "list", "", null, "docs/check-templates.md"),
+  cap("template.show", "review", "读取一份失败场景检查模板", "read", "none",
+    "src/check-templates-cli.js", "show", "--id ID", null, "docs/check-templates.md"),
+  cap("template.add", "review", "经用户同意新增已验证的失败场景检查模板", "file", "user",
+    "src/check-templates-cli.js", "add", "--file JSON", null, "docs/check-templates.md"),
+  cap("template.remove", "review", "经用户同意移除指定失败场景检查模板", "file", "user",
+    "src/check-templates-cli.js", "remove", "--id ID", null, "docs/check-templates.md"),
 
   // report — 视图
   cap("view.tree-table", "report", "计划树Markdown或终端树形表格", "read", "none",

@@ -16,10 +16,13 @@
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 | [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
 | [交付核验与三分报告](../docs/delivery.md) | `delivery-cli.js verify` / `report` |
+| [失败场景检查模板](../docs/check-templates.md) | `check-templates-cli.js list` / `show` / `add` / `remove` |
 
 交付前用`delivery.report`，任务完成、验收通过、发布授权三项分开报告，不自动发布。
 
 失败断言先归类再返工；测试预期错误或需求未定时，不改生产代码。
+
+新任务开工前用`template.list`查找可用模板。已验证的失败场景须经用户同意，才可用`template.add`提炼复用。
 
 ## 细节文档
 

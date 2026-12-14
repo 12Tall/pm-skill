@@ -15,6 +15,8 @@
 | [收件处置](../docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
 | [问题/风险台账](../docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
 | [产品约束](../docs/constraints.md)（确认须引用用户输入） | `constraint.add/update`、`project-cli.js constraint/constraints` |
+| [调查后澄清](../docs/clarify.md) | `src/clarify-cli.js check` |
+| [三档计划建议](../docs/plan-tiers.md) | `src/plan-tier-cli.js suggest` |
 
 ## 细节文档
 
@@ -37,6 +39,7 @@ brief+next ─► input.add ─► 找工具 ─► fact.set ─► question.add
 | --- | --- | --- |
 | 恢复 | `brief`、`next`；按需`tree --root`、`input --id`、少量`history` | 默认重读全部；把`truncated`后未列出的当作不存在 |
 | 新请求 | 只读计划库（`info`/`brief`/`next`）后第一步`input.add`，再读其它文件、跑命令或派工 | 先做事，事后补记 |
+| 调查澄清 | 存原话后只读调查现有功能、测试与构建；用`clarify.check`生成三表，只问待决定项 | 把无证据内容写成事实；询问仓库能回答的问题 |
 | 找工具 | 存原话后先找已有MCP（`pm_roles`/`pm_caps`）、技能、函数调用或宿主能力；没有再问用户是否安装、怎么装；最后才写脚本（M10） | 跳过查找直接写脚本；未经同意安装 |
 | 标签 | 保存用户输入时，同批添加`label.set`且`by=agent`；用户可用新原话纠正 | 改写原话；把代理标签当用户决定 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
@@ -45,7 +48,7 @@ brief+next ─► input.add ─► 找工具 ─► fact.set ─► question.add
 | 问题/风险 | 用户提出时先保存原话，再用`ledger.add`登记；关闭前取得真实结论与依据 | 因关联任务完成而自动关闭；自行补写来源、结论或依据 |
 | 定事实 | 见下表 | 把建议当用户决定 |
 | 澄清 | `question.add`；`next`一次问一个；先存回答再`question.answer` | 没有答案就默认确认 |
-| 计划 | 标题、分类、父级、状态、来源、验收、证据、问题 | 把parent当依赖；越过未决问题开工 |
+| 计划 | 先用`plan.tier-suggest`取得建议；用户决定light/standard/strict，再定节点、审查与核验 | 把建议当决定；因任务小而降低数据保护 |
 | 应用 | JSON批次含刚读到的`expectedRevision`、actor、reason；用`apply --file -`从stdin传入，或用MCP `pm_apply` | 手写SQL |
 | 文本记录 | 任务说明、审查/测试报告、现场记录：`doc.add`/`doc.update`（MCP：`pm_doc_write`）存入计划库，`kind`取task/review/checkpoint/report/note | 在`.pm/`下另写Markdown |
 | 核对 | 回读`brief`/局部`tree` | 失败时报告已保存 |
