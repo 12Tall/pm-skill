@@ -14,7 +14,12 @@ function git(cwd, ...args) {
 
 function fixture(t, { platform = "windows" } = {}) {
   const project = mkdtempSync(join(tmpdir(), "platform-close-"));
-  t.after(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
+  let store = null;
+  // 先关库再删目录：Windows不能删除打开的sqlite（CI实测EBUSY）。
+  t.after(() => {
+    store?.close();
+    rmSync(project, { recursive: true, force: true, maxRetries: 5 });
+  });
   mkdirSync(join(project, "test", "fixtures"), { recursive: true });
   writeFileSync(join(project, "package.json"), JSON.stringify({ type: "module" }));
   writeFileSync(join(project, "test", "example.test.js"), "import test from 'node:test';\ntest('ok', () => {});\n");
@@ -26,8 +31,7 @@ function fixture(t, { platform = "windows" } = {}) {
   git(project, "commit", "-m", "failure");
   const failureSha = git(project, "rev-parse", "HEAD");
   ProjectStore.initialize(project, { name: "平台关闭测试", objective: "合成数据" });
-  const store = new ProjectStore(project);
-  t.after(() => store.close());
+  store = new ProjectStore(project);
   store.apply({
     expectedRevision: 1,
     actor: "test",
@@ -163,7 +167,8 @@ test("K3 缺回归或同平台回归不关闭；不同本机平台退出0后关�
       execute: gitAndLocalExecutor(project), platform: () => "linux", resultPlatformCheck: successfulRemote,
     });
     assert.equal(output.closed, true);
-    assert.match(output.review.evidence, new RegExp(`${process.execPath} --test test/example.test.js`, "u"));
+    // execPath在Windows含反斜杠，不能直接拼正则。
+    assert.equal(output.review.evidence.includes(`${process.execPath} --test test/example.test.js`), true);
     assert.match(output.review.evidence, /退出码0/u);
   }
 });

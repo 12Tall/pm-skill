@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -40,7 +41,8 @@ function git(cwd, args) {
 }
 
 function fixture(t) {
-  const base = mkdtempSync(join(tmpdir(), "pm-task-branch-"));
+  // Windows临时目录可能是8.3短名；实现返回长路径，期望值同样取原生真实路径。
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "pm-task-branch-")));
   const project = join(base, "repo");
   mkdirSync(project);
   git(project, ["init", "-b", "master"]);

@@ -33,7 +33,8 @@ function successful(result, message) {
 
 function canonicalExisting(path, message) {
   try {
-    return realpathSync(path);
+    // 原生realpath会展开Windows 8.3短名（如RUNNER~1），与git返回的长路径一致（CI实测）。
+    return realpathSync.native(path);
   } catch {
     throw invalid(message);
   }
@@ -145,7 +146,7 @@ function canonicalDestination(path) {
     missing.unshift(basename(cursor));
     cursor = parent;
   }
-  return resolve(realpathSync(cursor), ...missing);
+  return resolve(realpathSync.native(cursor), ...missing);
 }
 
 function defaultWorktreePath(project, branch) {
@@ -171,7 +172,7 @@ function parseWorktrees(project) {
       throw gitFailed("worktree list is invalid");
     }
     const path = existsSync(worktree.worktree)
-      ? realpathSync(worktree.worktree)
+      ? realpathSync.native(worktree.worktree)
       : resolve(worktree.worktree);
     const prefix = "refs/heads/";
     return {
@@ -229,7 +230,7 @@ export function createTaskBranch({ project, branch, base, path } = {}) {
   if (pathExists(requestedPath)) {
     let existingTarget = null;
     try {
-      existingTarget = realpathSync(requestedPath);
+      existingTarget = realpathSync.native(requestedPath);
     } catch {
       // 悬空符号链接仍属于已存在路径，按冲突处理。
     }
