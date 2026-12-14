@@ -1,0 +1,81 @@
+[← admin角色卡](../roles/admin.md)
+
+# 项目可选规则
+
+## 预设
+
+| ID | 名称 | 事实键 | 标题 | 开启参数 |
+| --- | --- | --- | --- | --- |
+| P1 | `review-rounds` | `rules.reviewRounds` | 审查轮次 | 无 |
+| P2 | `writing-language` | `rules.writingLanguage` | 文档语言 | `language`：1–40码点，无控制字符或换行 |
+| P3 | `affected-tests` | `rules.affectedTests` | 只跑相关测试 | `command`：1–200码点，无控制字符或换行 |
+| P4 | `release-reuse` | `rules.releaseReuse` | 发布复用CI | `workflow`：匹配`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$` |
+
+| 规则正文 |
+| --- |
+| P1 审查轮次 |
+| ├─&nbsp;每个任务推送前由新的独立上下文审查；一轮没有已证实的bug即停，最多3轮 |
+| ├─&nbsp;第1轮看本任务改动与直接调用它的代码；第2、3轮只看上一轮的修复 |
+| ├─&nbsp;已证实=有复现或违反契约；先写失败测试再修复；只剩低级bug时修复后不再审查 |
+| └─&nbsp;第3轮仍有中/高级bug：修复后只复审该修复1次，不通过交用户决定 |
+| P2 文档语言 |
+| ├─&nbsp;文档、代码注释、任务合同、子智能体提示、PR与发布说明、提交信息（含标题）用`{language}` |
+| └─&nbsp;保留feat/fix/docs等提交前缀；用户原话、代码标识符、命令、外部接口字段除外；旧文本不批量改写 |
+| P3 只跑相关测试 |
+| ├─&nbsp;每个任务只在本机当前平台与当前环境跑与改动相关的测试：`{command}` |
+| └─&nbsp;全量测试与多平台兼容只在正式版发布前进行并修正 |
+| P4 发布复用CI |
+| ├─&nbsp;正式版发布前对默认分支上的发布提交跑一次CI工作流`{workflow}`；失败按平台修正后再打标签 |
+| └─&nbsp;发布工作流复用同一提交已全绿的CI结果，不重复测试；没有可复用结果时自行测试 |
+
+## 开启流程
+
+```text
+存用户原话 → rules.project-list → 用户逐条确认 → rules.project-set
+```
+
+| 步骤 | 要求 |
+| --- | --- |
+| 1 | 先把用户原话存为`kind:"user"`输入 |
+| 2 | 运行`project-rules-cli.js list --project ROOT`读取当前状态 |
+| 3 | 向用户逐条展示规则、参数与将写入的事实 |
+| 4 | 每条取得明确同意后，分别运行`enable` |
+| 同意边界 | 默认值、加载技能、已登记MCP都不是同意 |
+
+关闭规则也须逐条明确同意，并运行`disable`。写入须传刚读取的`expected-revision`。
+
+## 事实值与生效条件
+
+| 状态 | JSON字符串 |
+| --- | --- |
+| 开启且无参数 | `{"version":1,"enabled":true}` |
+| 开启且有参数 | `{"version":1,"enabled":true,"language":"中文"}`等 |
+| 关闭 | `{"version":1,"enabled":false}` |
+
+| 条件 | 结果 |
+| --- | --- |
+| 事实不存在 | `off` |
+| 合法关闭值 | `off` |
+| `certainty`不是`confirmed` | `invalid`：`not-confirmed` |
+| JSON、键、版本、类型或参数不合法 | `invalid`：`invalid-value` |
+| 事实存在、已确认、JSON合法且`enabled:true` | `on` |
+
+开启值的键必须恰为`version`、`enabled`及该预设参数。关闭值只能有`version`与`enabled`。
+
+## 注入
+
+核心模块可把已开启规则渲染为行、注入文本或树形表格。
+
+宿主注入与`AGENTS.md`受管区块由T-118实现，当前为计划中。
+
+## P3命令
+
+任意语言项目均可登记自己的测试命令。命令只作为已确认事实保存，不由核心模块解释。
+
+Node内置测试器的通用选择器由T-119实现，当前为计划中。
+
+## P4工作流模板
+
+`workflow`只登记工作流文件名，不创建或修改`.github/`文件。
+
+发布复用CI的工作流模板由T-120实现，当前为计划中。

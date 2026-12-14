@@ -18,6 +18,7 @@
 | 更新或回滚技能目录 | [安装、更新与回滚](../docs/install.md)；提交由用户选定 |
 | 检查正式版更新 | [检查更新](../docs/install.md#检查更新)；无法检查时说明原因并继续；更新仍须用户同意 |
 | 项目强制约定区块 | [强制约定](../docs/mandatory-rules.md)；`rules.agents-block`先预览，用户同意后才`--write` |
+| 项目可选规则 | [项目可选规则](../docs/project-rules.md)；`rules.project-set`须用户逐条明确同意 |
 | 备份或恢复计划数据库 | [备份与恢复](../docs/backup.md)；风险改动前用`backup.create`；`restore --replace`须用户明确同意；绝不手工复制正在使用的`project.sqlite` |
 | 检查或升级数据库结构 | [结构版本升级](../docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 已交付与候选的区别 | [README](../README.md#还不能做什么) |
