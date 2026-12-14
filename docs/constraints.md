@@ -78,6 +78,28 @@ flowchart LR
 | `reviews --project ROOT [--node ID] [--state open\|resolved]` | 审查列表及约束、输入关联 |
 | `verifications --project ROOT [--constraint ID] [--node ID]` | 按创建revision升序的核验列表 |
 
+## 派工中的使用
+
+派工提示与门禁见[产品约束与测试依据](node-dispatch.md#产品约束与测试依据)。
+
+```mermaid
+flowchart LR
+  F["测试或验收失败"] --> A["review.add：记录断言、分类、决定与来源"]
+  A --> D{决定}
+  D -->|fix-implementation| I["派实现返工"]
+  D -->|fix-test| T["只派test/review修正测试"]
+  D -->|fix-environment| E["修复环境"]
+  D -->|ask-user| U["暂停本节点并询问用户"]
+```
+
+| 步骤 | 规则 |
+| --- | --- |
+| 失败 | 先用`review.add`关联需求输入或已确认约束，不直接返工 |
+| 归类 | 区分实现缺陷、测试预期错误、需求未定与环境故障 |
+| 决定 | 按审查决定派工；`ask-user`先取得用户答案 |
+| 冲突 | 测试要求与已确认约束冲突且无依据时，不改生产代码迁就，也不静默放宽测试 |
+| 范围 | 门禁只暂停审查所属节点；其它节点继续 |
+
 ## 示例
 
 ### 约束

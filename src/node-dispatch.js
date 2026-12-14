@@ -1,3 +1,8 @@
+import {
+  ensureConstraintExtension,
+  readConstraints,
+  readReviews,
+} from "./constraint-store.js";
 import { ensureDependencyExtension } from "./dependency-store.js";
 import { ensureKindExtension, readNodeKind } from "./kind-store.js";
 import { validateStoredConfig } from "./runtime-config.js";
@@ -151,7 +156,15 @@ export function appendNodePrompt(basePrompt, extraPrompt) {
   return prompt;
 }
 
+// 约束与审查文本是数据：压成单行（换行显示为“ ↵ ”），使其中的“# …”或“- …”不能形成顶层段落或伪造规则。
+function oneLine(value) {
+  return String(value).split(/\r\n|[\r\n\u0085\u2028\u2029]/u).join(" ↵ ");
+}
+
 export function buildNodePrompt(details, extraPrompt = null) {
+  const constraints = details.constraints ?? [];
+  const pendingConstraints = details.pendingConstraints ?? [];
+  const reviews = details.reviews ?? [];
   const parentLines = details.parents.length === 0
     ? "（无）"
     : details.parents
@@ -160,7 +173,12 @@ export function buildNodePrompt(details, extraPrompt = null) {
             `${index + 1}. [${lengthLabel(title)}]\n${title}`,
         )
         .join("\n");
-  let prompt = [
+  const constraintLines = constraints.length === 0
+    ? "（无已确认约束）"
+    : constraints.map((constraint) =>
+        `- ${constraint.id} ${oneLine(constraint.title)}：${oneLine(constraint.rule)}；范围：${oneLine(constraint.scope)}；禁止：${oneLine(constraint.forbidden)}；验证：${oneLine(constraint.verification)}`
+      ).join("\n");
+  const sections = [
     "# 任务",
     `编号：${details.nodeId}`,
     `标题（${lengthLabel(details.title)}）：`,
@@ -177,14 +195,41 @@ export function buildNodePrompt(details, extraPrompt = null) {
     `[${lengthLabel(details.acceptance)}]`,
     details.acceptance,
     "",
+    "# 产品约束（实现、测试、审查、返工共用）",
+    constraintLines,
+  ];
+  if (pendingConstraints.length > 0) {
+    sections.push(
+      "",
+      "# 待确认约束（不得作为要求或测试依据）",
+      pendingConstraints.map((constraint) =>
+        `- ${constraint.id} ${oneLine(constraint.title)}`
+      ).join("\n"),
+    );
+  }
+  if (reviews.length > 0) {
+    sections.push(
+      "",
+      "# 未决测试依据审查",
+      reviews.map((review) => {
+        const links = [...review.constraintIds, ...review.inputIds];
+        return `- ${review.id} ${oneLine(review.test)}：${oneLine(review.assertion)}；分类：${review.classification}；决定：${review.decision}；关联：${links.length === 0 ? "（无）" : links.join(", ")}`;
+      }).join("\n"),
+    );
+  }
+  sections.push(
+    "",
     "# 固定规则",
     "- 只做这个任务。",
     "- 不修改计划库 `.pm/`。",
     "- 不把任务标为完成。",
     "- 不提交、不推送。",
     "- 做不到或有歧义就停下说明。",
+    "- 测试预期与上面的产品约束冲突或没有依据时，不改生产代码去迁就，也不放宽或删除测试；停下并写明冲突的约束或测试。",
+    "- 不得把“待确认约束”当作要求。",
     "- 最后列出改动的文件、运行过的检查与结果、未完成项。",
-  ].join("\n");
+  );
+  let prompt = sections.join("\n");
   if (extraPrompt !== null) return appendNodePrompt(prompt, extraPrompt);
   if (
     prompt.trim().length === 0 ||
@@ -196,7 +241,7 @@ export function buildNodePrompt(details, extraPrompt = null) {
   return prompt;
 }
 
-function notReadyReasons(db, node) {
+function notReadyReasons(db, node, kind, reviews) {
   const reasons = [];
   if (node.state !== "planned" && node.state !== "in_progress") {
     reasons.push(`state is ${node.state}; expected planned or in_progress`);
@@ -216,6 +261,21 @@ function notReadyReasons(db, node) {
     .map(({ id }) => id);
   if (questions.length > 0) {
     reasons.push(`associated questions are unanswered: ${questions.join(", ")}`);
+  }
+
+  const askUser = reviews
+    .filter(({ decision }) => decision === "ask-user")
+    .map(({ id }) => id);
+  if (askUser.length > 0) {
+    reasons.push(`open reviews require user decision: ${askUser.join(", ")}`);
+  }
+  if (kind !== "test" && kind !== "review") {
+    const fixTest = reviews
+      .filter(({ decision }) => decision === "fix-test")
+      .map(({ id }) => id);
+    if (fixTest.length > 0) {
+      reasons.push(`open reviews require test correction: ${fixTest.join(", ")}`);
+    }
   }
 
   const dependencyPresent = ensureDependencyExtension(db);
@@ -261,7 +321,21 @@ export function readNodeDispatch(db, nodeId, options = {}) {
     );
   }
 
-  const reasons = notReadyReasons(db, node);
+  const constraintPresent = ensureConstraintExtension(db);
+  const applicableConstraints = readConstraints(
+    db,
+    { status: null, nodeId: node.id },
+    constraintPresent,
+  );
+  const constraints = applicableConstraints.filter(({ status }) => status === "confirmed");
+  const pendingConstraints = applicableConstraints.filter(({ status }) => status === "proposed");
+  const reviews = readReviews(
+    db,
+    { nodeId: node.id, state: "open" },
+    constraintPresent,
+  );
+
+  const reasons = notReadyReasons(db, node, kindEntry.kind, reviews);
   if (reasons.length > 0) {
     throw codedError("NODE_NOT_READY", `node is not ready: ${reasons.join("; ")}`);
   }
@@ -285,6 +359,9 @@ export function readNodeDispatch(db, nodeId, options = {}) {
       parents: parentTitles(db, node),
       description: node.description,
       acceptance: node.acceptance,
+      constraints,
+      pendingConstraints,
+      reviews,
     },
     Object.hasOwn(options, "extraPrompt") ? options.extraPrompt : null,
   );
@@ -302,5 +379,7 @@ export function readNodeDispatch(db, nodeId, options = {}) {
     kind: kindEntry.kind,
     prompt,
     selected,
+    constraintIds: constraints.map(({ id }) => id),
+    openReviewIds: reviews.map(({ id }) => id),
   };
 }

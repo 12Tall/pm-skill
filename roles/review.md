@@ -16,6 +16,8 @@
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 | [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
 
+失败断言先归类再返工；测试预期错误或需求未定时，不改生产代码。
+
 ## 细节文档
 
 | 当前任务 | 先读 |
