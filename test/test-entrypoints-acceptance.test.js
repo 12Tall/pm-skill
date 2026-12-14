@@ -114,7 +114,7 @@ test("package exposes frozen Node/TAP entrypoints and the affected-test entrypoi
   const { scripts, ...metadata } = packageJson;
   assert.deepEqual(metadata, {
     name: "pm-skill",
-    version: "0.4.6",
+    version: "0.4.7",
     private: true,
     type: "module",
     engines: { node: ">=22.13.0" },

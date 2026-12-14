@@ -49,7 +49,7 @@ test("package metadata is unchanged apart from the frozen scripts", () => {
   const { scripts, ...metadata } = packageJson;
   assert.deepEqual(metadata, {
     name: "pm-skill",
-    version: "0.4.6",
+    version: "0.4.7",
     private: true,
     type: "module",
     engines: { node: ">=22.13.0" },
