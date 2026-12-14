@@ -109,7 +109,7 @@ test("R2 四个反引号开启的代码块不能被三个反引号的行提前�
   assert.throws(() => addCheckTemplate(input(project, { scenario }), options), (error) => error?.code === "INVALID_ARGUMENT");
 });
 
-test("R3 已存在的宽松权限模板目录在添加后收紧为0700", { skip: process.platform === "win32" }, (t) => {
+test("R3 已存在的宽松权限模板目录在添加后收紧为0700", { skip: process.platform === "win32" && "Windows没有POSIX权限位" }, (t) => {
   const { state, project, options } = fixture(t);
   const directory = join(state, "check-templates");
   mkdirSync(directory, { recursive: true, mode: 0o755 });

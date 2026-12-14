@@ -226,7 +226,7 @@ test("V7 冲突时不写任何文件", async () => {
   );
 });
 
-test("V8 .github为符号链接时拒绝", { skip: process.platform === "win32" }, async () => {
+test("V8 .github为符号链接时拒绝", { skip: process.platform === "win32" && "Windows创建符号链接需要特权" }, async () => {
   const project = await temporaryProject();
   const elsewhere = await temporaryProject("release-reuse-link-");
   await symlink(elsewhere, join(project, ".github"), "dir");
@@ -365,7 +365,7 @@ test("V14 目标在写入时已出现：用link发布不覆盖，报CONFLICT且�
   assert.equal(await readFile(fresh, "utf8"), "template\n");
 });
 
-test("V15 checkout失败也回退自测：checkout可继续、核对步骤输出reused=false、片段不因reuse失败而跳过测试", { skip: process.platform === "win32" }, async () => {
+test("V15 checkout失败也回退自测：checkout可继续、核对步骤输出reused=false、片段不因reuse失败而跳过测试", { skip: process.platform === "win32" && "复用作业固定在ubuntu-latest运行，Windows不执行其run块" }, async () => {
   const project = await temporaryProject();
   const preview = parseSuccess(await cli(templateCli, [
     "template", "--project", project, "--workflow", "ci.yml", "--write",

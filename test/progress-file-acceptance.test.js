@@ -1289,7 +1289,7 @@ test("write rejects .pm targets, symlink targets or parents, non-files, and a sy
 
 test(
   "a failed atomic replacement preserves the original and leaves no temporary file",
-  { skip: process.platform === "win32" },
+  { skip: process.platform === "win32" && "Windows没有POSIX权限位" },
   (t) => {
     const fixture = createProject(t, "pm-progress-atomic-");
     applyChanges(fixture.project, [node("ATOMIC-A", "Atomic write task")]);

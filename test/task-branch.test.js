@@ -408,7 +408,7 @@ test("B14 冲突文件名含非ASCII字符时按原名返回", (t) => {
 
 // —— 第2轮审查（T-122）证实的缺陷 ——
 
-test("B15 POSIX下反斜杠是文件名字符：仓库内“..\\tasks”目录仍算仓库内", { skip: process.platform === "win32" }, (t) => {
+test("B15 POSIX下反斜杠是文件名字符：仓库内“..\\tasks”目录仍算仓库内", { skip: process.platform === "win32" && "Windows文件名不能含反斜杠或引号" }, (t) => {
   const { project } = fixture(t);
   const before = worktreeSnapshot(project);
   errorCode(

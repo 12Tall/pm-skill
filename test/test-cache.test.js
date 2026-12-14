@@ -283,7 +283,7 @@ test("K8 参数互斥、未开启缓存的输出兼容，能力登记完整", (t
 
 // —— 主智能体复核（T-123）证实的缺陷 ——
 
-test("K9 经符号链接路径指定项目时仍能记录与复用（reporter给出真实路径）", { skip: process.platform === "win32" }, (t) => {
+test("K9 经符号链接路径指定项目时仍能记录与复用（reporter给出真实路径）", { skip: process.platform === "win32" && "Windows创建符号链接需要特权" }, (t) => {
   const root = fixture(t, {
     "test/a.test.js": "import test from \"node:test\";\ntest(\"ok\", () => {});\n",
   });

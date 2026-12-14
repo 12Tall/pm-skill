@@ -19,6 +19,46 @@
         "macos": "supported"
       },
       "skipReason": "^守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）$"
+    },
+    {
+      "id": "unprivileged-symlink",
+      "description": "无特权创建符号链接",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^Windows创建符号链接需要特权$"
+    },
+    {
+      "id": "posix-filename-chars",
+      "description": "文件名可含反斜杠与引号",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^(?:POSIX 目录名含反斜杠|Windows文件名不能含反斜杠或引号)$"
+    },
+    {
+      "id": "posix-mode-bits",
+      "description": "POSIX权限位（只读目录、0700）",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^Windows没有POSIX权限位$"
+    },
+    {
+      "id": "release-reuse-job-runner",
+      "description": "发布复用作业（模板固定runs-on: ubuntu-latest、shell: bash）的run块",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^复用作业固定在ubuntu-latest运行，Windows不执行其run块$"
     }
   ]
 }

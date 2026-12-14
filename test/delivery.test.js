@@ -469,7 +469,7 @@ test("V12 普通批次不能直接记录pass（自报不算）；只有执行器
   }
 });
 
-test("V13 检查期间产物被换成内容相同的符号链接→记为fail", { skip: process.platform === "win32" }, (t) => {
+test("V13 检查期间产物被换成内容相同的符号链接→记为fail", { skip: process.platform === "win32" && "Windows创建符号链接需要特权" }, (t) => {
   const { project } = fixture(t);
   const revision = seedVerificationProject(project);
   writeFileSync(join(project, "artifact.txt"), "same");

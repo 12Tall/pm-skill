@@ -133,7 +133,7 @@ test("ensurePrivateDirectoryTree follows symlinked ancestors but rejects a symli
 
 // Added by the main agent after P5b review round 1 (medium): on POSIX a
 // backslash is an ordinary filename character, not a separator.
-test("ensurePrivateDirectoryTree keeps literal backslashes on POSIX", { skip: process.platform === "win32" }, (t) => {
+test("ensurePrivateDirectoryTree keeps literal backslashes on POSIX", { skip: process.platform === "win32" && "Windows文件名不能含反斜杠或引号" }, (t) => {
   const base = mkdtempSync(join(tmpdir(), "state-dir-backslash-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const target = join(base, "a\\b");
@@ -143,7 +143,7 @@ test("ensurePrivateDirectoryTree keeps literal backslashes on POSIX", { skip: pr
 
 // Added by the main agent after P5b review round 2 (medium): the returned
 // path must be the directory that was actually created and checked.
-test("ensurePrivateDirectoryTree returns the directory it ensured", { skip: process.platform === "win32" }, (t) => {
+test("ensurePrivateDirectoryTree returns the directory it ensured", { skip: process.platform === "win32" && "Windows创建符号链接需要特权" }, (t) => {
   const base = mkdtempSync(join(tmpdir(), "state-dir-dotdot-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   mkdirSync(join(base, "real", "child"), { recursive: true });

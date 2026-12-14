@@ -273,7 +273,7 @@ test("P12 纯重命名没有内容改动行，不触发关键词风险", (t) => 
 
 // —— 第2轮审查（T-129）证实的缺陷 ——
 
-test("P13 文件名含引号或反斜杠时git加引号输出，改动行仍归到真实路径", { skip: process.platform === "win32" }, (t) => {
+test("P13 文件名含引号或反斜杠时git加引号输出，改动行仍归到真实路径", { skip: process.platform === "win32" && "Windows文件名不能含反斜杠或引号" }, (t) => {
   const context = fixture(t, { 'src/a"b.js': "export {};\n", "src/c\\d.js": "export {};\n" });
   if (!context) return;
   commit(context.root, 'src/a"b.js', "export {};\nchmodSync(file, 0o755);\n");
@@ -286,7 +286,7 @@ test("P13 文件名含引号或反斜杠时git加引号输出，改动行仍归�
 
 // —— 第3轮审查（T-129）证实的缺陷 ——
 
-test("P14 带引号的路径含BMP以外字符（如emoji）时仍正确还原", { skip: process.platform === "win32" }, (t) => {
+test("P14 带引号的路径含BMP以外字符（如emoji）时仍正确还原", { skip: process.platform === "win32" && "Windows文件名不能含反斜杠或引号" }, (t) => {
   const name = 'src/😀"x.js';
   const context = fixture(t, { [name]: "export {};\n" });
   if (!context) return;

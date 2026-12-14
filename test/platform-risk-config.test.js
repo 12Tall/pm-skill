@@ -66,6 +66,36 @@ test("C2 能力清单格式合法，skipReason只取自对应测试源码的真�
       platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
       reasons: [["test/host-check.test.js", "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）"]],
     },
+    // 以下四项来自Windows定向运行中“无原因跳过”的补充；原因字面量写在各测试的skip选项里。
+    "unprivileged-symlink": {
+      platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
+      reasons: [
+        ["test/delivery.test.js", "Windows创建符号链接需要特权"],
+        ["test/test-cache.test.js", "Windows创建符号链接需要特权"],
+        ["test/release-reuse-generic.test.js", "Windows创建符号链接需要特权"],
+        ["test/state-dir.test.js", "Windows创建符号链接需要特权"],
+      ],
+    },
+    "posix-filename-chars": {
+      platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
+      reasons: [
+        ["test/host-check.test.js", "POSIX 目录名含反斜杠"],
+        ["test/task-branch.test.js", "Windows文件名不能含反斜杠或引号"],
+        ["test/state-dir.test.js", "Windows文件名不能含反斜杠或引号"],
+        ["test/platform-risk.test.js", "Windows文件名不能含反斜杠或引号"],
+      ],
+    },
+    "posix-mode-bits": {
+      platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
+      reasons: [
+        ["test/check-templates.test.js", "Windows没有POSIX权限位"],
+        ["test/progress-file-acceptance.test.js", "Windows没有POSIX权限位"],
+      ],
+    },
+    "release-reuse-job-runner": {
+      platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
+      reasons: [["test/release-reuse-generic.test.js", "复用作业固定在ubuntu-latest运行，Windows不执行其run块"]],
+    },
   };
   for (const feature of parsed.features) {
     assert.equal(typeof feature.id, "string");
