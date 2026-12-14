@@ -15,6 +15,9 @@
 | [交接声明预检](../docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（只检查声明，不读声明的真实文件、不批准产品） |
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 | [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
+| [交付核验与三分报告](../docs/delivery.md) | `delivery-cli.js verify` / `report` |
+
+交付前用`delivery.report`，任务完成、验收通过、发布授权三项分开报告，不自动发布。
 
 失败断言先归类再返工；测试预期错误或需求未定时，不改生产代码。
 

@@ -43,6 +43,7 @@ const P = "src/project-cli.js";
 const R = "src/cli.js";
 const H = "src/headless-cli.js";
 const F = "src/preflight-cli.js";
+const D = "src/delivery-cli.js";
 const U = "src/ux-cli.js";
 const V = "src/html-cli.js";
 const B = "src/backup-cli.js";
@@ -209,6 +210,10 @@ export const CAPABILITIES = Object.freeze([
     P, "reviews", "--project ROOT [--node ID] [--state open|resolved]", null, "docs/constraints.md"),
   cap("verification.list", "review", "列出交付核验记录", "read", "none",
     P, "verifications", "--project ROOT [--constraint ID] [--node ID]", null, "docs/constraints.md"),
+  cap("delivery.verify", "review", "获授权后实际运行检查命令核验产物，记录摘要、方法、退出码与结果", "external", "user",
+    D, "verify", "--project ROOT --constraint ID --artifact PATH --platform NAME --executor NAME --expected-revision N --actor NAME [--node ID] [--sha SHA] [--timeout SECONDS] -- <命令> [参数...]", null, "docs/delivery.md"),
+  cap("delivery.report", "review", "分开报告任务完成、验收通过与发布授权；列阻断原因与复验方法", "read", "none",
+    D, "report", "--project ROOT --root NODE [--release-input ID]", null, "docs/delivery.md"),
   cap("test.affected-list", "review", "按git改动挑选Node内置测试器的相关测试（import链、路径引用）；只列出", "read", "none",
     "src/affected-tests-cli.js", null, "--list [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
   cap("test.affected-run", "review", "挑选后运行相关测试；未映射改动回退全量，--cache复用闭包未变的已通过结果", "external", "none",

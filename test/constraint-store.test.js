@@ -294,11 +294,14 @@ test("S7 pass证据门禁且核验只追加", (t) => {
     ]) {
       assert.throws(() => apply(store, [change]), expectCode("INVALID_ARGUMENT"));
     }
-    apply(store, [verification("V-PASS", {
+    const passing = verification("V-PASS", {
       result: "pass",
       artifactSha256: "a".repeat(64),
       exitCode: 0,
-    })]);
+    });
+    // 普通批次不能记pass（自报不算），只有执行器通道（delivery.verify）可以。
+    assert.throws(() => apply(store, [passing]), expectCode("INVALID_STATE"));
+    store.apply(batch(store, [passing]), { trustedVerification: true });
     assert.equal(store.verifications().length, 1);
     assert.throws(
       () => apply(store, [{ op: "verification.update", id: "V-PASS", patch: {} }]),

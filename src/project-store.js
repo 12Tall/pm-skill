@@ -1137,7 +1137,8 @@ export class ProjectStore {
     });
   }
 
-  apply(batch) {
+  // options.trustedVerification只供执行器内部调用（delivery.verify）；CLI与MCP的apply不传。
+  apply(batch, options = {}) {
     this.#ensureOpen();
     const checked = validateBatch(batch);
     return transaction(this.#db, () => {
@@ -1229,6 +1230,7 @@ export class ProjectStore {
             change,
             revision,
             constraintExtensionPresent,
+            { trustedVerification: options?.trustedVerification === true },
           );
         } else {
           applyChange(this.#db, change, revision, index);

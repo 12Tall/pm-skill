@@ -50,7 +50,7 @@ flowchart LR
 | 环境问题 | `environment`配`fix-environment` |
 | 测试预期错误 / 需求未定 | 只配`fix-test`或`ask-user` |
 | 解决审查 | `state=resolved`时`evidence`须非空；之后只能补证据 |
-| 通过核验 | `result=pass`须有SHA-256摘要与整数退出码 |
+| 通过核验 | `result=pass`须有SHA-256摘要与整数退出码，且只能由[`delivery.verify`](delivery.md)实际运行后记录；普通批次（`plan.apply`）记pass→`INVALID_STATE` |
 | 核验生命周期 | 只追加；没有update或delete op |
 
 `constraint.update.patch`可含：
@@ -114,7 +114,7 @@ flowchart LR
 {"op":"review.add","id":"R-WRONG-EXPECTATION","nodeId":"TEST","test":"取消场景测试","assertion":"取消后必须删除用户原文件","classification":"test-expectation-wrong","decision":"fix-test","constraintIds":["C-PRESERVE-FILES"],"inputIds":["U-RULE"],"evidence":"断言与已确认约束相反"}
 ```
 
-### 带摘要的通过核验
+### 带摘要的通过核验（由`delivery.verify`写入，普通批次不能提交）
 
 ```json
 {"op":"verification.add","id":"V-LINUX-1","constraintId":"C-PRESERVE-FILES","nodeId":"DELIVERY","artifact":"test-output.txt","artifactSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","method":"node --test test/delivery.test.js","exitCode":0,"result":"pass","platform":"linux-x64","executor":"local-node","details":"取消与失败场景均通过"}

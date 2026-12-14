@@ -481,7 +481,7 @@ function addReviewLinks(db, reviewId, kind, ids) {
   ids.forEach((id, index) => insert.run(reviewId, kind, id, index));
 }
 
-export function applyConstraintChange(db, change, revision, extensionPresent) {
+export function applyConstraintChange(db, change, revision, extensionPresent, context = {}) {
   if (!extensionPresent) {
     createExtension(db);
     extensionPresent = true;
@@ -609,6 +609,10 @@ export function applyConstraintChange(db, change, revision, extensionPresent) {
     return extensionPresent;
   }
   if (change.op === "verification.add") {
+    // 自报不算：pass只能由执行器通道（delivery.verify实际运行后）记录；普通批次只能记fail或not-run。
+    if (change.result === "pass" && context.trustedVerification !== true) {
+      throw codedError("INVALID_STATE", "pass verifications can only be recorded by delivery.verify");
+    }
     if (db.prepare(`SELECT 1 AS present FROM ${TABLES.verifications} WHERE id = ?`).get(change.id)) {
       throw codedError("CONFLICT", "verification id already exists");
     }
