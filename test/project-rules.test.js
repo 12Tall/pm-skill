@@ -54,7 +54,7 @@ function expectInvalid(operation) {
   assert.throws(operation, { code: "INVALID_ARGUMENT" });
 }
 
-test("R1 五项预设固定、顺序正确且正文单行不超过120码点", () => {
+test("R1 六项预设固定、顺序正确且正文单行不超过120码点", () => {
   assert.equal(PROJECT_RULES_VERSION, 1);
   assert.deepEqual(PROJECT_RULES.map(({ id, name, key, title, params }) => ({
     id, name, key, title, params: [...params],
@@ -64,6 +64,13 @@ test("R1 五项预设固定、顺序正确且正文单行不超过120码点", ()
     { id: "P3", name: "affected-tests", key: "rules.affectedTests", title: "只跑相关测试", params: ["command"] },
     { id: "P4", name: "release-reuse", key: "rules.releaseReuse", title: "发布复用CI", params: ["workflow"] },
     { id: "P5", name: "branch-parallel", key: "rules.branchParallel", title: "按分支并行开发", params: [] },
+    {
+      id: "P6",
+      name: "cross-platform-check",
+      key: "rules.crossPlatformCheck",
+      title: "合并前跨平台验证",
+      params: ["platforms"],
+    },
   ]);
   assert.equal(Object.isFrozen(PROJECT_RULES), true);
   for (const rule of PROJECT_RULES) {
@@ -279,7 +286,7 @@ test("R8 命令含反引号时代码跨度定界符长于命令内最长反引�
 
 test("R9 P5定义、顺序、事实值与无参数约束固定", () => {
   const p5 = findProjectRule("P5");
-  assert.equal(PROJECT_RULES.at(-1), p5);
+  assert.equal(PROJECT_RULES.at(-2), p5);
   assert.deepEqual({
     id: p5?.id,
     name: p5?.name,
@@ -293,7 +300,7 @@ test("R9 P5定义、顺序、事实值与无参数约束固定", () => {
     title: "按分支并行开发",
     params: [],
   });
-  assert.equal(PROJECT_RULES.at(-2)?.id, "P4");
+  assert.equal(PROJECT_RULES.at(-3)?.id, "P4");
   for (const line of p5.lines) assert.ok(Array.from(line).length <= 120, line);
   assert.equal(ruleValue(p5, { enabled: true }), '{"version":1,"enabled":true}');
   expectInvalid(() => ruleValue(p5, { enabled: true, params: { extra: "x" } }));
@@ -311,10 +318,65 @@ test("R10 只开启P5时注入与表格包含P5正文且不含P1至P4", () => {
   const injection = renderProjectRulesInjection(rules);
   assert.ok(injection.includes("【P5 按分支并行开发】"), injection);
   for (const line of p5.lines) assert.ok(injection.includes(line), line);
-  for (const id of ["P1", "P2", "P3", "P4"]) assert.ok(!injection.includes(`【${id} `), injection);
+  for (const id of ["P1", "P2", "P3", "P4", "P6"]) assert.ok(!injection.includes(`【${id} `), injection);
 
   const table = renderProjectRulesTable(rules);
   assert.ok(table.includes("| P5 按分支并行开发 |"), table);
   for (const line of p5.lines) assert.ok(table.includes(line), line);
-  for (const id of ["P1", "P2", "P3", "P4"]) assert.ok(!table.includes(`| ${id} `), table);
+  for (const id of ["P1", "P2", "P3", "P4", "P6"]) assert.ok(!table.includes(`| ${id} `), table);
+});
+
+test("R11 P6在P5后，校验唯一平台清单并逐字代入正文", () => {
+  const p6 = findProjectRule("P6");
+  assert.equal(PROJECT_RULES.at(-1), p6);
+  assert.equal(PROJECT_RULES.at(-2)?.id, "P5");
+  assert.deepEqual({
+    id: p6?.id,
+    name: p6?.name,
+    key: p6?.key,
+    title: p6?.title,
+    params: [...(p6?.params ?? [])],
+  }, {
+    id: "P6",
+    name: "cross-platform-check",
+    key: "rules.crossPlatformCheck",
+    title: "合并前跨平台验证",
+    params: ["platforms"],
+  });
+  assert.equal(ruleValue(p6, { enabled: true, params: { platforms: "linux,windows" } }),
+    '{"version":1,"enabled":true,"platforms":"linux,windows"}');
+  for (const platforms of [
+    "",
+    "linux,solaris",
+    "linux,linux",
+    "linux,windows,macos,android,linux",
+  ]) {
+    expectInvalid(() => ruleValue(p6, { enabled: true, params: { platforms } }));
+  }
+  const rules = evaluateFacts([{
+    key: "rules.crossPlatformCheck",
+    value: ruleValue(p6, { enabled: true, params: { platforms: "linux,windows" } }),
+    certainty: "confirmed",
+    inputId: "U-6",
+    updatedRevision: 6,
+  }]);
+  const rendered = renderProjectRulesLines(rules);
+  assert.ok(rendered.includes("项目声明支持的平台：linux,windows；"), rendered);
+  assert.ok(!rendered.includes("{platforms}"), rendered);
+});
+
+test("R12 开启P6后注入包含P6标题与全部正文", () => {
+  const p6 = findProjectRule("P6");
+  const rules = evaluateFacts([{
+    key: "rules.crossPlatformCheck",
+    value: '{"version":1,"enabled":true,"platforms":"linux,windows,macos,android"}',
+    certainty: "confirmed",
+    inputId: "U-6",
+    updatedRevision: 6,
+  }]);
+  const injection = renderProjectRulesInjection(rules);
+  assert.ok(injection.includes("【P6 合并前跨平台验证】"), injection);
+  for (const line of p6.lines) {
+    assert.ok(injection.includes(line.split("{platforms}").join("linux,windows,macos,android")), line);
+  }
 });

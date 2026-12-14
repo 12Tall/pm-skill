@@ -68,7 +68,14 @@
   | 高风险：写计划库、备份恢复、派工与沙箱 | 同“所有任务”；中/高级bug修复后必审 | 同“普通功能” |
   | 正式版（`vX.Y.Z`）发布前 | 不另审查 | main上CI矩阵`standard`（Ubuntu/Windows两版本，含全量与旅程）；修正后再打标签；发布工作流复用同一提交结果（U-RELEASE-REUSE-ANSWERS-20261214） |
 
-  每个任务只在本机当前平台与当前环境测试，不跑分支CI；两个精确Node版本与多平台兼容只在正式版发布前由CI测试并修正（`U-LOCAL-ENV-20261213`）。nightly不变。
+  | 每任务平台验证 | 规则 |
+  | --- | --- |
+  | 默认 | 在本机当前平台与当前环境测试 |
+  | Windows/macOS风险 | `platform.risk`命中时，自动推送任务分支并用`targeted`档只跑受影响用例 |
+  | 常设同意 | 事实`development.platformCheckAuto`允许自动执行，不逐次询问 |
+  | 未验证 | 推送或触发失败、用例失败或未执行均报“未验证”；Android不适用 |
+  | 依据 | `U-ISSUE34-ANSWERS-20261214`、`U-GH-PLATFORM-ANSWER-20261214`、`U-AUTO-BOTH-20261214` |
+  | 发布前 | `standard`完整验证不变；nightly不变 |
 
   每任务只跑按改动挑选的测试（U-TEST-AFFECTED-ANSWERS-20261214），可移植性检查必跑；发布前全量由CI `standard`执行。见`docs/testing.md`。
 

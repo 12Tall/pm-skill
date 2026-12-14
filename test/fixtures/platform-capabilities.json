@@ -1,0 +1,24 @@
+{
+  "features": [
+    {
+      "id": "runtime-pause-resume",
+      "description": "运行中暂停/恢复（Linux cgroup v2与bwrap覆盖层能力）",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "unsupported"
+      },
+      "skipReason": "^(?:cgroup v2 is Linux-only(?:; other platforms report CGROUP_UNAVAILABLE first)?|Linux only|requires Linux delegated cgroup v2 via PM_CGROUP_TEST_ROOT|no writable delegated cgroup v2 directory; set PM_CGROUP_TEST_ROOT|pi\\+bwrap pause requires Linux; current platform is (?:win32|darwin)|bubblewrap unavailable: bwrap was not found in PATH|bubblewrap probe failed(?:: .+| with status .+))$"
+    },
+    {
+      "id": "host-guard-hooks",
+      "description": "宿主守卫hooks生成",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）$"
+    }
+  ]
+}

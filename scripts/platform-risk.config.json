@@ -1,0 +1,17 @@
+{
+  "orchestration": [
+    "scripts/test-full.js",
+    "scripts/test-affected.js",
+    "src/affected-tests.js",
+    ".github/workflows/ci-matrix.yml",
+    "package.json"
+  ],
+  "journeys": [
+    "test/runtime-onboarding-journey-acceptance.test.js",
+    "test/runtime-onboarding-journey.test.js",
+    "test/skill-journey-acceptance.test.js",
+    "test/skill-journey-boundaries-acceptance.test.js",
+    "test/skill-journey-boundaries.test.js"
+  ],
+  "testPattern": "^test\\/.+\\.test\\.js$"
+}

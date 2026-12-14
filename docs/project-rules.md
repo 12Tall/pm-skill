@@ -11,6 +11,7 @@
 | P3 | `affected-tests` | `rules.affectedTests` | 只跑相关测试 | `command`：1–200码点，无控制字符或换行 |
 | P4 | `release-reuse` | `rules.releaseReuse` | 发布复用CI | `workflow`：匹配`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$` |
 | P5 | `branch-parallel` | `rules.branchParallel` | 按分支并行开发 | 无 |
+| P6 | `cross-platform-check` | `rules.crossPlatformCheck` | 合并前跨平台验证 | `platforms`：逗号分隔；取值`linux`/`windows`/`macos`/`android`，1–4个，不重复 |
 
 | 规则正文 |
 | --- |
@@ -35,6 +36,12 @@
 | ├─&nbsp;合并冲突先自行在主工作区解决并重测，解决不了再问用户；合并与删除都不推送，推送另取同意 |
 | ├─&nbsp;合并后用test.affected-run --cache --base <合并前提交>，闭包未变的测试复用分支上的通过结果 |
 | └─&nbsp;经用户同意后用git.task-branch-remove删除已合并的分支与worktree |
+| P6 合并前跨平台验证 |
+| ├─&nbsp;项目声明支持的平台：{platforms}；派工前用platform.risk按明确基线列出改动→风险→平台→用例→理由 |
+| ├─&nbsp;本机已有的平台本机测；缺的桌面平台自动用platform.check-request在任务分支只跑受影响用例（开启本规则即同意，不逐次询问） |
+| ├─&nbsp;没有runner（如Android）、推送或触发失败、用例被跳过或未执行，都报“未验证”，不算通过；不推默认分支、不强推 |
+| ├─&nbsp;失败先归因（产品/测试/环境）再修；不用整文件跳过、扩大flaky名单或无条件重试代替修复 |
+| └─&nbsp;原失败平台复测通过并在另一平台回归后，才用platform.failure-close关闭；发布前的完整验证不变 |
 
 ## 开启流程
 
@@ -183,3 +190,13 @@ flowchart LR
 | 冲突 | 在主工作区自行解决并重测；无法解决时再询问用户 |
 | 合并后测试 | 运行`test.affected-run --run --cache --base <合并前提交>`复用闭包未变的通过结果 |
 | 清理 | 用户明确同意后，用`git.task-branch-remove`删除已合并分支与worktree |
+
+## P6合并前跨平台验证
+
+| 能力 | 文档 |
+| --- | --- |
+| 改动风险与定向用例 | [平台风险分类与定向选测](platform-risk.md) |
+| 任务分支Actions核验、结果与失败关闭 | [平台定向核验](platform-check.md) |
+
+开启P6后，`platforms`只允许`linux`、`windows`、`macos`、`android`，须为1–4个不重复值。
+缺少的桌面平台按常设同意自动核验；Android没有runner时报告“未验证”。

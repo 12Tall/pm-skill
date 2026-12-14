@@ -22,7 +22,7 @@ const COMMANDS = {
     required: ["project", "rule", "input", "expected-revision", "actor"],
     allowed: [
       "project", "rule", "input", "expected-revision", "actor",
-      "language", "command", "workflow",
+      "language", "command", "workflow", "platforms",
     ],
   },
   disable: {
@@ -42,7 +42,7 @@ function helpPayload() {
     usage: "node src/project-rules-cli.js <command> --project ROOT [options]",
     commands: {
       list: "--project ROOT",
-      "enable|disable": "--project ROOT --rule ID|NAME --input ID --expected-revision N --actor NAME [--language L] [--command C] [--workflow F]",
+      "enable|disable": "--project ROOT --rule ID|NAME --input ID --expected-revision N --actor NAME [--language L] [--command C] [--workflow F] [--platforms P]",
     },
   };
 }
@@ -99,7 +99,7 @@ function selectedRule(value) {
 async function writeRule(command, options) {
   const rule = selectedRule(options.rule);
   const params = {};
-  for (const name of ["language", "command", "workflow"]) {
+  for (const name of ["language", "command", "workflow", "platforms"]) {
     if (Object.hasOwn(options, name)) params[name] = options[name];
   }
   const value = ruleValue(rule, { enabled: command === "enable", params });

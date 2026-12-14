@@ -14,6 +14,8 @@ flowchart LR
 | --- | --- | --- |
 | `npm test` | 固定回归清单；只用于选择器回退与显式核验 | 10个核心/清单测试 + 入口自测 + 可移植性检查 |
 | `npm run test:affected` | 本仓库专用选项复用通用引擎`src/affected-tests.js` | 自动选择；可移植性检查必跑 |
+| [`platform.risk`](platform-risk.md) | 按明确基线列出改动、风险、平台、受影响用例与理由 | `scripts/platform-risk.config.json` |
+| [`platform.check-*`](platform-check.md) | 计划、请求、判定定向平台核验并关闭已归因失败 | `test/fixtures/platform-capabilities.json` |
 | `node scripts/test-full.js` | 全量：CI同参数套件 + 干净导出跑5个旅程，单一汇总 | 自动发现套件 |
 | `node --test test/*.test.js` | 非支持入口；5个旅程按设计拒绝缺少显式配置 | 不作全量验收 |
 | `npm run test:entrypoints` | 入口契约 | `test/test-entrypoints.test.js`、`test/test-entrypoints-acceptance.test.js` |
