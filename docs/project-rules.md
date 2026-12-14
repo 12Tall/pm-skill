@@ -115,6 +115,23 @@ node <技能目录>/src/affected-tests-cli.js --run
 
 ## P4工作流模板
 
-`workflow`只登记工作流文件名，不创建或修改`.github/`文件。
+`workflow`只登记工作流文件名；开启P4本身不创建或修改`.github/`文件。
 
-发布复用CI的工作流模板由T-120实现，当前为计划中。
+| 项 | 规则 |
+| --- | --- |
+| 前提 | 项目使用GitHub Actions，并已有要核对的CI工作流 |
+| 预览 | 先运行`release-reuse-cli.js template`；不加`--write`时不写文件 |
+| 写入 | 用户查看预览并明确同意后加`--write`；已有不同文件时整体拒绝 |
+| 生成 | 写入独立核对脚本与可复用工作流；不修改项目已有发布工作流 |
+| 接入 | CLI返回`snippet`；由用户自行加入现有发布工作流 |
+| 回退 | 没有同一提交的全绿结果或核对失败时，发布流程继续自行测试 |
+
+```sh
+node <技能目录>/src/release-reuse-cli.js template \
+  --project ROOT \
+  --workflow FILE \
+  [--job NAME]... \
+  [--event workflow_dispatch|push]
+```
+
+确认预览中的路径、状态与摘要后，取得用户明确同意，再以相同参数加`--write`。
