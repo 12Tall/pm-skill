@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 
-import { projectDatabasePath } from "./project-store.js";
+import { renderMandatoryInjection } from "./mandatory-rules.js";
+import { projectDatabasePath } from "./project-path.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
 
 export const PROJECT_RULES_VERSION = 1;
+export const PROJECT_RULES_END = "（pm-skill项目规则结束）";
 
 const definitions = [
   {
@@ -180,6 +182,8 @@ export function readProjectRules(projectDir) {
 
   let db;
   try {
+    // 延迟加载node:sqlite并屏蔽其实验警告：宿主守卫导入本模块时不得因SQLite失败或输出警告。
+    const { DatabaseSync } = prepareSqliteCli();
     db = new DatabaseSync(path, { readOnly: true });
     db.exec("PRAGMA busy_timeout = 1000");
     const placeholders = PROJECT_RULES.map(() => "?").join(", ");
@@ -248,6 +252,19 @@ export function renderProjectRulesLines(rules) {
 export function renderProjectRulesInjection(rules) {
   const lines = renderProjectRulesLines(rules);
   return lines === "" ? "" : `pm-skill项目规则（本项目已开启，必须遵守；来源 计划库事实rules.*）：\n${lines}`;
+}
+
+export function renderSessionInjection(projectDir) {
+  const mandatory = renderMandatoryInjection();
+  if (typeof projectDir !== "string") return mandatory;
+  const result = readProjectRules(projectDir);
+  if (result.status === "unreadable") {
+    return `${mandatory}\n\npm-skill项目规则未读取（${result.reason}）；请用rules.project-list核实`;
+  }
+  const projectRules = renderProjectRulesInjection(result.rules);
+  return projectRules === ""
+    ? mandatory
+    : `${mandatory}\n\n${projectRules}\n${PROJECT_RULES_END}`;
 }
 
 export function renderProjectRulesTable(rules) {

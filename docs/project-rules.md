@@ -64,9 +64,35 @@
 
 ## 注入
 
-核心模块可把已开启规则渲染为行、注入文本或树形表格。
+| 渠道 | 时机与行为 |
+| --- | --- |
+| Claude Code | 四类`SessionStart`注入M1–M25，再注入已开启规则；恢复提示保持在最后 |
+| pi | 每次`before_agent_start`注入；结构化`sections`分为强制约定与项目规则两段 |
+| Antigravity | `SessionStart`及每次压缩后的首次`PreInvocation`重新注入 |
+| 读取失败 | 在M1–M25后提示`pm-skill项目规则未读取（原因）；请用rules.project-list核实` |
 
-宿主注入与`AGENTS.md`受管区块由T-118实现，当前为计划中。
+无已开启规则时，三宿主注入文本与仅含M1–M25时逐字一致。
+
+## 项目受管区块
+
+```text
+rules.project-block预览 → 用户明确同意 → 加--write写入
+```
+
+| 项 | 规则 |
+| --- | --- |
+| 默认文件 | `<ROOT>/AGENTS.md`；也可选`CLAUDE.md` |
+| 位置 | 新区块位于强制约定区块之后；没有强制约定区块时追加到文件末尾 |
+| 开启规则 | 写入或更新`pm-skill:project-rules v1`受管区块 |
+| 全部关闭 | 预览为`stale`；经同意写入后删除项目规则区块 |
+| 安全 | 项目目录与目标文件不得是符号链接；标记冲突时不写 |
+
+```sh
+node src/rules-cli.js project-block --project ROOT [--file AGENTS.md|CLAUDE.md]
+node src/rules-cli.js project-block --project ROOT [--file AGENTS.md|CLAUDE.md] --write
+```
+
+开启或关闭规则后，应先预览并提醒用户更新受管区块；写入仍须用户明确同意。
 
 ## P3命令
 

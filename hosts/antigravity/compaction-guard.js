@@ -21,7 +21,7 @@ import {
   latestSessionCheckpoint,
   saveSessionCheckpoint,
 } from "../../src/session-checkpoint.js";
-import { renderMandatoryInjection } from "../../src/mandatory-rules.js";
+import { renderSessionInjection } from "../../src/project-rules.js";
 import { ensurePrivateDirectoryTree, stateRoot } from "../../src/state-dir.js";
 
 const HOOK_NAME = "pm-compaction-limit";
@@ -144,10 +144,10 @@ function stopDecision(message) {
   };
 }
 
-function injectionDecision() {
+function injectionDecision(project) {
   return {
     injectSteps: [
-      { systemMessage: { systemMessage: renderMandatoryInjection() } },
+      { systemMessage: { systemMessage: renderSessionInjection(project) } },
     ],
   };
 }
@@ -367,7 +367,7 @@ async function handleSessionStart(project, input) {
       // 注入状态写入失败不阻断会话开始。
     }
   }
-  return injectionDecision();
+  return injectionDecision(project);
 }
 
 async function runHook(options, stdinText) {
@@ -424,7 +424,7 @@ async function runHook(options, stdinText) {
     } catch {
       // 状态写入失败不阻断本次模型调用。
     }
-    return injectionDecision();
+    return injectionDecision(project);
   } catch (error) {
     return unknownDecision(error, project, input);
   }

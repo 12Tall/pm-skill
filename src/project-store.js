@@ -1,12 +1,6 @@
 import { invalidKeysMessage } from "./key-errors.js";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
-import { join, resolve } from "node:path";
+import { pathLayout, projectDatabasePath } from "./project-path.js";
+import { existsSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -261,58 +255,6 @@ function ledgerFilter(value, allowed, name) {
   return value;
 }
 
-function pathLayout(projectDir) {
-  if (typeof projectDir !== "string" || projectDir.trim().length === 0) {
-    throw invalid("projectDir must be a non-empty string");
-  }
-
-  let root;
-  try {
-    root = realpathSync(resolve(projectDir));
-  } catch {
-    throw invalid("projectDir must be an existing directory");
-  }
-  let rootStat;
-  try {
-    rootStat = statSync(root);
-  } catch {
-    throw invalid("projectDir must be an existing directory");
-  }
-  if (!rootStat.isDirectory()) {
-    throw codedError("UNSAFE_PROJECT_PATH", "projectDir is not a directory");
-  }
-
-  const pmDir = join(root, ".pm");
-  const dbPath = join(pmDir, "project.sqlite");
-  let pmStat = null;
-  try {
-    pmStat = lstatSync(pmDir);
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      throw codedError("UNSAFE_PROJECT_PATH", "project metadata path is unsafe");
-    }
-  }
-  if (pmStat && (pmStat.isSymbolicLink() || !pmStat.isDirectory())) {
-    throw codedError("UNSAFE_PROJECT_PATH", "project metadata path is unsafe");
-  }
-
-  let dbStat = null;
-  try {
-    dbStat = lstatSync(dbPath);
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      throw codedError("UNSAFE_PROJECT_PATH", "project database path is unsafe");
-    }
-  }
-  if (dbStat && (dbStat.isSymbolicLink() || !dbStat.isFile() || dbStat.nlink > 1)) {
-    throw codedError("UNSAFE_PROJECT_PATH", "project database path is unsafe");
-  }
-  return { root, pmDir, dbPath };
-}
-
-export function projectDatabasePath(projectDir) {
-  return pathLayout(projectDir).dbPath;
-}
 
 function tableExists(db, name) {
   return Boolean(
@@ -1904,3 +1846,5 @@ export class ProjectStore {
     }
   }
 }
+
+export { projectDatabasePath };

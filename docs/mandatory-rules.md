@@ -12,6 +12,7 @@
 | MCP `instructions` | 已实现 | 导航表后附`renderMandatoryLines()` |
 | 项目`AGENTS.md`/`CLAUDE.md` | 已实现 | `rules.agents-block`预览；经同意写入受管区块 |
 | 宿主钩子注入 | 已实现 | Claude Code四类`SessionStart`；pi每次`before_agent_start`；Antigravity会话开始及压缩后首次调用 |
+| 项目规则注入 | 已实现 | 已开启规则在M1–M25之后注入；见[项目可选规则](project-rules.md) |
 | 宿主加载检查 | 已实现 | `host.enforcement-check`按守卫生成配置检查；修复须用户同意 |
 
 ## 受管区块

@@ -8,18 +8,47 @@ import {
   saveSessionCheckpoint,
 } from "../../src/session-checkpoint.js";
 import { renderMandatoryInjection } from "../../src/mandatory-rules.js";
+import {
+  PROJECT_RULES_END,
+  renderSessionInjection,
+} from "../../src/project-rules.js";
 
 const MANDATORY_SECTION = "pm_skill_mandatory_rules";
+const PROJECT_SECTION = "pm_skill_project_rules";
+const PROJECT_RULES_PREFIX = "pm-skill项目规则（本项目已开启，必须遵守；";
+const PROJECT_RULES_UNREADABLE_PREFIX = "pm-skill项目规则未读取（";
 const BASELINE_TYPE = "pm-compaction-baseline";
 const REMINDER_TYPE = "pm-compaction-limit-reminded";
 const STATUS_KEY = "pm-compaction-guard";
 const RESTORE_MESSAGE_TYPE = "pm-session-checkpoint";
 
-function mandatorySystemPrompt(systemPrompt, injection) {
-  const base = typeof systemPrompt === "string"
-    ? systemPrompt.split(injection).join("").trimEnd()
+function removeProjectRulesSegments(text) {
+  const lines = text.split("\n");
+  const kept = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.startsWith(PROJECT_RULES_UNREADABLE_PREFIX)) continue;
+    if (!line.startsWith(PROJECT_RULES_PREFIX)) {
+      kept.push(line);
+      continue;
+    }
+    while (index + 1 < lines.length && lines[index + 1] !== PROJECT_RULES_END) index += 1;
+    if (lines[index + 1] === PROJECT_RULES_END) index += 1;
+  }
+  return kept.join("\n");
+}
+
+function managedSystemPrompt(systemPrompt, injection) {
+  const mandatory = renderMandatoryInjection();
+  const withoutMandatory = typeof systemPrompt === "string"
+    ? systemPrompt.split(mandatory).join("")
     : "";
+  const base = removeProjectRulesSegments(withoutMandatory).trimEnd();
   return base.length > 0 ? `${base}\n\n${injection}` : injection;
+}
+
+function projectInjectionPart(injection, mandatory) {
+  return injection === mandatory ? "" : injection.slice(mandatory.length + 2);
 }
 
 function safeEntries(ctx) {
@@ -292,16 +321,20 @@ export default function compactionGuard(pi) {
   const baselineProblems = new Map();
   const reminderSessions = new Set();
 
-  pi.on("before_agent_start", (event) => {
-    const injection = renderMandatoryInjection();
+  pi.on("before_agent_start", (event, ctx) => {
+    const mandatory = renderMandatoryInjection();
+    const injection = renderSessionInjection(ctx?.cwd ?? null);
+    const projectRules = projectInjectionPart(injection, mandatory);
     const options = event?.systemPromptOptions;
     const sections = options?.sections;
     if (sections !== null && typeof sections === "object" && !Array.isArray(sections)) {
-      sections[MANDATORY_SECTION] = injection;
-      // 已有强制提示（预置或其它扩展返回了 systemPrompt）时 pi 忽略 sections，须在强制提示里追加。
+      sections[MANDATORY_SECTION] = mandatory;
+      if (projectRules === "") delete sections[PROJECT_SECTION];
+      else sections[PROJECT_SECTION] = projectRules;
+      // 已有强制提示（预置或其它扩展返回了 systemPrompt）时 pi 忽略sections，须在强制提示里追加。
       if (options.forceSystemPrompt === undefined) return undefined;
     }
-    return { systemPrompt: mandatorySystemPrompt(event?.systemPrompt, injection) };
+    return { systemPrompt: managedSystemPrompt(event?.systemPrompt, injection) };
   });
 
   pi.on("session_start", async (event, ctx) => {

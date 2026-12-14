@@ -11,7 +11,7 @@ import {
   renderProjectRulesInjection,
   ruleValue,
 } from "./project-rules.js";
-import { ProjectStore } from "./project-store.js";
+import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const COMMANDS = {
   list: {
@@ -96,13 +96,16 @@ function selectedRule(value) {
   return rule;
 }
 
-function writeRule(command, options) {
+async function writeRule(command, options) {
   const rule = selectedRule(options.rule);
   const params = {};
   for (const name of ["language", "command", "workflow"]) {
     if (Object.hasOwn(options, name)) params[name] = options[name];
   }
   const value = ruleValue(rule, { enabled: command === "enable", params });
+  // 与其它CLI一致：先屏蔽node:sqlite实验警告再加载计划库模块，stderr只留错误JSON。
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
   const store = new ProjectStore(nonEmpty(options.project, "project"));
   try {
     const result = store.apply({
@@ -123,7 +126,7 @@ function writeRule(command, options) {
   }
 }
 
-export function run(argv) {
+export async function run(argv) {
   const parsed = parseArguments(argv);
   if (parsed.help) return helpPayload();
   if (parsed.command === "list") {
@@ -144,7 +147,7 @@ function printFailure(error) {
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   try {
-    process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)))}\n`);
+    process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);
   } catch (error) {
     printFailure(error);
     process.exitCode = 1;

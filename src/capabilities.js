@@ -264,6 +264,8 @@ export const CAPABILITIES = Object.freeze([
     "src/release-check-cli.js", "check", "[--skill DIR] [--remote URL] [--timeout SECONDS]", null, "docs/install.md"),
   cap("rules.agents-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的强制约定受管区块", "file", "user",
     "src/rules-cli.js", "agents-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/mandatory-rules.md"),
+  cap("rules.project-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的项目规则受管区块（随开启状态更新或删除）", "file", "user",
+    "src/rules-cli.js", "project-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/project-rules.md"),
   cap("rules.project-list", "admin", "列出项目可选规则（审查轮次、文档语言、只跑相关测试、发布复用CI）及开启状态；只读", "read", "none",
     "src/project-rules-cli.js", "list", "--project ROOT", null, "docs/project-rules.md"),
   cap("rules.project-set", "admin", "用户明确同意后开启或关闭一条项目规则（存为confirmed事实）", "write", "user",

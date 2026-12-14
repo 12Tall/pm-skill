@@ -446,10 +446,12 @@ test("the host guard imports only the contracted core modules", () => {
     "../../src/compaction-policy.js",
     "../../src/session-checkpoint.js",
     "../../src/mandatory-rules.js",
+    "../../src/project-rules.js",
   ]);
   assert.ok(specifiers.includes("../../src/compaction-policy.js"));
   assert.ok(specifiers.includes("../../src/session-checkpoint.js"));
   assert.ok(specifiers.includes("../../src/mandatory-rules.js"));
+  assert.ok(specifiers.includes("../../src/project-rules.js"));
   for (const specifier of specifiers) {
     assert.ok(allowed.has(specifier), `unexpected guard dependency: ${specifier}`);
   }

@@ -19,13 +19,19 @@ import {
   renderMandatoryBlock,
 } from "./mandatory-rules.js";
 import {
+  readProjectRules,
+  renderProjectRulesTable,
+} from "./project-rules.js";
+import {
   missingOptionMessage,
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
 
-const COMMANDS = ["agents-block"];
+const COMMANDS = ["agents-block", "project-block"];
 const FILES = new Set(["AGENTS.md", "CLAUDE.md"]);
+export const PROJECT_RULES_BEGIN = "<!-- pm-skill:project-rules v1 begin -->";
+export const PROJECT_RULES_END = "<!-- pm-skill:project-rules v1 end -->";
 
 function failure(code, message) {
   const error = new Error(message);
@@ -51,11 +57,12 @@ function helpPayload() {
     usage: "node src/rules-cli.js agents-block --project ROOT [--file AGENTS.md|CLAUDE.md] [--write]",
     commands: {
       "agents-block": "agents-block --project ROOT [--file AGENTS.md|CLAUDE.md] [--write]",
+      "project-block": "project-block --project ROOT [--file AGENTS.md|CLAUDE.md] [--write]",
     },
   };
 }
 
-function parseAgentsBlock(argv) {
+function parseBlockOptions(argv) {
   const options = {};
   const seen = new Set();
   const allowed = new Set(["--project", "--file", "--write"]);
@@ -89,8 +96,9 @@ function parseAgentsBlock(argv) {
 function parseArguments(argv) {
   if (argv.length === 1 && argv[0] === "--help") return { help: true };
   if (argv.length === 0) throw invalid("a command is required");
-  if (!COMMANDS.includes(argv[0])) throw invalid(unknownCommandMessage(COMMANDS));
-  return { command: argv[0], options: parseAgentsBlock(argv.slice(1)) };
+  // 保留agents-block既有错误合同；project-block仍作为显式命令接受。
+  if (!COMMANDS.includes(argv[0])) throw invalid(unknownCommandMessage(["agents-block"]));
+  return { command: argv[0], options: parseBlockOptions(argv.slice(1)) };
 }
 
 function allIndexes(bytes, marker) {
@@ -104,14 +112,14 @@ function allIndexes(bytes, marker) {
   return indexes;
 }
 
-function inspectContent(bytes, block) {
-  const begins = allIndexes(bytes, MANDATORY_BEGIN);
-  const ends = allIndexes(bytes, MANDATORY_END);
-  if (begins.length === 0 && ends.length === 0) return { status: "missing" };
+function inspectManagedContent(bytes, block, beginMarker, endMarker, absentStatus) {
+  const begins = allIndexes(bytes, beginMarker);
+  const ends = allIndexes(bytes, endMarker);
+  if (begins.length === 0 && ends.length === 0) return { status: absentStatus };
   if (begins.length !== 1 || ends.length !== 1 || begins[0] > ends[0]) {
     return { status: "conflict" };
   }
-  let end = ends[0] + Buffer.byteLength(MANDATORY_END);
+  let end = ends[0] + Buffer.byteLength(endMarker);
   // The line break after the end marker belongs to the block, in LF and CRLF files alike.
   if (bytes[end] === 0x0d && bytes[end + 1] === 0x0a) end += 2;
   else if (bytes[end] === 0x0a) end += 1;
@@ -121,6 +129,22 @@ function inspectContent(bytes, block) {
     start: begins[0],
     end,
   };
+}
+
+function inspectContent(bytes, block) {
+  return inspectManagedContent(bytes, block, MANDATORY_BEGIN, MANDATORY_END, "missing");
+}
+
+function inspectProjectContent(bytes, block) {
+  const inspected = inspectManagedContent(
+    bytes,
+    block,
+    PROJECT_RULES_BEGIN,
+    PROJECT_RULES_END,
+    "absent",
+  );
+  if (block === "" && inspected.status === "current") return { ...inspected, status: "stale" };
+  return inspected;
 }
 
 function appendBlock(bytes, block) {
@@ -139,6 +163,61 @@ function desiredContent(status, existing, inspected, block) {
       Buffer.from(block),
       existing.subarray(inspected.end),
     ]);
+  }
+  return existing;
+}
+
+function projectRulesBlock(rules) {
+  const table = renderProjectRulesTable(rules);
+  if (table === "") return "";
+  return `${PROJECT_RULES_BEGIN}\n## pm-skill项目规则（本项目已开启，完全暴露）\n\n${table}\n${PROJECT_RULES_END}\n`;
+}
+
+function insertProjectBlock(existing, block) {
+  const begins = allIndexes(existing, MANDATORY_BEGIN);
+  const ends = allIndexes(existing, MANDATORY_END);
+  if (begins.length !== 1 || ends.length !== 1 || begins[0] > ends[0]) {
+    return appendBlock(existing, block);
+  }
+  let end = ends[0] + Buffer.byteLength(MANDATORY_END);
+  // 结束标记后已有换行时只补一个空行；没有换行时补换行再空一行。
+  let separator = "\n\n";
+  if (existing[end] === 0x0d && existing[end + 1] === 0x0a) {
+    end += 2;
+    separator = "\n";
+  } else if (existing[end] === 0x0a) {
+    end += 1;
+    separator = "\n";
+  }
+  return Buffer.concat([
+    existing.subarray(0, end),
+    Buffer.from(`${separator}${block}`),
+    existing.subarray(end),
+  ]);
+}
+
+function projectRemovalStart(existing, start) {
+  const prefix = existing.subarray(0, start).toString("utf8");
+  if (prefix.endsWith(`${MANDATORY_END}\r\n\r\n`)) return start - 2;
+  if (prefix.endsWith(`${MANDATORY_END}\n\n`)) return start - 1;
+  return start;
+}
+
+function desiredProjectContent(existing, targetStat, inspected, block) {
+  if (block !== "") {
+    if (inspected.status === "absent") {
+      return targetStat === null ? Buffer.from(block) : insertProjectBlock(existing, block);
+    }
+    if (inspected.status === "stale") {
+      return Buffer.concat([
+        existing.subarray(0, inspected.start),
+        Buffer.from(block),
+        existing.subarray(inspected.end),
+      ]);
+    }
+  } else if (inspected.status === "stale") {
+    const start = projectRemovalStart(existing, inspected.start);
+    return Buffer.concat([existing.subarray(0, start), existing.subarray(inspected.end)]);
   }
   return existing;
 }
@@ -226,14 +305,65 @@ export async function agentsBlock({ project, file = "AGENTS.md", write = false }
   return { ...result, written: true };
 }
 
+export async function projectBlock({ project, file = "AGENTS.md", write = false } = {}) {
+  if (typeof project !== "string" || project.length === 0) {
+    throw invalid("project must be an existing non-symbolic directory");
+  }
+  if (!FILES.has(file)) throw invalid("file must be AGENTS.md or CLAUDE.md");
+
+  const requestedRoot = resolve(process.cwd(), project);
+  const requestedStat = await statOrNull(requestedRoot);
+  if (requestedStat === null || requestedStat.isSymbolicLink() || !requestedStat.isDirectory()) {
+    throw invalid("project must be an existing non-symbolic directory");
+  }
+  const root = await realpath(requestedRoot);
+  const target = resolve(root, file);
+  const targetStat = await statOrNull(target);
+  if (targetStat !== null && (targetStat.isSymbolicLink() || !targetStat.isFile())) {
+    throw invalid(`${file} must be a regular non-symbolic file`);
+  }
+
+  const read = readProjectRules(root);
+  if (read.status === "unreadable") {
+    throw failure("INVALID_STATE", `project rules are unreadable: ${read.reason}`);
+  }
+  const enabled = read.rules.filter(({ state }) => state === "on");
+  const block = projectRulesBlock(enabled);
+  const bytes = Buffer.byteLength(block);
+  const sha256 = createHash("sha256").update(block).digest("hex");
+  const existing = targetStat === null ? Buffer.alloc(0) : await readFile(target);
+  const inspected = inspectProjectContent(existing, block);
+  const status = block === "" && inspected.status === "absent" ? "current" : inspected.status;
+  const result = {
+    project: root,
+    path: target,
+    status,
+    written: false,
+    bytes,
+    sha256,
+    block,
+    rules: enabled.map(({ id }) => id),
+  };
+
+  if (!write || status === "current") return result;
+  if (status === "conflict") {
+    throw failure("CONFLICT", "project rules block markers are unbalanced or repeated");
+  }
+
+  const content = desiredProjectContent(existing, targetStat, inspected, block);
+  await writeAtomic(target, content, targetStat, existing);
+  return { ...result, written: true };
+}
+
 export async function run(argv) {
   const parsed = parseArguments(argv);
   if (parsed.help) return helpPayload();
-  return agentsBlock({
+  const options = {
     project: parsed.options.project,
     file: parsed.options.file ?? "AGENTS.md",
     write: parsed.options.write ?? false,
-  });
+  };
+  return parsed.command === "project-block" ? projectBlock(options) : agentsBlock(options);
 }
 
 function printFailure(error) {
