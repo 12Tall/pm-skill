@@ -54,6 +54,21 @@ const definitions = [
       "发布工作流复用同一提交已全绿的CI结果，不重复测试；没有可复用结果时自行测试",
     ],
   },
+  {
+    id: "P5",
+    name: "branch-parallel",
+    key: "rules.branchParallel",
+    title: "按分支并行开发",
+    params: [],
+    lines: [
+      "并行且改动大或文件可能重叠的写任务：派工前列出建议的任务（组）与分支名，用户确认后才用git.task-branch-create建立",
+      "每个分支一个仓库外的独立worktree，在其中派工、开发与局部测试；不在主工作区切换分支",
+      "完成后用git.task-branch-status汇总；用户勾选后用git.task-branch-merge按依赖顺序逐个--no-ff合入",
+      "合并冲突先自行在主工作区解决并重测，解决不了再问用户；合并与删除都不推送，推送另取同意",
+      "合并后用test.affected-run --cache --base <合并前提交>，闭包未变的测试复用分支上的通过结果",
+      "经用户同意后用git.task-branch-remove删除已合并的分支与worktree",
+    ],
+  },
 ];
 
 export const PROJECT_RULES = Object.freeze(definitions.map((rule) => Object.freeze({

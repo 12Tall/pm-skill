@@ -10,6 +10,7 @@
 | P2 | `writing-language` | `rules.writingLanguage` | 文档语言 | `language`：1–40码点，无控制字符或换行 |
 | P3 | `affected-tests` | `rules.affectedTests` | 只跑相关测试 | `command`：1–200码点，无控制字符或换行 |
 | P4 | `release-reuse` | `rules.releaseReuse` | 发布复用CI | `workflow`：匹配`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$` |
+| P5 | `branch-parallel` | `rules.branchParallel` | 按分支并行开发 | 无 |
 
 | 规则正文 |
 | --- |
@@ -27,6 +28,13 @@
 | P4 发布复用CI |
 | ├─&nbsp;正式版发布前对默认分支上的发布提交跑一次CI工作流`{workflow}`；失败按平台修正后再打标签 |
 | └─&nbsp;发布工作流复用同一提交已全绿的CI结果，不重复测试；没有可复用结果时自行测试 |
+| P5 按分支并行开发 |
+| ├─&nbsp;并行且改动大或文件可能重叠的写任务：派工前列出建议的任务（组）与分支名，用户确认后才用git.task-branch-create建立 |
+| ├─&nbsp;每个分支一个仓库外的独立worktree，在其中派工、开发与局部测试；不在主工作区切换分支 |
+| ├─&nbsp;完成后用git.task-branch-status汇总；用户勾选后用git.task-branch-merge按依赖顺序逐个--no-ff合入 |
+| ├─&nbsp;合并冲突先自行在主工作区解决并重测，解决不了再问用户；合并与删除都不推送，推送另取同意 |
+| ├─&nbsp;合并后用test.affected-run --cache --base <合并前提交>，闭包未变的测试复用分支上的通过结果 |
+| └─&nbsp;经用户同意后用git.task-branch-remove删除已合并的分支与worktree |
 
 ## 开启流程
 
@@ -147,3 +155,31 @@ node <技能目录>/src/release-reuse-cli.js template \
 ```
 
 确认预览中的路径、状态与摘要后，取得用户明确同意，再以相同参数加`--write`。
+
+## P5按分支并行
+
+详见[任务分支与worktree](git/task-branches.md)。项目开启P5后，每次会话都会注入以下流程。
+
+```mermaid
+flowchart LR
+  S[建议任务组与分支名] --> U[用户确认]
+  U --> C[git.task-branch-create]
+  C --> W[worktree内派工与局部测试]
+  W --> Q[git.task-branch-status]
+  Q --> K[用户勾选并排序]
+  K --> M[git.task-branch-merge]
+  M --> F[冲突处理并重测]
+  F --> T[test.affected-run --run --cache --base]
+  T --> R[用户同意后git.task-branch-remove]
+```
+
+| 阶段 | 要求 |
+| --- | --- |
+| 建议与确认 | 并行且改动大或文件可能重叠时，先列出任务（组）与分支名；用户确认后才建立 |
+| 建立 | 用`git.task-branch-create`建立仓库外独立worktree；不在主工作区切换分支 |
+| 开发 | 在各worktree内派工、开发并运行局部测试 |
+| 汇总 | 用`git.task-branch-status`汇总；用户勾选并确定依赖顺序 |
+| 合并 | 用`git.task-branch-merge`依序执行`--no-ff`合并；不推送 |
+| 冲突 | 在主工作区自行解决并重测；无法解决时再询问用户 |
+| 合并后测试 | 运行`test.affected-run --run --cache --base <合并前提交>`复用闭包未变的通过结果 |
+| 清理 | 用户明确同意后，用`git.task-branch-remove`删除已合并分支与worktree |

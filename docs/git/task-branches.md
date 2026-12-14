@@ -2,6 +2,8 @@
 
 [← git角色卡](../../roles/git.md)
 
+项目开启P5后，此流程会在每次会话注入；见[项目可选规则](../project-rules.md#p5按分支并行)。
+
 ## 流程
 
 ```mermaid

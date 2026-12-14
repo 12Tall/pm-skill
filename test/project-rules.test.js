@@ -54,7 +54,7 @@ function expectInvalid(operation) {
   assert.throws(operation, { code: "INVALID_ARGUMENT" });
 }
 
-test("R1 四项预设固定、顺序正确且正文单行不超过120码点", () => {
+test("R1 五项预设固定、顺序正确且正文单行不超过120码点", () => {
   assert.equal(PROJECT_RULES_VERSION, 1);
   assert.deepEqual(PROJECT_RULES.map(({ id, name, key, title, params }) => ({
     id, name, key, title, params: [...params],
@@ -63,6 +63,7 @@ test("R1 四项预设固定、顺序正确且正文单行不超过120码点", ()
     { id: "P2", name: "writing-language", key: "rules.writingLanguage", title: "文档语言", params: ["language"] },
     { id: "P3", name: "affected-tests", key: "rules.affectedTests", title: "只跑相关测试", params: ["command"] },
     { id: "P4", name: "release-reuse", key: "rules.releaseReuse", title: "发布复用CI", params: ["workflow"] },
+    { id: "P5", name: "branch-parallel", key: "rules.branchParallel", title: "按分支并行开发", params: [] },
   ]);
   assert.equal(Object.isFrozen(PROJECT_RULES), true);
   for (const rule of PROJECT_RULES) {
@@ -274,4 +275,46 @@ test("R8 命令含反引号时代码跨度定界符长于命令内最长反引�
     );
     assert.ok(renderProjectRulesTable(rules).includes(`测试：${fence} ${command} ${fence}`));
   }
+});
+
+test("R9 P5定义、顺序、事实值与无参数约束固定", () => {
+  const p5 = findProjectRule("P5");
+  assert.equal(PROJECT_RULES.at(-1), p5);
+  assert.deepEqual({
+    id: p5?.id,
+    name: p5?.name,
+    key: p5?.key,
+    title: p5?.title,
+    params: [...(p5?.params ?? [])],
+  }, {
+    id: "P5",
+    name: "branch-parallel",
+    key: "rules.branchParallel",
+    title: "按分支并行开发",
+    params: [],
+  });
+  assert.equal(PROJECT_RULES.at(-2)?.id, "P4");
+  for (const line of p5.lines) assert.ok(Array.from(line).length <= 120, line);
+  assert.equal(ruleValue(p5, { enabled: true }), '{"version":1,"enabled":true}');
+  expectInvalid(() => ruleValue(p5, { enabled: true, params: { extra: "x" } }));
+});
+
+test("R10 只开启P5时注入与表格包含P5正文且不含P1至P4", () => {
+  const p5 = findProjectRule("P5");
+  const rules = evaluateFacts([{
+    key: "rules.branchParallel",
+    value: '{"version":1,"enabled":true}',
+    certainty: "confirmed",
+    inputId: "U-5",
+    updatedRevision: 5,
+  }]);
+  const injection = renderProjectRulesInjection(rules);
+  assert.ok(injection.includes("【P5 按分支并行开发】"), injection);
+  for (const line of p5.lines) assert.ok(injection.includes(line), line);
+  for (const id of ["P1", "P2", "P3", "P4"]) assert.ok(!injection.includes(`【${id} `), injection);
+
+  const table = renderProjectRulesTable(rules);
+  assert.ok(table.includes("| P5 按分支并行开发 |"), table);
+  for (const line of p5.lines) assert.ok(table.includes(line), line);
+  for (const id of ["P1", "P2", "P3", "P4"]) assert.ok(!table.includes(`| ${id} `), table);
 });
