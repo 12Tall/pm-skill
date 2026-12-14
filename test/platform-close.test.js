@@ -12,7 +12,7 @@ function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function fixture(t, { platform = "windows" } = {}) {
+function fixture(t, { platform = "windows", runUrl = "https://example.invalid/failure" } = {}) {
   const project = mkdtempSync(join(tmpdir(), "platform-close-"));
   let store = null;
   // 先关库再删目录：Windows不能删除打开的sqlite（CI实测EBUSY）。
@@ -48,7 +48,7 @@ function fixture(t, { platform = "windows" } = {}) {
   attributePlatformFailure(store, {
     id: "R-1", node: "N-1", test: "test/example.test.js", assertion: "共有行为必须通过",
     classification: "implementation-defect", decision: "fix-implementation", platform,
-    failureSha, runUrl: "https://example.invalid/failure", constraintIds: ["C-1"],
+    failureSha, runUrl, constraintIds: ["C-1"],
     expectedRevision: store.info().revision, actor: "test",
   });
   return { project, store, failureSha };
@@ -372,4 +372,123 @@ test("K13 新增键即使值为空对象或空数组也算新增", (t) => {
     assert.equal(output.closed, false, key);
     assert.match(output.reasons.join(" "), /新增已知失败条目/u, key);
   }
+});
+
+function allowedSkipResult(options, pass = 3, skipNames = ["other"], passNames = ["ok", "目标"]) {
+  const row = {
+    status: "skipped-allowed", pass, skipNames, passNames, failNames: [], todoNames: [],
+    skips: skipNames.map((name) => ({ name, reason: "平台不支持", status: "skipped-allowed" })),
+  };
+  return {
+    verified: true, status: "verified", os: options.os, headSha: "match", url: `https://example.invalid/run/${options.run}`,
+    tests: { "test/example.test.js": { "22.13.0": row, "26.13.1": row } },
+  };
+}
+
+function failureRun(skipNames, { failNames = ["目标"], passNames = ["ok"] } = {}) {
+  const row = { status: "failed", fail: failNames.length, skipNames, failNames, passNames, todoNames: [] };
+  return { verified: false, status: "pending-verification", os: "windows", tests: { "test/example.test.js": { "22.13.0": row, "26.13.1": row } } };
+}
+
+const FAILURE_URL = "https://github.com/acme/repo/actions/runs/100";
+
+test("K14 文件里只有与修复无关、清单允许的平台跳过且有用例通过时可关闭", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const seen = [];
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      seen.push([options.run, options.sha]);
+      if (options.run === "100") return failureRun(["other"]);
+      return options.run === "101" ? allowedSkipResult(options) : successfulRemote(options);
+    },
+  });
+  assert.equal(seen.some(([run, sha]) => run === "100" && sha === store.reviews()[0].failureSha), true);
+  assert.equal(output.closed, true, JSON.stringify(output.reasons ?? []));
+  assert.match(output.review.evidence, /fix结果：22\.13\.0 skipped-allowed（通过3）/u);
+});
+
+test("K15 修复在该测试文件中新增任何skip或todo时拒绝，即使跳过被清单允许", (t) => {
+  for (const [key, line] of [
+    ["COND", "test('ok', { skip: process.platform === 'win32' && '平台不支持' }, () => {});"],
+    ["CALL", "test('ok', (t) => { t.skip('平台不支持'); });"],
+    ["TODO", "test('ok', { todo: true }, () => {});"],
+  ]) {
+    const { project, store } = fixture(t);
+    const fixSha = commitFix(project, () => writeFileSync(
+      join(project, "test", "example.test.js"), `import test from 'node:test';\n${line}\n`,
+    ));
+    const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+      execute: gitAndLocalExecutor(project),
+      resultPlatformCheck: (options) => options.run === "101" ? allowedSkipResult(options) : successfulRemote(options),
+    });
+    assert.equal(output.closed, false, key);
+    assert.match(output.reasons.join(" "), /test\/example\.test\.js:\d+ 新增跳过或todo/u, key);
+  }
+});
+
+test("K16 全部被允许跳过、没有通过的用例时不关闭", (t) => {
+  const { project, store } = fixture(t);
+  const fixSha = commitFix(project);
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => options.run === "101" ? allowedSkipResult(options, 0) : successfulRemote(options),
+  });
+  assert.equal(output.closed, false);
+});
+
+test("K17 修复改动跳过条件所依赖的值（不改skip行）使失败用例被跳过→不关闭", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const revision = store.info().revision;
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") return failureRun(["other"]);
+      return options.run === "101" ? allowedSkipResult(options, 1, ["other", "目标"], ["ok"]) : successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, false);
+  assert.equal(store.info().revision, revision);
+});
+
+test("K18 原平台有跳过但审查没有失败运行链接、无法比对时不关闭", (t) => {
+  const { project, store } = fixture(t);
+  const fixSha = commitFix(project);
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => options.run === "101" ? allowedSkipResult(options) : successfulRemote(options),
+  });
+  assert.equal(output.closed, false);
+  assert.match(output.reasons.join(" "), /失败运行/u);
+});
+
+test("K19 失败用例与被跳过用例同名时无法区分→不关闭", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") return failureRun(["同名"], { failNames: ["同名"], passNames: [] });
+      return options.run === "101" ? allowedSkipResult(options, 1, ["同名"], ["同名"]) : successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, false);
+});
+
+test("K20 失败运行证据没有用例名（旧reporter）时不接受跳过", (t) => {
+  const { project, store } = fixture(t, { runUrl: FAILURE_URL });
+  const fixSha = commitFix(project);
+  const output = closePlatformFailure(store, closeOptions(store, project, fixSha), {
+    execute: gitAndLocalExecutor(project),
+    resultPlatformCheck: (options) => {
+      if (options.run === "100") {
+        const row = { status: "failed", fail: 1, skipNames: ["other"] };
+        return { verified: false, os: "windows", tests: { "test/example.test.js": { "22.13.0": row, "26.13.1": row } } };
+      }
+      return options.run === "101" ? allowedSkipResult(options) : successfulRemote(options);
+    },
+  });
+  assert.equal(output.closed, false);
 });

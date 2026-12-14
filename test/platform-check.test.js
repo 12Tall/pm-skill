@@ -223,7 +223,10 @@ test("C7 platform-reporter统计pass、fail、skip、todo与加载失败", (t) =
   const files = JSON.parse(readFileSync(output, "utf8")).files;
   const mixedRow = files[relative(root, mixed).split("\\").join("/")];
   const brokenRow = files[relative(root, broken).split("\\").join("/")];
-  assert.deepEqual(mixedRow, { pass: 1, fail: 1, skip: [{ name: "skip", reason: "not here" }], todo: 1 });
+  assert.deepEqual(mixedRow, {
+    pass: 1, fail: 1, skip: [{ name: "skip", reason: "not here" }], todo: 1,
+    passNames: ["pass"], failNames: ["fail"], todoNames: ["todo"],
+  });
   assert.equal(brokenRow.fail, 1);
 });
 

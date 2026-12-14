@@ -319,9 +319,16 @@ function skipDecision(skips, features, platform) {
 
 function classifyFile(record, features, platform) {
   if (!record) return { status: "not-executed" };
-  if (Number(record.fail) > 0) return { status: "failed", fail: Number(record.fail) };
-  if (Array.isArray(record.skip) && record.skip.length > 0) return skipDecision(record.skip, features, platform);
-  if (Number(record.pass) >= 1) return { status: "passed", pass: Number(record.pass) };
+  // 用例名（旧证据没有passNames等时为undefined，关闭时不接受跳过）。
+  const names = { skipNames: (Array.isArray(record.skip) ? record.skip : []).map((skip) => String(skip?.name ?? "")) };
+  for (const key of ["passNames", "failNames", "todoNames"]) {
+    if (Array.isArray(record[key])) names[key] = record[key].map(String);
+  }
+  if (Number(record.fail) > 0) return { status: "failed", fail: Number(record.fail), ...names };
+  if (Array.isArray(record.skip) && record.skip.length > 0) {
+    return { ...skipDecision(record.skip, features, platform), pass: Number(record.pass) || 0, ...names };
+  }
+  if (Number(record.pass) >= 1) return { status: "passed", pass: Number(record.pass), ...names };
   return { status: "not-executed" };
 }
 
@@ -459,10 +466,53 @@ export function attributePlatformFailure(store, options) {
   return { ...applied, review: reviewById(store, options.id) };
 }
 
-function strictlyPassed(result, test, expectedOs) {
-  return result?.verified === true && result.os === expectedOs && NODE_VERSIONS.every(
-    (node) => result.tests?.[test]?.[node]?.status === "passed",
-  );
+const NAME_KEYS = ["passNames", "failNames", "skipNames", "todoNames"];
+
+function hasNames(row) {
+  return NAME_KEYS.every((key) => Array.isArray(row?.[key]));
+}
+
+function countOf(list, name) {
+  return list.filter((item) => item === name).length;
+}
+
+// 有跳过时，失败运行里每个失败的用例名须在两次运行中都唯一（否则无法区分），且在修复运行中通过；
+// 被跳过的用例（按名计数）不得多于失败运行。这样无论跳过怎样引起，失败用例被跳过都会被发现。
+function failedCasesRan(row, before) {
+  if (!hasNames(row) || !hasNames(before) || before.failNames.length === 0) return false;
+  const all = (value) => NAME_KEYS.flatMap((key) => value[key]);
+  const now = all(row);
+  const then = all(before);
+  const failedStillRun = before.failNames.every((name) => countOf(then, name) === 1
+    && countOf(now, name) === 1 && row.passNames.includes(name));
+  const noNewSkips = row.skipNames.every((name) => countOf(row.skipNames, name) <= countOf(before.skipNames, name));
+  return failedStillRun && noNewSkips;
+}
+
+// 原平台须实际跑过：passed；或只有清单允许的跳过、有用例通过，且失败用例确实运行并通过（见failedCasesRan）。
+function strictlyPassed(result, test, expectedOs, failureRows = null) {
+  return result?.verified === true && result.os === expectedOs && NODE_VERSIONS.every((node) => {
+    const row = result.tests?.[test]?.[node];
+    if (row?.status === "passed") return true;
+    if (row?.status !== "skipped-allowed" || !(Number(row.pass) > 0)) return false;
+    const before = failureRows?.get(node);
+    return before !== undefined && failedCasesRan(row, before);
+  });
+}
+
+// 从审查证据中的失败运行链接取同一平台、失败SHA的逐Node结果；取不到返回null。
+function failureRunRows(options, dependencies, review) {
+  const found = /\/actions\/runs\/([1-9][0-9]{0,19})(?=$|[/?#\s；])/u.exec(review.evidence ?? "");
+  if (!found) return null;
+  const result = remoteVerification(options, dependencies, review, found[1], review.platform, review.failureSha);
+  if (result?.os !== review.platform || !result.tests?.[review.test]) return null;
+  const rows = new Map();
+  for (const node of NODE_VERSIONS) {
+    const row = result.tests[review.test][node];
+    if (!row || row.status === "not-executed") return null;
+    rows.set(node, row);
+  }
+  return rows;
 }
 
 function localOs(platform = hostPlatform()) {
@@ -590,14 +640,9 @@ function forbiddenChanges(options, execute, project, review, fixSha) {
   for (const raw of addedLines(diffResult.stdout)) {
     if (raw.file === null || PROSE_FILE.test(raw.file)) continue;
     const row = { ...raw, text: codeText(raw) };
-    if (row.file === review.test && /\b(?:test|describe)\.skip\s*\(/u.test(row.text)) {
-      reasons.push(`${row.file}:${row.line} 新增整文件级跳过`);
-    }
-    if (row.file === review.test && /\{[^}]*\bskip\s*:\s*true\b/u.test(row.text)) {
-      reasons.push(`${row.file}:${row.line} 新增文件级skip:true`);
-    }
-    if (row.file === review.test && /\b(?:const|let|var)\s+skip\s*=\s*true\b/u.test(row.text)) {
-      reasons.push(`${row.file}:${row.line} 新增对所有用例生效的skip常量`);
+    // 该测试文件里新增或改动任何skip/todo（含整文件、条件跳过、t.skip()）都拒绝。
+    if (row.file === review.test && /\b(?:skip|todo)\b/u.test(row.text)) {
+      reasons.push(`${row.file}:${row.line} 新增跳过或todo`);
     }
     if (/\b(?:retry\s*\(|retries\s*:)/u.test(row.text)) {
       reasons.push(`${row.file}:${row.line} 新增重试包装`);
@@ -624,11 +669,11 @@ function forbiddenChanges(options, execute, project, review, fixSha) {
   return [...new Set(reasons)];
 }
 
-function remoteVerification(options, dependencies, review, run, os) {
+function remoteVerification(options, dependencies, review, run, os, sha = options.fixSha) {
   const result = (dependencies.resultPlatformCheck ?? resultPlatformCheck)({
     project: options.project,
     run,
-    sha: options.fixSha,
+    sha,
     os,
     tests: review.test,
     capabilities: options.capabilities,
@@ -679,7 +724,12 @@ export function closePlatformFailure(store, options, dependencies = {}) {
   const fixSha = exactSha(options.fixSha, "--fix-sha");
   const reasons = [];
   const fix = remoteVerification({ ...options, project, fixSha }, dependencies, review, options.fixRun, review.platform);
-  if (!strictlyPassed(fix, review.test, review.platform)) reasons.push("原平台复测未在两个Node版本实际通过");
+  let failureRows = null;
+  if (NODE_VERSIONS.some((node) => fix?.tests?.[review.test]?.[node]?.status === "skipped-allowed")) {
+    failureRows = failureRunRows({ ...options, project, fixSha }, dependencies, review);
+    if (failureRows === null) reasons.push("原平台有跳过，但取不到失败运行的用例结果，无法证明失败用例仍在运行");
+  }
+  if (!strictlyPassed(fix, review.test, review.platform, failureRows)) reasons.push("原平台复测未在两个Node版本实际通过");
 
   let regression = null;
   if (options.regressionRun !== undefined) {
@@ -701,7 +751,10 @@ export function closePlatformFailure(store, options, dependencies = {}) {
   reasons.push(...forbiddenChanges(options, execute, project, review, fixSha));
   if (reasons.length > 0) return { closed: false, reasons: [...new Set(reasons)] };
 
-  const nodeResults = (result) => NODE_VERSIONS.map((node) => `${node} ${result.tests?.[review.test]?.[node]?.status}`).join("、");
+  const nodeResults = (result) => NODE_VERSIONS.map((node) => {
+    const row = result.tests?.[review.test]?.[node];
+    return `${node} ${row?.status}${row?.status === "skipped-allowed" ? `（通过${Number(row.pass) || 0}）` : ""}`;
+  }).join("、");
   const regressionEvidence = options.regressionRun !== undefined
     ? [
       `回归平台：${options.regressionOs}`,

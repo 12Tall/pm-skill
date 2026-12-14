@@ -69,17 +69,18 @@ flowchart LR
 | --- | --- |
 | 归因 | `attribute`写入open审查；分类与决定沿用[产品约束](constraints.md#变更op)组合规则 |
 | 派修 | 实现错误保留最小失败用例；测试错误修正平台假设并保留共有行为断言；环境缺失先补环境 |
-| 原平台复测 | `fix-run`的SHA、平台须匹配；目标用例在两个Node版本都须为`passed` |
+| 原平台复测 | `fix-run`的SHA、平台须匹配；目标文件两个Node版本都`passed`，或只有清单允许的跳过、有用例通过 |
+| 允许跳过的条件 | 被跳过的用例须在失败运行（`--run-url`）中同样被跳过；没有失败运行链接就不接受跳过 |
 | 另一平台回归 | 可给远端运行，或在不同本机平台、HEAD等于修复SHA且已跟踪文件无未提交改动时执行`node --test <test>` |
 | 关闭 | 全部条件满足才写`review.update`为`resolved`；证据含两个SHA、原平台与回归平台、用例、链接、两个Node版本结果或本机退出码 |
 
 | 禁止项 | 关闭结果 |
 | --- | --- |
-| 顶层`test.skip(`、`describe.skip(`、文件级`{ skip: true }`或全局skip常量 | 拒绝，并报告文件与行号 |
+| 在该测试文件新增或改动任何`skip`/`todo`（整文件、条件跳过、`t.skip()`） | 拒绝，并报告文件与行号；保证失败的用例仍在运行 |
 | 向已知失败基线新增或放宽条目、新增键，或改成无法解析 | 拒绝；默认检查`test/fixtures/ci-known-failures.json`；删除或缩小条目允许 |
 | 新增`retry(`或`retries:`包装 | 拒绝，并报告文件与行号；JS文件中注释与字符串不算，文档文件不查 |
 | 差异解析 | 固定`a/`、`b/`前缀并关闭颜色，不受用户git配置影响 |
-| 原失败平台只得到`skipped-allowed` | 拒绝；原失败用例必须实际运行通过 |
+| 原失败平台没有任何用例通过（全部跳过） | 拒绝；原失败用例必须实际运行通过 |
 
 ```sh
 node src/platform-check-cli.js attribute --project ROOT --id R --node N \
