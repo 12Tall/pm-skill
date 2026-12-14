@@ -16,6 +16,21 @@ on:
           - ubuntu
           - windows
           - macos
+          - targeted
+      targeted_os:
+        description: Target operating system for targeted tests
+        required: false
+        type: choice
+        default: windows
+        options:
+          - ubuntu
+          - windows
+          - macos
+      targeted_tests:
+        description: Space-separated targeted test files
+        required: false
+        type: string
+        default: ""
   workflow_call:
     inputs:
       tier:
@@ -27,9 +42,10 @@ on:
 permissions: {}
 
 # 手动运行按分支互相取代；正式发布复用时按标签独立，不取消也不被取消。
+# 定向档按目标系统分组且不取消进行中的运行：同一分支的Windows与macOS请求互不取消。
 concurrency:
-  group: pm-skill-ci-matrix-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+  group: pm-skill-ci-matrix-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tier == 'targeted' && format('targeted-{0}', inputs.targeted_os) || 'all' }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && inputs.tier != 'targeted' }}
 
 jobs:
   plan:
@@ -39,13 +55,17 @@ jobs:
       contents: read
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      tests: ${{ steps.matrix.outputs.tests }}
     steps:
       - name: Build the selected matrix
         id: matrix
         shell: bash
         env:
           TIER: ${{ inputs.tier }}
+          TARGETED_OS: ${{ inputs.targeted_os }}
+          TARGETED_TESTS: ${{ inputs.targeted_tests }}
         run: |
+          tests=''
           case "$TIER" in
             quick)
               matrix='{"include":[{"os":"ubuntu-24.04","node":"26.13.1","advisory":false}]}'
@@ -65,12 +85,37 @@ jobs:
             macos)
               matrix='{"include":[{"os":"macos-latest","node":"22.13.0","advisory":false},{"os":"macos-latest","node":"26.13.1","advisory":false}]}'
               ;;
+            targeted)
+              case "$TARGETED_OS" in
+                ubuntu) runner=ubuntu-24.04 ;;
+                windows) runner=windows-latest ;;
+                macos) runner=macos-latest ;;
+                *) echo "Unsupported targeted OS: $TARGETED_OS" >&2; exit 64 ;;
+              esac
+              # 按全部空白（含换行）切分；关闭通配展开，用例名已由下方正则限制。
+              set -f
+              selected=($TARGETED_TESTS)
+              set +f
+              if [ "${#selected[@]}" -lt 1 ] || [ "${#selected[@]}" -gt 50 ]; then
+                echo "targeted_tests must contain 1 to 50 files" >&2
+                exit 64
+              fi
+              for file in "${selected[@]}"; do
+                if [[ ! "$file" =~ ^test/[A-Za-z0-9._/-]+\.test\.js$ ]] || [[ "$file" == *..* ]]; then
+                  echo "Invalid targeted test: $file" >&2
+                  exit 64
+                fi
+              done
+              tests="${selected[*]}"
+              matrix="{\"include\":[{\"os\":\"$runner\",\"node\":\"22.13.0\",\"advisory\":false},{\"os\":\"$runner\",\"node\":\"26.13.1\",\"advisory\":false}]}"
+              ;;
             *)
               echo "Unsupported tier: $TIER" >&2
               exit 64
               ;;
           esac
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
   test:
     needs: plan
@@ -83,6 +128,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TIER: ${{ inputs.tier }}
+      TESTS: ${{ needs.plan.outputs.tests }}
     steps:
       - name: Keep checkout bytes identical across platforms
         shell: bash
@@ -121,8 +169,21 @@ jobs:
           head -2 pi-help.txt | tee -a environment.txt
           # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
           if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
-          mkdir -p "$RUNNER_TEMP/test-full-suite"
-          node scripts/test-full.js --phase suite --tap tests.tap --keep --work "$RUNNER_TEMP/test-full-suite" > test-full-suite.json 2>&1 || true
+          if [ "$TIER" = "targeted" ]; then
+            set -f
+            selected=($TESTS)
+            set +f
+            for file in "${selected[@]}"; do
+              if [ ! -f "$file" ]; then echo "Missing targeted test: $file" >&2; exit 1; fi
+            done
+            node --test \
+              --test-reporter=tap --test-reporter-destination=tests.tap \
+              --test-reporter=./src/platform-reporter.js --test-reporter-destination=files.json \
+              "${selected[@]}"
+          else
+            mkdir -p "$RUNNER_TEMP/test-full-suite"
+            node scripts/test-full.js --phase suite --tap tests.tap --keep --work "$RUNNER_TEMP/test-full-suite" > test-full-suite.json 2>&1 || true
+          fi
       - name: Classify TAP failures
         shell: bash
         env:
@@ -144,8 +205,24 @@ jobs:
             --json triage.json || status=$?
           cat triage.md >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
-      - name: Run the journey suites in a clean export
+      - name: Decide whether journey suites are targeted
+        id: journeys
+        # 与旅程步骤一致：分类步骤失败后仍要判定，否则standard等档的旅程会被静默跳过。
         if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ "$TIER" != "targeted" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            node --input-type=module -e '
+              import { appendFileSync } from "node:fs";
+              import { JOURNEY_FILES } from "./scripts/test-full.js";
+              const selected = new Set(process.env.TESTS.trim().split(/\s+/u).filter(Boolean));
+              appendFileSync(process.env.GITHUB_OUTPUT, `run=${JOURNEY_FILES.some((file) => selected.has(file))}\n`);
+            '
+          fi
+      - name: Run the journey suites in a clean export
+        if: ${{ !cancelled() && steps.journeys.outputs.run == 'true' }}
         shell: bash
         run: |
           set -o pipefail
@@ -162,6 +239,7 @@ jobs:
             environment.txt
             pi-help.txt
             tests.tap
+            files.json
             triage.md
             triage.json
             test-full-suite.json

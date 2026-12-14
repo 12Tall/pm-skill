@@ -261,7 +261,7 @@ test('W5 triage maps platforms, writes reports, appends summary, and propagates 
 
 test('W6 journeys run after triage and evidence uploads both full-test summaries', () => {
   const text = workflow();
-  assert.match(text, /if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/);
+  assert.match(text, /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*steps\.journeys\.outputs\.run == 'true'\s*\}\}/);
   assert.match(text, /node scripts\/test-full\.js --phase journeys --keep --work "\$RUNNER_TEMP\/test-full-journeys" \| tee test-full-journeys\.json/);
   assert.match(text, /if:\s*(?:\$\{\{\s*)?always\(\)(?:\s*\}\})?/);
   for (const file of ['environment.txt', 'pi-help.txt', 'tests.tap', 'triage.md', 'triage.json', 'test-full-suite.json', 'test-full-journeys.json']) {

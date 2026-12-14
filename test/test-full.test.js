@@ -214,7 +214,7 @@ test("F6 --phase suite --tap copies bytes identical to suite.tap", (t) => {
 test("F7 workflow uses both phases and the baseline has no journey entries", () => {
   const workflow = readFileSync(join(ROOT, ".github", "workflows", "ci-matrix.yml"), "utf8");
   assert.match(workflow, /scripts\/test-full\.js --phase suite --tap tests\.tap/u);
-  assert.match(workflow, /if: \$\{\{ !cancelled\(\) \}\}/u);
+  assert.match(workflow, /if: \$\{\{ !cancelled\(\) && steps\.journeys\.outputs\.run == 'true' \}\}/u);
   assert.match(workflow, /scripts\/test-full\.js --phase journeys/u);
   const macLine = 'if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi';
   assert.ok(workflow.split(macLine).length >= 3);

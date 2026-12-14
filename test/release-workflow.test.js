@@ -167,7 +167,7 @@ test("W9 平台tier各自只含该平台两个Node且阻断", () => {
   const options = /^\s{8}options:\s*\n((?:\s{10}-\s+[^\n]+\n)+)/m.exec(text)?.[1] ?? "";
   assert.deepEqual(
     [...options.matchAll(/^\s*-\s+(\S+)\s*$/gm)].map((match) => match[1]),
-    ["quick", "standard", "full", "ubuntu", "windows", "macos"],
+    ["quick", "standard", "full", "ubuntu", "windows", "macos", "targeted"],
   );
 });
 
@@ -175,6 +175,7 @@ test("W2b a release's reusable CI call is never cancelled by manual CI runs or o
   const ci = readFileSync(join(root, ".github", "workflows", "ci-matrix.yml"), "utf8");
   const block = /^concurrency:\n((?:  .*\n)+)/m.exec(ci)?.[1] ?? "";
   assert.match(block, /group: .*\$\{\{ github\.event_name \}\}.*\$\{\{ github\.ref \}\}/);
-  assert.match(block, /cancel-in-progress: \$\{\{ github\.event_name == 'workflow_dispatch' \}\}/);
+  // 复用调用的event_name不是workflow_dispatch，故不取消；定向档另按系统分组（见ci-matrix-targeted W9）。
+  assert.match(block, /cancel-in-progress: \$\{\{ github\.event_name == 'workflow_dispatch'(?: && inputs\.tier != 'targeted')? \}\}/);
   assert.doesNotMatch(block, /cancel-in-progress: true/);
 });

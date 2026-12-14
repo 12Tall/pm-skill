@@ -8,6 +8,7 @@
 | --- | --- |
 | [范围与基线对比](../docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | [平台风险与定向选测](../docs/platform-risk.md)（只读；须明确Git比较基线） | `src/platform-risk-cli.js` |
+| [平台定向核验](../docs/platform-check.md)（计划只读；推送与触发须逐次同意） | `src/platform-check-cli.js plan` / `request` / `result` |
 | [Claude只读顾问](../docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [证据核验](../docs/evidence-binding.md)（`bind`只写批次文件，检查后再应用） | `src/evidence-cli.js bind` / `check` |
 | [UX任务准备与结果检查](../docs/ux-task.md)（不调用模型；用户逐次确认后才准备） | `src/ux-cli.js` |
