@@ -14,6 +14,7 @@
 | 每次Release附带plan与gantt网页 | [Release网页](../docs/git/release-pages.md) |
 | 打开的Issue收件、todo标签与修复 | [Issue收件](../docs/git/issue-intake.md) |
 | 新适配平台的分支、Actions测试与发布后清理 | [适配平台分支](../docs/git/platform-branches.md) |
+| 并行大任务的任务分支与独立worktree | [任务分支](../docs/git/task-branches.md) |
 | 新登录、Token或权限变化 | [平台认证](../docs/git/authentication.md) |
 | Gitea或GitLab | [Gitea预览](../docs/git/gitea.md)、[GitLab有限预览](../docs/git/gitlab.md) |
 
@@ -46,6 +47,7 @@
 | 批量授权 | 用户明确授权某阶段或一批描述清楚的阶段后，同一未变范围不再重复问 |
 | 简短“OK” | 只批准紧接其前的具体提案，不覆盖之后的阶段 |
 | 任务完成后 | 改动文件的任务报告验证结果，分别询问是否提交、是否push；已授权的不重复问 |
+| 任务分支合并与清理 | `git.task-branch-merge`与`git.task-branch-remove`每次都须用户明确同意 |
 
 ## Git与平台工具
 

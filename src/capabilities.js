@@ -46,6 +46,7 @@ const F = "src/preflight-cli.js";
 const U = "src/ux-cli.js";
 const V = "src/html-cli.js";
 const B = "src/backup-cli.js";
+const T = "src/task-branch-cli.js";
 const I = "scripts/install.js";
 
 function cap(id, role, summary, effect, consent, path, command, args, mcp, doc) {
@@ -272,6 +273,14 @@ export const CAPABILITIES = Object.freeze([
     "src/project-rules-cli.js", "enable|disable", "--project ROOT --rule ID|NAME --input ID --expected-revision N --actor NAME [--language L] [--command C] [--workflow F]", null, "docs/project-rules.md"),
 
   // git — 代码平台
+  cap("git.task-branch-create", "git", "用户确认后为任务（组）建分支与仓库外的独立worktree", "file", "user",
+    T, "create", "--project ROOT --branch NAME --base REF [--path DIR]", null, "docs/git/task-branches.md"),
+  cap("git.task-branch-status", "git", "列出任务分支worktree的领先/落后、是否已合并、是否有未提交改动", "read", "none",
+    T, "status", "--project ROOT [--into BRANCH]", null, "docs/git/task-branches.md"),
+  cap("git.task-branch-merge", "git", "按用户勾选的顺序逐个--no-ff合入；冲突中止并报告文件", "file", "user",
+    T, "merge", "--project ROOT --branch B [--branch B ...] [--into BRANCH]", null, "docs/git/task-branches.md"),
+  cap("git.task-branch-remove", "git", "删除已合并的任务分支及其worktree；未合并一律拒绝", "destructive", "user",
+    T, "remove", "--project ROOT --branch B [--branch B ...] [--into BRANCH]", null, "docs/git/task-branches.md"),
   externalCap("git.status", "改动前查看分支与工作区；保留无关改动", "read", "none",
     "git", "status", "--short --branch", "docs/git/development.md"),
   externalCap("git.diff", "查看未暂存与已暂存差异；新文件另查", "read", "none",
