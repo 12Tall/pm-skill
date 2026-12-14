@@ -191,6 +191,8 @@ export const CAPABILITIES = Object.freeze([
     "src/evidence-cli.js", "check", "--project ROOT [--node ID] [--ref REF]", null, "docs/evidence-binding.md"),
   cap("baseline.compare", "review", "与用户选定的备份比较：新增、移除、修改与点数变化", "read", "none",
     "src/baseline-cli.js", "compare", "--project ROOT --baseline FILE [--root ID]", null, "docs/scope-baseline.md"),
+  cap("platform.risk", "review", "按明确Git基线把改动映射为平台风险、相关用例与本机或远端状态", "read", "none",
+    "src/platform-risk-cli.js", null, "--project ROOT --base REF [--platforms linux,windows,macos[,android]] [--config FILE]", null, "docs/platform-risk.md"),
   cap("preflight.inventory", "review", "证据清单声明的一致性预检；不读真实文件", "read", "none",
     F, "inventory", "--action ACTION --file FILE", null, "docs/evidence-inventory.md"),
   cap("preflight.handoff", "review", "交接声明的起草、校验与评估；不批准产品", "read", "none",
