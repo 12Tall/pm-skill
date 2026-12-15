@@ -113,74 +113,77 @@ test("反复错误可原子提议为约束，非反复错误与重复提议被�
   const project = fixture(t);
   const revision = seedDispatchProject(project);
   const db = new DatabaseSync(projectDatabasePath(project));
-  t.after(() => db.close());
-  db.exec("PRAGMA foreign_keys = ON");
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
 
-  recordErrorPattern(db, {
-    id: "ERR-RECUR",
-    category: "test_ci_failure",
-    signature: "Windows 路径失败",
-    prevention: "使用 path.join",
-    occurredAt: "2026-01-01T00:00:00Z",
-  }, revision);
-  recordErrorPattern(db, {
-    category: "test_ci_failure",
-    signature: "windows 路径失败",
-    occurredAt: "2026-01-02T00:00:00Z",
-  }, revision);
-  recordErrorPattern(db, {
-    id: "ERR-ONCE",
-    category: "review_bug",
-    signature: "只发生一次",
-    occurredAt: "2026-01-03T00:00:00Z",
-  }, revision);
+    recordErrorPattern(db, {
+      id: "ERR-RECUR",
+      category: "test_ci_failure",
+      signature: "Windows 路径失败",
+      prevention: "使用 path.join",
+      occurredAt: "2026-01-01T00:00:00Z",
+    }, revision);
+    recordErrorPattern(db, {
+      category: "test_ci_failure",
+      signature: "windows 路径失败",
+      occurredAt: "2026-01-02T00:00:00Z",
+    }, revision);
+    recordErrorPattern(db, {
+      id: "ERR-ONCE",
+      category: "review_bug",
+      signature: "只发生一次",
+      occurredAt: "2026-01-03T00:00:00Z",
+    }, revision);
 
-  assert.throws(
-    () => proposeConstraintFromErrorPattern(
-      db,
-      "ERR-ONCE",
-      proposalOptions(),
-      revision,
-    ),
-    expectCode("INVALID_STATE"),
-  );
+    assert.throws(
+      () => proposeConstraintFromErrorPattern(
+        db,
+        "ERR-ONCE",
+        proposalOptions(),
+        revision,
+      ),
+      expectCode("INVALID_STATE"),
+    );
 
-  const proposed = proposeConstraintFromErrorPattern(
-    db,
-    "ERR-RECUR",
-    proposalOptions(),
-    revision,
-  );
-  assert.equal(proposed.constraintId, "ERRC-ERR-RECUR");
-  assert.equal(proposed.status, "proposed");
-  assert.equal(proposed.pattern.constraintId, "ERRC-ERR-RECUR");
-  assert.deepEqual(
-    { ...db.prepare(`
-      SELECT status,source_input_id,confirmed_input_id
-      FROM pm_project_constraint_items WHERE id = ?
-    `).get("ERRC-ERR-RECUR") },
-    {
-      status: "proposed",
-      source_input_id: "U-SOURCE",
-      confirmed_input_id: null,
-    },
-  );
-  assert.deepEqual(
-    db.prepare(`
-      SELECT node_id,position FROM pm_project_constraint_nodes
-      WHERE constraint_id = ? ORDER BY position
-    `).all("ERRC-ERR-RECUR").map((row) => ({ ...row })),
-    [{ node_id: "T-141-NODE", position: 0 }],
-  );
-  assert.throws(
-    () => proposeConstraintFromErrorPattern(
+    const proposed = proposeConstraintFromErrorPattern(
       db,
       "ERR-RECUR",
       proposalOptions(),
       revision,
-    ),
-    expectCode("CONFLICT"),
-  );
+    );
+    assert.equal(proposed.constraintId, "ERRC-ERR-RECUR");
+    assert.equal(proposed.status, "proposed");
+    assert.equal(proposed.pattern.constraintId, "ERRC-ERR-RECUR");
+    assert.deepEqual(
+      { ...db.prepare(`
+        SELECT status,source_input_id,confirmed_input_id
+        FROM pm_project_constraint_items WHERE id = ?
+      `).get("ERRC-ERR-RECUR") },
+      {
+        status: "proposed",
+        source_input_id: "U-SOURCE",
+        confirmed_input_id: null,
+      },
+    );
+    assert.deepEqual(
+      db.prepare(`
+        SELECT node_id,position FROM pm_project_constraint_nodes
+        WHERE constraint_id = ? ORDER BY position
+      `).all("ERRC-ERR-RECUR").map((row) => ({ ...row })),
+      [{ node_id: "T-141-NODE", position: 0 }],
+    );
+    assert.throws(
+      () => proposeConstraintFromErrorPattern(
+        db,
+        "ERR-RECUR",
+        proposalOptions(),
+        revision,
+      ),
+      expectCode("CONFLICT"),
+    );
+  } finally {
+    db.close();
+  }
 });
 
 test("确认后的产品约束与反复错误模式同时注入派工提示", (t) => {
@@ -245,23 +248,26 @@ test("含控制字符和长签名的模式生成安全标题，确认后不阻�
   const project = fixture(t);
   seedDispatchProject(project);
   const store = new ProjectStore(project);
-  t.after(() => store.close());
-  const entry = {
-    id: `E${"9".repeat(79)}`,
-    category: "runtime_tool_error",
-    signature: `路径\0失败${"🛠".repeat(220)} `,
-  };
-  store.recordErrorPattern(entry);
-  store.recordErrorPattern(entry);
-  const { constraintId } = store.proposeErrorConstraint(entry.id, proposalOptions());
-  apply(store, [
-    input("U-CONFIRM"),
-    { op: "constraint.update", id: constraintId,
-      patch: { status: "confirmed", confirmedInputId: "U-CONFIRM" } },
-  ]);
-  const { prompt } = store.nodeDispatch("T-141-NODE");
-  assert.match(prompt, /# 反复错误模式/u);
-  assert.doesNotMatch(prompt, /[\0\uFFFD]/u);
+  try {
+    const entry = {
+      id: `E${"9".repeat(79)}`,
+      category: "runtime_tool_error",
+      signature: `路径\0失败${"🛠".repeat(220)} `,
+    };
+    store.recordErrorPattern(entry);
+    store.recordErrorPattern(entry);
+    const { constraintId } = store.proposeErrorConstraint(entry.id, proposalOptions());
+    apply(store, [
+      input("U-CONFIRM"),
+      { op: "constraint.update", id: constraintId,
+        patch: { status: "confirmed", confirmedInputId: "U-CONFIRM" } },
+    ]);
+    const { prompt } = store.nodeDispatch("T-141-NODE");
+    assert.match(prompt, /# 反复错误模式/u);
+    assert.doesNotMatch(prompt, /[\0\uFFFD]/u);
+  } finally {
+    store.close();
+  }
 });
 
 test("派工和审查提示只显示已确认且节点范围匹配的反复错误", (t) => {
