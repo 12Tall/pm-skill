@@ -1,5 +1,10 @@
 export function validateDispatchVersion(currentRevision, assignedRevision) {
-  if (!Number.isSafeInteger(currentRevision) || !Number.isSafeInteger(assignedRevision)) {
+  if (
+    !Number.isSafeInteger(currentRevision) ||
+    currentRevision <= 0 ||
+    !Number.isSafeInteger(assignedRevision) ||
+    assignedRevision <= 0
+  ) {
     return false;
   }
   return currentRevision === assignedRevision;

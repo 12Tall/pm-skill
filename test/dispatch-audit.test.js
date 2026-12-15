@@ -6,6 +6,8 @@ test("validateDispatchVersion checks project revision consistency", () => {
   assert.equal(validateDispatchVersion(10, 10), true);
   assert.equal(validateDispatchVersion(11, 10), false);
   assert.equal(validateDispatchVersion(10, "10"), false);
+  assert.equal(validateDispatchVersion(0, 0), false);
+  assert.equal(validateDispatchVersion(-1, -1), false);
 });
 
 test("recordDispatchUsage adds timestamp to usage record", () => {
