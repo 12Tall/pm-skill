@@ -1,3 +1,8 @@
+import {
+  applyConstraintChange,
+  ensureConstraintExtension,
+} from "./constraint-store.js";
+
 const PREFIX = "pm_project_error_";
 const TABLES = Object.freeze({
   schema: `${PREFIX}schema`,
@@ -191,12 +196,9 @@ function validateRows(db) {
   }
 }
 
-export function ensureErrorPatternExtension(db) {
+export function hasErrorPatternExtension(db) {
   const objects = extensionObjects(db);
-  if (objects.length === 0) {
-    withSavepoint(db, () => createExtension(db));
-    return true;
-  }
+  if (objects.length === 0) return false;
   const byKey = new Map();
   for (const object of objects) {
     if (byKey.has(object.key)) throw invalidState();
@@ -219,6 +221,12 @@ export function ensureErrorPatternExtension(db) {
   }
   requireExactTableSql(db);
   validateRows(db);
+  return true;
+}
+
+export function ensureErrorPatternExtension(db) {
+  if (hasErrorPatternExtension(db)) return true;
+  withSavepoint(db, () => createExtension(db));
   return true;
 }
 
@@ -402,6 +410,89 @@ export function getErrorPattern(db, id, present = true) {
   if (!present) return null;
   const row = db.prepare(`SELECT * FROM ${TABLES.patterns} WHERE id = ?`).get(id);
   return row ? patternObject(db, row) : null;
+}
+
+function validateConstraintOptions(options) {
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw invalidArgument("options must be an object");
+  }
+  const limits = {
+    rule: 4000,
+    scope: 4000,
+    forbidden: 4000,
+    verification: 4000,
+  };
+  for (const [field, maximum] of Object.entries(limits)) {
+    const value = options[field];
+    if (typeof value !== "string" || value.trim().length === 0 ||
+      value !== value.trim() || Array.from(value).length > maximum) {
+      throw invalidArgument(`${field} must be a non-empty trimmed string`);
+    }
+  }
+  if (!validId(options.sourceInputId)) {
+    throw invalidArgument("sourceInputId is invalid");
+  }
+  if (Object.hasOwn(options, "constraintId") && !validId(options.constraintId)) {
+    throw invalidArgument("constraintId is invalid");
+  }
+  if (Object.hasOwn(options, "title")) {
+    if (typeof options.title !== "string" || options.title.trim().length === 0 ||
+      options.title !== options.title.trim() || Array.from(options.title).length > 200) {
+      throw invalidArgument("title must be a non-empty trimmed string");
+    }
+  }
+  const nodeIds = options.nodeIds ?? [];
+  if (!Array.isArray(nodeIds) || nodeIds.some((id) => !validId(id)) ||
+    new Set(nodeIds).size !== nodeIds.length) {
+    throw invalidArgument("nodeIds must be an array of unique valid ids");
+  }
+  return nodeIds;
+}
+
+export function proposeConstraintFromErrorPattern(db, patternId, options, revision = 1) {
+  if (!validId(patternId)) throw invalidArgument("patternId is invalid");
+  if (!validRevision(revision)) throw invalidArgument("revision is invalid");
+  const present = hasErrorPatternExtension(db);
+  const pattern = getErrorPattern(db, patternId, present);
+  if (pattern === null) throw codedError("NOT_FOUND", "error pattern was not found");
+  if (!pattern.recurring) throw invalidState("error pattern is not recurring");
+  if (pattern.constraintId !== null) {
+    throw codedError("CONFLICT", "error pattern already has a constraint");
+  }
+  const nodeIds = validateConstraintOptions(options);
+  const constraintId = options.constraintId ?? `ERRC-${patternId}`;
+  if (!validId(constraintId)) throw invalidArgument("constraintId is invalid");
+  const title = options.title ?? `防范反复错误：${pattern.signature}`;
+  if (title !== title.trim() || Array.from(title).length > 200) {
+    throw invalidArgument("title is invalid");
+  }
+
+  return withSavepoint(db, () => {
+    const constraintPresent = ensureConstraintExtension(db);
+    applyConstraintChange(db, {
+      op: "constraint.add",
+      id: constraintId,
+      title,
+      rule: options.rule,
+      scope: options.scope,
+      forbidden: options.forbidden,
+      verification: options.verification,
+      status: "proposed",
+      sourceInputId: options.sourceInputId,
+      confirmedInputId: null,
+      nodeIds,
+    }, revision, constraintPresent);
+    db.prepare(`
+      UPDATE ${TABLES.patterns}
+      SET constraint_id = ?, updated_revision = ?
+      WHERE id = ?
+    `).run(constraintId, revision, patternId);
+    return {
+      pattern: getErrorPattern(db, patternId),
+      constraintId,
+      status: "proposed",
+    };
+  });
 }
 
 export function linkErrorConstraint(db, patternId, constraintId, revision = 1) {
