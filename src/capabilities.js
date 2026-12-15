@@ -44,6 +44,7 @@ const R = "src/cli.js";
 const H = "src/headless-cli.js";
 const F = "src/preflight-cli.js";
 const D = "src/delivery-cli.js";
+const E = "src/error-pattern-cli.js";
 const U = "src/ux-cli.js";
 const V = "src/html-cli.js";
 const ULOG = "src/usage-cli.js";
@@ -237,6 +238,14 @@ export const CAPABILITIES = Object.freeze([
     "src/affected-tests-cli.js", null, "--run [--cache] [--project ROOT] [--base REF]", null, "docs/project-rules.md"),
   cap("test.cache-clear", "review", "清空本项目在本机的测试结果缓存", "file", "none",
     "src/affected-tests-cli.js", null, "--clear-cache [--project ROOT]", null, "docs/project-rules.md"),
+  cap("error-pattern.record", "review", "记录一次脱敏错误；同一模式第二次出现时提示升级约束", "write", "none",
+    E, "record", "--project ROOT --category C --signature S [--prevention P] [--link kind:target]... [--id ID] [--occurred-at ISO] [--expected-revision N]", null, "docs/error-patterns.md"),
+  cap("error-pattern.list", "review", "按类别或是否反复列出错误模式", "read", "none",
+    E, "list", "--project ROOT [--category C] [--recurring true|false]", null, "docs/error-patterns.md"),
+  cap("error-pattern.show", "review", "查看错误模式、出现次数及关联证据", "read", "none",
+    E, "show", "--project ROOT --id ID", null, "docs/error-patterns.md"),
+  cap("error-pattern.propose-constraint", "review", "从反复错误生成待确认的防范约束，不代替用户确认", "write", "none",
+    E, "propose-constraint", "--project ROOT --id PATTERN_ID --rule R --scope S --forbidden F --verification V --source-input INPUT_ID [--title T] [--constraint-id CID] [--node NID]... [--expected-revision N]", null, "docs/error-patterns.md"),
   cap("template.list", "review", "列出本机可跨项目复用的失败场景检查模板", "read", "none",
     "src/check-templates-cli.js", "list", "", null, "docs/check-templates.md"),
   cap("template.show", "review", "读取一份失败场景检查模板", "read", "none",
