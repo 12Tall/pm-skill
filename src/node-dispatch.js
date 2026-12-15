@@ -4,6 +4,10 @@ import {
   readReviews,
 } from "./constraint-store.js";
 import { ensureDependencyExtension } from "./dependency-store.js";
+import {
+  hasErrorPatternExtension,
+  listErrorPatterns,
+} from "./error-pattern-store.js";
 import { ensureKindExtension, readNodeKind } from "./kind-store.js";
 import { validateStoredConfig } from "./runtime-config.js";
 import { selectTaskModel } from "./task-models.js";
@@ -161,10 +165,67 @@ function oneLine(value) {
   return String(value).split(/\r\n|[\r\n\u0085\u2028\u2029]/u).join(" ↵ ");
 }
 
+const ERROR_SUMMARY_MAX_CHARS = 200;
+const ERROR_SECTION_MAX_BYTES = 4000;
+
+function safeErrorText(value) {
+  return oneLine(value).replace(
+    /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu,
+    " ",
+  );
+}
+
+function errorSummary(value) {
+  const characters = Array.from(safeErrorText(value));
+  if (characters.length <= ERROR_SUMMARY_MAX_CHARS) return characters.join("");
+  return `${characters.slice(0, ERROR_SUMMARY_MAX_CHARS - 1).join("")}…`;
+}
+
+function recurringErrorLine(error) {
+  return `- ${safeErrorText(error.id)} [${safeErrorText(error.category)}] ${errorSummary(error.signature)}（次数：${error.count}；防范：${errorSummary(error.prevention || "待补充")}；关联约束：${safeErrorText(error.constraintId ?? "无")}）`;
+}
+
+function recurringErrorSection(recurringErrors, byteBudget) {
+  const prefix = "\n\n";
+  const lines = ["# 反复错误模式（已达第2次以上，注意防范）"];
+  const firstLine = recurringErrorLine(recurringErrors[0]);
+  if (
+    Buffer.byteLength(`${prefix}${lines[0]}\n${firstLine}`, "utf8") >
+      byteBudget
+  ) {
+    return null;
+  }
+  lines.push(firstLine);
+
+  for (let index = 1; index < recurringErrors.length; index += 1) {
+    const line = recurringErrorLine(recurringErrors[index]);
+    const remaining = recurringErrors.length - index - 1;
+    const candidate = [...lines, line];
+    if (remaining > 0) candidate.push(`（其余 ${remaining} 条已省略）`);
+    if (
+      Buffer.byteLength(`${prefix}${candidate.join("\n")}`, "utf8") <=
+        byteBudget
+    ) {
+      lines.push(line);
+      continue;
+    }
+    const omitted = `（其余 ${recurringErrors.length - index} 条已省略）`;
+    if (
+      Buffer.byteLength(`${prefix}${[...lines, omitted].join("\n")}`, "utf8") <=
+        byteBudget
+    ) {
+      lines.push(omitted);
+    }
+    break;
+  }
+  return lines.join("\n");
+}
+
 export function buildNodePrompt(details, extraPrompt = null) {
   const constraints = details.constraints ?? [];
   const pendingConstraints = details.pendingConstraints ?? [];
   const reviews = details.reviews ?? [];
+  const recurringErrors = details.recurringErrors ?? [];
   const parentLines = details.parents.length === 0
     ? "（无）"
     : details.parents
@@ -198,6 +259,7 @@ export function buildNodePrompt(details, extraPrompt = null) {
     "# 产品约束（实现、测试、审查、返工共用）",
     constraintLines,
   ];
+  const errorSectionIndex = sections.length;
   if (pendingConstraints.length > 0) {
     sections.push(
       "",
@@ -229,8 +291,10 @@ export function buildNodePrompt(details, extraPrompt = null) {
     "- 不得把“待确认约束”当作要求。",
     "- 最后列出改动的文件、运行过的检查与结果、未完成项。",
   );
-  let prompt = sections.join("\n");
-  if (extraPrompt !== null) return appendNodePrompt(prompt, extraPrompt);
+  const basePrompt = sections.join("\n");
+  let prompt = extraPrompt !== null
+    ? appendNodePrompt(basePrompt, extraPrompt)
+    : basePrompt;
   if (
     prompt.trim().length === 0 ||
     prompt.includes("\0") ||
@@ -238,7 +302,24 @@ export function buildNodePrompt(details, extraPrompt = null) {
   ) {
     throw invalid("task.prompt is invalid");
   }
-  return prompt;
+
+  if (recurringErrors.length === 0) return prompt;
+  const remaining = 100000 - Buffer.byteLength(prompt, "utf8");
+  const errorSection = recurringErrorSection(
+    recurringErrors,
+    Math.min(ERROR_SECTION_MAX_BYTES, remaining),
+  );
+  if (errorSection === null) return prompt;
+
+  const promptWithErrors = [
+    ...sections.slice(0, errorSectionIndex),
+    "",
+    errorSection,
+    ...sections.slice(errorSectionIndex),
+  ].join("\n");
+  return extraPrompt !== null
+    ? appendNodePrompt(promptWithErrors, extraPrompt)
+    : promptWithErrors;
 }
 
 function notReadyReasons(db, node, kind, reviews) {
@@ -334,6 +415,11 @@ export function readNodeDispatch(db, nodeId, options = {}) {
     { nodeId: node.id, state: "open" },
     constraintPresent,
   );
+  const errorPresent = hasErrorPatternExtension(db);
+  const recurringErrors = errorPresent
+    ? listErrorPatterns(db, { recurring: true }, true)
+        .toSorted((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+    : [];
 
   const reasons = notReadyReasons(db, node, kindEntry.kind, reviews);
   if (reasons.length > 0) {
@@ -362,6 +448,7 @@ export function readNodeDispatch(db, nodeId, options = {}) {
       constraints,
       pendingConstraints,
       reviews,
+      recurringErrors,
     },
     Object.hasOwn(options, "extraPrompt") ? options.extraPrompt : null,
   );
