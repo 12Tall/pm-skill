@@ -9,6 +9,7 @@ import {
   proposeConstraintFromErrorPattern,
   recordErrorPattern,
 } from "../src/error-pattern-store.js";
+import { buildNodePrompt } from "../src/node-dispatch.js";
 import { ProjectStore, projectDatabasePath } from "../src/project-store.js";
 
 function fixture(t) {
@@ -55,8 +56,34 @@ function seedDispatchProject(project) {
         acceptance: "提示包含约束与错误模式",
       },
       {
+        op: "node.add",
+        id: "T-REVIEW-NODE",
+        title: "审查错误防范",
+        description: "审查反复错误",
+        acceptance: "审查提示只包含适用错误",
+      },
+      {
+        op: "node.add",
+        id: "T-OTHER-NODE",
+        title: "其它节点",
+        description: "验证节点范围隔离",
+        acceptance: "其它节点错误不泄漏",
+      },
+      {
         op: "kind.set",
         nodeId: "T-141-NODE",
+        kind: "write",
+        inputId: "U-SOURCE",
+      },
+      {
+        op: "kind.set",
+        nodeId: "T-REVIEW-NODE",
+        kind: "review",
+        inputId: "U-SOURCE",
+      },
+      {
+        op: "kind.set",
+        nodeId: "T-OTHER-NODE",
         kind: "write",
         inputId: "U-SOURCE",
       },
@@ -67,14 +94,14 @@ function seedDispatchProject(project) {
   }
 }
 
-function proposalOptions() {
+function proposalOptions(nodeIds = ["T-141-NODE"]) {
   return {
     rule: "路径必须由平台无关 API 生成",
     scope: "文件路径处理",
     forbidden: "禁止拼接平台专属分隔符",
     verification: "运行可移植性测试",
     sourceInputId: "U-SOURCE",
-    nodeIds: ["T-141-NODE"],
+    nodeIds,
   };
 }
 
@@ -214,6 +241,133 @@ test("确认后的产品约束与反复错误模式同时注入派工提示", (t
   }
 });
 
+test("含控制字符和长签名的模式生成安全标题，确认后不阻断派工", (t) => {
+  const project = fixture(t);
+  seedDispatchProject(project);
+  const store = new ProjectStore(project);
+  t.after(() => store.close());
+  const entry = {
+    id: `E${"9".repeat(79)}`,
+    category: "runtime_tool_error",
+    signature: `路径\0失败${"🛠".repeat(220)} `,
+  };
+  store.recordErrorPattern(entry);
+  store.recordErrorPattern(entry);
+  const { constraintId } = store.proposeErrorConstraint(entry.id, proposalOptions());
+  apply(store, [
+    input("U-CONFIRM"),
+    { op: "constraint.update", id: constraintId,
+      patch: { status: "confirmed", confirmedInputId: "U-CONFIRM" } },
+  ]);
+  const { prompt } = store.nodeDispatch("T-141-NODE");
+  assert.match(prompt, /# 反复错误模式/u);
+  assert.doesNotMatch(prompt, /[\0\uFFFD]/u);
+});
+
+test("派工和审查提示只显示已确认且节点范围匹配的反复错误", (t) => {
+  const project = fixture(t);
+  const revision = seedDispatchProject(project);
+  const db = new DatabaseSync(projectDatabasePath(project));
+  db.exec("PRAGMA foreign_keys = ON");
+  const patterns = [
+    ["ERR-MATCHED", "MATCHED-CONFIRMED-TEXT", "MATCHED-PREVENTION"],
+    ["ERR-UNPROPOSED", "UNPROPOSED-SECRET-TEXT", "UNPROPOSED-PREVENTION"],
+    ["ERR-PENDING", "PENDING-SECRET-TEXT", "PENDING-PREVENTION"],
+    ["ERR-OTHER", "OTHER-NODE-SECRET-TEXT", "OTHER-PREVENTION"],
+    ["ERR-RETIRED", "RETIRED-SECRET-TEXT", "RETIRED-PREVENTION"],
+  ];
+  try {
+    for (const [id, signature, prevention] of patterns) {
+      recordErrorPattern(db, {
+        id,
+        category: "review_bug",
+        signature,
+        prevention,
+        occurredAt: "2026-03-01T00:00:00Z",
+      }, revision);
+      recordErrorPattern(db, {
+        category: "review_bug",
+        signature,
+        occurredAt: "2026-03-02T00:00:00Z",
+      }, revision);
+    }
+    proposeConstraintFromErrorPattern(
+      db,
+      "ERR-MATCHED",
+      proposalOptions(["T-141-NODE", "T-REVIEW-NODE"]),
+      revision,
+    );
+    proposeConstraintFromErrorPattern(
+      db,
+      "ERR-PENDING",
+      proposalOptions(["T-141-NODE", "T-REVIEW-NODE"]),
+      revision,
+    );
+    proposeConstraintFromErrorPattern(
+      db,
+      "ERR-OTHER",
+      proposalOptions(["T-OTHER-NODE"]),
+      revision,
+    );
+    proposeConstraintFromErrorPattern(
+      db,
+      "ERR-RETIRED",
+      proposalOptions(["T-141-NODE", "T-REVIEW-NODE"]),
+      revision,
+    );
+  } finally {
+    db.close();
+  }
+
+  const store = new ProjectStore(project);
+  try {
+    apply(store, [
+      input("U-CONFIRM"),
+      {
+        op: "constraint.update",
+        id: "ERRC-ERR-MATCHED",
+        patch: { status: "confirmed", confirmedInputId: "U-CONFIRM" },
+      },
+      {
+        op: "constraint.update",
+        id: "ERRC-ERR-OTHER",
+        patch: { status: "confirmed", confirmedInputId: "U-CONFIRM" },
+      },
+      {
+        op: "constraint.update",
+        id: "ERRC-ERR-RETIRED",
+        patch: { status: "retired" },
+      },
+    ]);
+
+    const prompts = [
+      ["派工", store.nodeDispatch("T-141-NODE").prompt],
+      ["审查", store.nodeDispatch("T-REVIEW-NODE").prompt],
+    ];
+    const forbidden = [
+      "UNPROPOSED-SECRET-TEXT",
+      "UNPROPOSED-PREVENTION",
+      "PENDING-SECRET-TEXT",
+      "PENDING-PREVENTION",
+      "OTHER-NODE-SECRET-TEXT",
+      "OTHER-PREVENTION",
+      "RETIRED-SECRET-TEXT",
+      "RETIRED-PREVENTION",
+    ];
+    const leaks = [];
+    for (const [kind, prompt] of prompts) {
+      assert.match(prompt, /MATCHED-CONFIRMED-TEXT/u);
+      assert.match(prompt, /MATCHED-PREVENTION/u);
+      leaks.push(...forbidden
+        .filter((text) => prompt.includes(text))
+        .map((text) => `${kind}:${text}`));
+    }
+    assert.deepEqual(leaks, []);
+  } finally {
+    store.close();
+  }
+});
+
 test("无错误模式扩展时派工正常且只读检查不建表", (t) => {
   const project = fixture(t);
   seedDispatchProject(project);
@@ -241,45 +395,34 @@ test("无错误模式扩展时派工正常且只读检查不建表", (t) => {
   }
 });
 
-test("超长或含空字符的反复错误模式被截断并转义，不阻断派工", (t) => {
-  const project = fixture(t);
-  seedDispatchProject(project);
-
-  const db = new DatabaseSync(projectDatabasePath(project));
-  try {
-    const longSig = `prefix\0${"x".repeat(60000)}`;
-    recordErrorPattern(db, {
+test("超长或含空字符的反复错误模式被截断并转义，不阻断提示渲染", () => {
+  const longSig = `prefix\0${"x".repeat(60000)}`;
+  const details = {
+    nodeId: "T-141-NODE",
+    title: "实现错误防范",
+    kind: "write",
+    parents: [],
+    description: "处理反复错误",
+    acceptance: "提示包含约束与错误模式",
+    recurringErrors: [{
       id: "ERR-HUGE",
       category: "runtime_tool_error",
       signature: longSig,
       prevention: `prev\0${"p".repeat(60000)}`,
-      occurredAt: "2026-01-01T00:00:00Z",
-    }, 2);
-    recordErrorPattern(db, {
-      category: "runtime_tool_error",
-      signature: longSig,
-      occurredAt: "2026-01-02T00:00:00Z",
-    }, 2);
-  } finally {
-    db.close();
-  }
+      count: 2,
+      constraintId: "ERRC-ERR-HUGE",
+    }],
+  };
 
-  const store = new ProjectStore(project);
-  try {
-    const dispatch = store.nodeDispatch("T-141-NODE");
-    assert.match(dispatch.prompt, /- ERR-HUGE \[runtime_tool_error\] prefix/u);
-    assert.equal(dispatch.prompt.includes("\0"), false);
-    assert.ok(Buffer.byteLength(dispatch.prompt, "utf8") <= 100000);
+  const prompt = buildNodePrompt(details);
+  assert.match(prompt, /- ERR-HUGE \[runtime_tool_error\] prefix/u);
+  assert.equal(prompt.includes("\0"), false);
+  assert.ok(Buffer.byteLength(prompt, "utf8") <= 100000);
 
-    const baseLen = Buffer.byteLength(dispatch.prompt, "utf8");
-    const extraNeed = 99980 - baseLen;
-    if (extraNeed > 0) {
-      const tight = store.nodeDispatch("T-141-NODE", {
-        extraPrompt: "a".repeat(extraNeed),
-      });
-      assert.ok(Buffer.byteLength(tight.prompt, "utf8") <= 100000);
-    }
-  } finally {
-    store.close();
+  const baseLen = Buffer.byteLength(prompt, "utf8");
+  const extraNeed = 99980 - baseLen;
+  if (extraNeed > 0) {
+    const tight = buildNodePrompt(details, "a".repeat(extraNeed));
+    assert.ok(Buffer.byteLength(tight, "utf8") <= 100000);
   }
 });

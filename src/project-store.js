@@ -83,6 +83,11 @@ import {
   readReviews,
   readVerifications,
 } from "./constraint-store.js";
+import {
+  hasErrorPatternExtension,
+  proposeConstraintFromErrorPattern,
+  recordErrorPattern as storeErrorPattern,
+} from "./error-pattern-store.js";
 
 const SCHEMA_VERSION = 1;
 const MAX_BATCH_CHANGES = 200;
@@ -1117,6 +1122,7 @@ export class ProjectStore {
         ensureLabelExtension(this.#db);
         ensureLedgerExtension(this.#db);
         ensureConstraintExtension(this.#db);
+        hasErrorPatternExtension(this.#db);
       });
     } catch (error) {
       this.#db.close();
@@ -1268,6 +1274,58 @@ export class ProjectStore {
         now,
       );
       return { revision, applied: checked.changes.length };
+    });
+  }
+
+  recordErrorPattern(entry, expectedRevision = this.info().revision) {
+    return this.#writeErrorPattern(expectedRevision, "记录错误模式", (revision) => {
+      const result = storeErrorPattern(this.#db, entry, revision);
+      return { result, change: { op: "error-pattern.record", patternId: result.id } };
+    });
+  }
+
+  proposeErrorConstraint(patternId, options, expectedRevision = this.info().revision) {
+    return this.#writeErrorPattern(expectedRevision, "提议反复错误防范约束", (revision) => {
+      const result = proposeConstraintFromErrorPattern(this.#db, patternId, options, revision);
+      const change = {
+        op: "error-pattern.propose-constraint",
+        patternId,
+        constraintId: result.constraintId,
+      };
+      return { result, change };
+    });
+  }
+
+  #writeErrorPattern(expectedRevision, reason, operation) {
+    this.#ensureOpen();
+    return transaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const current = this.#db
+        .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
+        .get();
+      if (current.revision !== expectedRevision) {
+        throw codedError("STALE_REVISION", "project revision does not match");
+      }
+      const revision = current.revision + 1;
+      if (!Number.isSafeInteger(revision)) {
+        throw codedError("INVALID_STATE", "project revision limit reached");
+      }
+
+      const { result, change } = operation(revision);
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
+      ).run(revision, now);
+      validateFinalState(this.#db);
+      hasErrorPatternExtension(this.#db);
+      ensureConstraintExtension(this.#db);
+      // 审计只存关联标识，避免再复制可能含有敏感内容的原始错误。
+      this.#db.prepare(`
+        INSERT INTO pm_project_history (
+          revision, actor, reason, changes_json, created_at
+        ) VALUES (?, ?, ?, ?, ?)
+      `).run(revision, "error-pattern", reason, JSON.stringify([change]), now);
+      return result;
     });
   }
 

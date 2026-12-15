@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   applyConstraintChange,
   ensureConstraintExtension,
@@ -412,6 +413,19 @@ export function getErrorPattern(db, id, present = true) {
   return row ? patternObject(db, row) : null;
 }
 
+function defaultConstraintId(patternId) {
+  const candidate = `ERRC-${patternId}`;
+  if (candidate.length <= 80) return candidate;
+  const digest = createHash("sha256").update(candidate).digest("hex").slice(0, 16);
+  return `${candidate.slice(0, 63)}-${digest}`;
+}
+
+function defaultConstraintTitle(pattern) {
+  // 保留换行供派工按原规则显示，避免 NUL 等控制字符通过约束标题进入提示。
+  const cleaned = pattern.signature.replace(/[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f]/gu, " ").trim() || pattern.id;
+  return Array.from(`防范反复错误：${cleaned}`).slice(0, 200).join("").trim();
+}
+
 function validateConstraintOptions(options) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw invalidArgument("options must be an object");
@@ -460,9 +474,9 @@ export function proposeConstraintFromErrorPattern(db, patternId, options, revisi
     throw codedError("CONFLICT", "error pattern already has a constraint");
   }
   const nodeIds = validateConstraintOptions(options);
-  const constraintId = options.constraintId ?? `ERRC-${patternId}`;
+  const constraintId = options.constraintId ?? defaultConstraintId(patternId);
   if (!validId(constraintId)) throw invalidArgument("constraintId is invalid");
-  const title = options.title ?? `防范反复错误：${pattern.signature}`;
+  const title = options.title ?? defaultConstraintTitle(pattern);
   if (title !== title.trim() || Array.from(title).length > 200) {
     throw invalidArgument("title is invalid");
   }

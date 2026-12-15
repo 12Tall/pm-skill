@@ -17,12 +17,15 @@
 | [交接声明预检](../docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（只检查声明，不读声明的真实文件、不批准产品） |
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 | [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
+| [反复错误与约束提案](../docs/error-patterns.md) | `error-pattern-cli.js record` / `list` / `show` / `propose-constraint` |
 | [交付核验与三分报告](../docs/delivery.md) | `delivery-cli.js verify` / `report` |
 | [失败场景检查模板](../docs/check-templates.md) | `check-templates-cli.js list` / `show` / `add` / `remove` |
 
 交付前用`delivery.report`，任务完成、验收通过、发布授权三项分开报告，不自动发布。
 
 失败断言先归类再返工；测试预期错误或需求未定时，不改生产代码。
+
+测试或 CI 失败、审查确认的缺陷、运行或工具错误，按独立事件记录脱敏特征。再次出现时向用户建议防范约束，未经确认不得作为要求。
 
 新任务开工前用`template.list`查找可用模板。已验证的失败场景须经用户同意，才可用`template.add`提炼复用。
 

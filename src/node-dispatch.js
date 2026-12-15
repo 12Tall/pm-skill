@@ -409,17 +409,29 @@ export function readNodeDispatch(db, nodeId, options = {}) {
     constraintPresent,
   );
   const constraints = applicableConstraints.filter(({ status }) => status === "confirmed");
-  const pendingConstraints = applicableConstraints.filter(({ status }) => status === "proposed");
   const reviews = readReviews(
     db,
     { nodeId: node.id, state: "open" },
     constraintPresent,
   );
   const errorPresent = hasErrorPatternExtension(db);
-  const recurringErrors = errorPresent
+  const recurringPatterns = errorPresent
     ? listErrorPatterns(db, { recurring: true }, true)
-        .toSorted((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
     : [];
+  const errorConstraintIds = new Set(
+    recurringPatterns
+      .map(({ constraintId }) => constraintId)
+      .filter((constraintId) => constraintId !== null),
+  );
+  const pendingConstraints = applicableConstraints
+    .filter(({ status }) => status === "proposed")
+    .map((constraint) => errorConstraintIds.has(constraint.id)
+      ? { ...constraint, title: "（关联错误模式提案，标题已隐藏）" }
+      : constraint);
+  const confirmedConstraintIds = new Set(constraints.map(({ id }) => id));
+  const recurringErrors = recurringPatterns
+    .filter(({ constraintId }) => confirmedConstraintIds.has(constraintId))
+    .toSorted((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
   const reasons = notReadyReasons(db, node, kindEntry.kind, reviews);
   if (reasons.length > 0) {
