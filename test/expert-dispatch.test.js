@@ -82,4 +82,8 @@ test("checkExpertDispatch validates expert use via evaluateExpertUse", () => {
   const result = checkExpertDispatch(request, decision, environment);
   assert.equal(result.eligible, true);
   assert.equal(result.role, 'ux-expert');
+
+  const denied = checkExpertDispatch(request, { ...decision, executionAllowed: false }, environment);
+  assert.equal(denied.eligible, false);
+  assert.ok(Array.isArray(denied.reasons));
 });
