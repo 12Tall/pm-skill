@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 
-import { APP_CSS, APP_JS, PAGE, sinceForWindow } from "./monitor-page.js";
+import { APP_CSS, APP_JS, PAGE } from "./monitor-page.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import {
   emptyRunSummary,
@@ -86,28 +86,6 @@ function validHost(request) {
   const host = request.headers.host;
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
-function rowsSummary(rows, groupKey) {
-  const groups = new Map();
-  let ok = 0;
-  for (const row of rows) {
-    if (row.ok) ok += 1;
-    const key = row[groupKey] ?? null;
-    const group = groups.get(key) ?? { count: 0, failed: 0, duration: 0 };
-    group.count += 1;
-    if (!row.ok) group.failed += 1;
-    group.duration += Number(row.duration_ms) || 0;
-    groups.set(key, group);
-  }
-  return {
-    total: rows.length,
-    ok,
-    failed: rows.length - ok,
-    groups,
-    first: rows.length ? rows.at(-1).ts : null,
-    last: rows.length ? rows[0].ts : null,
-  };
-}
-
 
 function floorUtcDay(ms) {
   const date = new Date(ms);

@@ -1,3 +1,4 @@
+import { bdi, escapeAttribute, escapeText } from "./html-text.js";
 import { invalidKeysMessage } from "./key-errors.js";
 import { createHash } from "node:crypto";
 import { createWorkCalendar } from "./work-calendar.js";
@@ -1515,44 +1516,6 @@ function validateOptions(value, scheduleGeneratedAt) {
   return generatedAt;
 }
 
-function cleanText(value) {
-  let result = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        result += value[index] + value[index + 1];
-        index += 1;
-      } else {
-        result += "\ufffd";
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      result += "\ufffd";
-    } else if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      result += "\ufffd";
-    } else {
-      result += value[index];
-    }
-  }
-  return result;
-}
-
-function escapeText(value) {
-  return cleanText(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function escapeAttribute(value) {
-  return escapeText(value).replaceAll('"', "&quot;");
-}
-
-function bdi(value) {
-  return `<bdi>${escapeText(value)}</bdi>`;
-}
-
 function two(value) {
   return String(value).padStart(2, "0");
 }
@@ -2176,7 +2139,7 @@ export function renderGanttHtml(schedule, options) {
     }
   }
   const rootMeta =
-    model.rootId === null ? "全部计划" : `只含所选分支 ${escapeText(cleanText(model.rootId))}`;
+    model.rootId === null ? "全部计划" : `只含所选分支 ${escapeText(model.rootId)}`;
   const statusOptions = STATES.map(
     (state) => `<option value="${state}">${STATUS[state].icon} ${STATUS[state].label}</option>`,
   ).join("");

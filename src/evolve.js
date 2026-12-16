@@ -20,7 +20,6 @@ import {
   isAbsolute,
   join,
   posix,
-  relative,
 } from "node:path";
 import { buildSandboxArgv, runWorker as defaultRunWorker } from "./headless.js";
 

@@ -1,13 +1,13 @@
 # CI 分级矩阵
 
-CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固定矩阵。
+手动运行用`workflow_dispatch`；正式发布未复用已有验证时，通过`workflow_call`调用`standard`。
 
 ## Tier
 
 | tier | 系统与 Node | 阻断规则 |
 | --- | --- | --- |
 | `quick` | Ubuntu 24.04 × 26.13.1 | 新失败或 TAP 不完整会阻断 |
-| `standard` | Ubuntu、Windows × 22.13.0、26.13.1 | 所有矩阵项都阻断（Windows 经 run 48811847078 全绿验证后改为阻断） |
+| `standard` | Ubuntu、Windows × 22.13.0、26.13.1 | 所有矩阵项都阻断 |
 | `full` | `standard`的4项 + macOS × 22.13.0、26.13.1（advisory，不阻断） | Ubuntu、Windows阻断；macOS仅供参考 |
 | `ubuntu` | Ubuntu 24.04 × 22.13.0、26.13.1；平台分支专用 | 两项都阻断 |
 | `windows` | Windows latest × 22.13.0、26.13.1；平台分支专用 | 两项都阻断 |
@@ -17,13 +17,13 @@ CI 只由 `workflow_dispatch` 启动。选择 tier 后，计划作业生成固�
 ## 作业流程
 
 ```txt
-workflow_dispatch(tier, targeted_os, targeted_tests)
+workflow_dispatch(tier, targeted_os, targeted_tests) 或 workflow_call(tier)
   └─ plan：生成 include 矩阵并校验定向用例
        └─ test：准备环境
             ├─ 常规档：test-full suite → tests.tap + test-full-suite.json
             ├─ targeted：Node测试器 → tests.tap + files.json
             ├─ ci-triage → triage.md + triage.json
-            ├─ test-full journeys → 干净导出 + 5个TAP + 汇总
+            ├─ test-full journeys → 干净导出 + 5个TAP + 汇总（定向档仅在选中旅程时运行）
             ├─ Step Summary
             └─ artifact
 ```
@@ -51,8 +51,6 @@ workflow_dispatch(tier, targeted_os, targeted_tests)
 基线文件是 `test/fixtures/ci-known-failures.json`。匹配键是 `file + name`，并检查平台与 Node 主版本。
 
 基线只降不升。删除已恢复的 known 条目前，应先核对各适用矩阵项。
-
-5个旅程已改为在干净导出中运行，对应的缺少配置 known 条目已删除。
 
 新增 flaky 条目必须填写具体原因。不得用 flaky 隐藏稳定复现的新失败。
 

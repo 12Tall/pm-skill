@@ -203,9 +203,6 @@ const BYTES = scalar((value) => {
 const SHA256 = scalar((value) => {
   if (typeof value !== 'string' || !SHA256_PATTERN.test(value)) fail();
 });
-const BOOLEAN = scalar((value) => {
-  if (typeof value !== 'boolean') fail();
-});
 
 const FILE = object({path: PATH, bytes: BYTES, sha256: SHA256});
 

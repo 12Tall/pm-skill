@@ -1,3 +1,4 @@
+import { bdi, escapeAttribute, escapeText } from "./html-text.js";
 import { invalidKeysMessage } from "./key-errors.js";
 import { createHash } from "node:crypto";
 
@@ -1390,44 +1391,6 @@ function validateOptions(value) {
   };
 }
 
-function cleanText(value) {
-  let result = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        result += value[index] + value[index + 1];
-        index += 1;
-      } else {
-        result += "\ufffd";
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      result += "\ufffd";
-    } else if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      result += "\ufffd";
-    } else {
-      result += value[index];
-    }
-  }
-  return result;
-}
-
-function escapeText(value) {
-  return cleanText(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function escapeAttribute(value) {
-  return escapeText(value).replaceAll('"', "&quot;");
-}
-
-function bdi(value) {
-  return `<bdi>${escapeText(value)}</bdi>`;
-}
-
 function shown(value) {
   return bdi(value.length === 0 ? "无" : value);
 }
@@ -1679,7 +1642,7 @@ export function renderPlanHtml(snapshot, options) {
   const rootMeta =
     model.rootId === null
       ? "全部计划"
-      : `只含所选分支 ${escapeText(cleanText(model.rootId))}`;
+      : `只含所选分支 ${escapeText(model.rootId)}`;
   const questions = checkedOptions.details
     ? renderQuestions(model.openQuestions)
     : "";

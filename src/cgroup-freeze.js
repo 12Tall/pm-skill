@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import * as realFs from "node:fs";
-import { basename, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { invalidKeysMessage } from "./key-errors.js";
 import { canonicalProspectivePath, pathContains } from "./task-conflict.js";
 

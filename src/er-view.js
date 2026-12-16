@@ -1,3 +1,4 @@
+import { bdi, cleanText, escapeAttribute, escapeText } from "./html-text.js";
 import { invalidKeysMessage } from "./key-errors.js";
 import { createHash } from "node:crypto";
 
@@ -2082,44 +2083,6 @@ function validateOptions(value) {
   return { generatedAt: formatGeneratedAt(options.generatedAt) };
 }
 
-function cleanText(value) {
-  let result = "";
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        result += value[index] + value[index + 1];
-        index += 1;
-      } else {
-        result += "\ufffd";
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      result += "\ufffd";
-    } else if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
-      result += "\ufffd";
-    } else {
-      result += value[index];
-    }
-  }
-  return result;
-}
-
-function escapeText(value) {
-  return cleanText(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function escapeAttribute(value) {
-  return escapeText(value).replaceAll('"', "&quot;");
-}
-
-function bdi(value) {
-  return `<bdi>${escapeText(value)}</bdi>`;
-}
-
 function svgText(value) {
   return `<tspan class="isolate">${escapeText(value)}</tspan>`;
 }
@@ -2300,7 +2263,7 @@ function renderDiagram(tables, relations) {
     }
     const labelX = relationGeometry.label.x + relationGeometry.label.width / 2;
     const labelY = relationGeometry.label.y + relationGeometry.label.height - 4;
-    return `<g class="er-edge relation-${relation.kind}" data-relation-id="${relation.id}" data-kind="${relation.kind}" data-from-index="${edge.from}" data-to-index="${edge.to ?? -1}" data-from-y="${edge.fromY}" data-to-y="${edge.toY ?? 0}" data-label-width="${edge.labelWidth}" data-label-height="${edge.labelHeight}"><title>${escapeText(cleanText(titleParts.join(" · ")))}</title><path class="er-edge-path" d="${relationGeometry.path}"></path><text class="er-edge-label" x="${labelX}" y="${labelY}">${svgText(edge.label)}</text></g>`;
+    return `<g class="er-edge relation-${relation.kind}" data-relation-id="${relation.id}" data-kind="${relation.kind}" data-from-index="${edge.from}" data-to-index="${edge.to ?? -1}" data-from-y="${edge.fromY}" data-to-y="${edge.toY ?? 0}" data-label-width="${edge.labelWidth}" data-label-height="${edge.labelHeight}"><title>${escapeText(titleParts.join(" · "))}</title><path class="er-edge-path" d="${relationGeometry.path}"></path><text class="er-edge-label" x="${labelX}" y="${labelY}">${svgText(edge.label)}</text></g>`;
   }).join("");
   const nodes = diagramNodes.map((node) => {
     const nodeGeometry = geometryNodeByIndex.get(node.index);
@@ -2417,7 +2380,7 @@ function renderTableList(model, relations) {
       table.name,
       ...(table.columns?.map(({ name }) => name) ?? []),
     ].join("\n");
-    return `<li><details class="table-item"${initiallyOpen} data-table-index="${index}" data-table-name="${escapeAttribute(cleanText(table.name))}" data-search="${escapeAttribute(search)}"><summary><span class="detail-marker" aria-hidden="true"></span><span class="table-primary"><span class="table-title">${bdi(table.name)}</span></span> <span class="table-meta"><span class="pill">${kind}</span><span class="pill">${columnCount}</span><span class="pill">${rows.length} 条关系说明</span></span></summary><div class="table-body">${renderColumns(table, model.foreignKeys)}<h3 class="relation-heading">关系文字说明</h3>${relationContent}</div></details></li>`;
+    return `<li><details class="table-item"${initiallyOpen} data-table-index="${index}" data-table-name="${escapeAttribute(table.name)}" data-search="${escapeAttribute(search)}"><summary><span class="detail-marker" aria-hidden="true"></span><span class="table-primary"><span class="table-title">${bdi(table.name)}</span></span> <span class="table-meta"><span class="pill">${kind}</span><span class="pill">${columnCount}</span><span class="pill">${rows.length} 条关系说明</span></span></summary><div class="table-body">${renderColumns(table, model.foreignKeys)}<h3 class="relation-heading">关系文字说明</h3>${relationContent}</div></details></li>`;
   }).join("");
   return `<ul id="table-list" class="table-list" aria-label="数据库表详情">${values}</ul>`;
 }
