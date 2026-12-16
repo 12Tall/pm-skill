@@ -1,4 +1,5 @@
 const PREFIX = "pm_project_constraint_";
+const SECURITY_PREFIX = "SEC-";
 const TABLES = Object.freeze({
   schema: `${PREFIX}schema`,
   items: `${PREFIX}items`,
@@ -301,6 +302,20 @@ function validateRows(db) {
   }
 }
 
+export function isSecurityConstraint({ id }) {
+  return id.startsWith(SECURITY_PREFIX);
+}
+
+// 宿主提醒只需判断是否存在，不读取约束正文，也不为旧库创建扩展表。
+export function hasConfirmedSecurityConstraints(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(TABLES.items)) {
+    return false;
+  }
+  return Boolean(db.prepare(`
+    SELECT 1 FROM ${TABLES.items} WHERE status = 'confirmed' AND id GLOB ? LIMIT 1
+  `).get(`${SECURITY_PREFIX}*`));
+}
+
 export function ensureConstraintExtension(db) {
   const objects = extensionObjects(db);
   if (objects.length === 0) return false;
@@ -510,8 +525,11 @@ export function applyConstraintChange(db, change, revision, extensionPresent, co
     if (current.status === "retired" && change.patch.status !== "proposed") {
       throw codedError("INVALID_STATE", "retired constraints can only return to proposed");
     }
+    // 安全约束的标题也会进入派工提示；移除最后一个节点会扩大为全局，均须重新确认。
     const contentChanged = ["rule", "scope", "forbidden", "verification"]
-      .some((field) => Object.hasOwn(change.patch, field));
+      .some((field) => Object.hasOwn(change.patch, field)) ||
+      (isSecurityConstraint(current) &&
+        (Object.hasOwn(change.patch, "nodeIds") || Object.hasOwn(change.patch, "title")));
     let status = Object.hasOwn(change.patch, "status") ? change.patch.status : current.status;
     let confirmedInputId = current.confirmed_input_id;
     if (status === "confirmed" && current.status !== "confirmed" &&
@@ -726,12 +744,14 @@ export function readConstraints(db, options, extensionPresent) {
   }
   if (options.nodeId !== null) {
     const ids = ancestorIds(db, options.nodeId);
-    clauses.push(`EXISTS (
+    clauses.push(`(EXISTS (
       SELECT 1 FROM ${TABLES.nodes} n
       WHERE n.constraint_id = i.id
         AND n.node_id IN (${ids.map(() => "?").join(",")})
-    )`);
-    parameters.push(...ids);
+    ) OR (i.status = 'confirmed' AND i.id GLOB ? AND NOT EXISTS (
+      SELECT 1 FROM ${TABLES.nodes} n WHERE n.constraint_id = i.id
+    )))`);
+    parameters.push(...ids, `${SECURITY_PREFIX}*`);
   }
   const where = clauses.length === 0 ? "" : `WHERE ${clauses.join(" AND ")}`;
   const rows = db.prepare(`

@@ -1371,6 +1371,7 @@ test("CLI help, prevalidation, record/records success and failure use strict one
     "record",
     "records",
     "reviews",
+    "security-review",
     "tree",
     "verifications",
     "workload",

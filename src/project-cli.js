@@ -17,6 +17,7 @@ import {
   validateProject,
 } from "./project-validation.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { reviewSecurityBaseline } from "./security-review.js";
 import {
   checkDocumentFiles,
   DOCUMENT_ID_REGEXP,
@@ -114,6 +115,10 @@ const COMMANDS = {
     required: ["project", "id"],
     allowed: ["project", "id"],
   },
+  "security-review": {
+    required: ["project", "input", "expected-revision", "actor"],
+    allowed: ["project", "input", "expected-revision", "actor"],
+  },
   reviews: {
     required: ["project"],
     allowed: ["project", "node", "state"],
@@ -174,6 +179,7 @@ function helpPayload() {
       records: "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]",
       constraints: "--project ROOT [--status proposed|confirmed|retired] [--node ID]",
       constraint: "--project ROOT --id ID",
+      "security-review": "--project ROOT --input ID --expected-revision N --actor NAME",
       reviews: "--project ROOT [--node ID] [--state open|resolved]",
       verifications: "--project ROOT [--constraint ID] [--node ID]",
       docs: "--project ROOT [--kind KIND] [--node ID]",
@@ -631,6 +637,14 @@ function prepare(command, options) {
     case "constraint": {
       const id = idValue(options.id, "id");
       return { execute: ({ store }) => store.constraint(id) };
+    }
+    case "security-review": {
+      const request = {
+        inputId: idValue(options.input, "input"),
+        expectedRevision: integerValue(options["expected-revision"], "expected-revision"),
+        actor: actorValue(options.actor),
+      };
+      return { execute: ({ store }) => reviewSecurityBaseline(store, request) };
     }
     case "reviews": {
       const query = {};

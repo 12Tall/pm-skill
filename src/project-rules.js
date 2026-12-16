@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import { hasConfirmedSecurityConstraints } from "./constraint-store.js";
 import { renderMandatoryInjection } from "./mandatory-rules.js";
 import { projectDatabasePath } from "./project-path.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -235,7 +236,9 @@ export function readProjectRules(projectDir) {
       inputId: row.input_id,
       updatedRevision: row.updated_revision,
     }));
-    return { status: "ok", rules: evaluateFacts(rows) };
+    const result = { status: "ok", rules: evaluateFacts(rows) };
+    if (hasConfirmedSecurityConstraints(db)) result.hasSecurityConstraints = true;
+    return result;
   } catch (error) {
     return { status: "unreadable", reason: unreadableReason(error), rules: evaluateFacts([]) };
   } finally {
@@ -286,8 +289,12 @@ export function renderProjectRulesLines(rules) {
   return lines.join("\n");
 }
 
-export function renderProjectRulesInjection(rules) {
+export function renderProjectRulesInjection(rules, hasSecurityConstraints = false) {
   const lines = renderProjectRulesLines(rules);
+  if (hasSecurityConstraints) {
+    const reminder = "开发、测试、审查前用constraint.list核对并遵守适用的已确认安全约束；提案不生效，不启动专项复核。";
+    return ["pm-skill项目规则（本项目已开启，必须遵守；来源 计划库）：", lines, reminder].filter(Boolean).join("\n");
+  }
   return lines === "" ? "" : `pm-skill项目规则（本项目已开启，必须遵守；来源 计划库事实rules.*）：\n${lines}`;
 }
 
@@ -298,7 +305,7 @@ export function renderSessionInjection(projectDir) {
   if (result.status === "unreadable") {
     return `${mandatory}\n\npm-skill项目规则未读取（${result.reason}）；请用rules.project-list核实`;
   }
-  const projectRules = renderProjectRulesInjection(result.rules);
+  const projectRules = renderProjectRulesInjection(result.rules, result.hasSecurityConstraints);
   return projectRules === ""
     ? mandatory
     : `${mandatory}\n\n${projectRules}\n${PROJECT_RULES_END}`;

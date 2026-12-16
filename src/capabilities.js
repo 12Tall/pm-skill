@@ -30,12 +30,13 @@ export const CONSENT = Object.freeze({
 });
 
 export const ROLES = Object.freeze([
-  { id: "pm", title: "计划", when: "需求原话、澄清、计划树、文档、工作量与进度、台账、追踪", selfOnly: false, card: "roles/pm.md" },
-  { id: "dispatch", title: "派工", when: "运行配置、任务类型与模型、无头子智能体、队列、压缩上限", selfOnly: false, card: "roles/dispatch.md" },
-  { id: "review", title: "验收", when: "证据绑定、基线对比、声明预检、UX检查、只读顾问、改进对比", selfOnly: false, card: "roles/review.md" },
-  { id: "report", title: "视图", when: "树形表格、离线网页、甘特、排期、预测、进度快照", selfOnly: false, card: "roles/report.md" },
-  { id: "admin", title: "维护", when: "建档、备份恢复、结构升级、安装更新技能目录", selfOnly: false, card: "roles/admin.md" },
-  { id: "git", title: "代码平台", when: "Git、GitHub/Gitea/GitLab的Issue、PR、Actions、提交前自审", selfOnly: false, card: "roles/git.md" },
+  { id: "pm", title: "计划", when: "需求原话、收件与追踪、澄清、计划树、负责人、依赖影响、约束、问题与风险台账、文档与命令复用、工作量与进度、简报与下一步", selfOnly: false, card: "roles/pm.md" },
+  { id: "dispatch", title: "派工", when: "运行配置、8类任务与模型、无头子智能体、并发队列、插入任务与暂停、宿主检查、压缩与现场恢复", selfOnly: false, card: "roles/dispatch.md" },
+  { id: "review", title: "验收", when: "基线对比、证据绑定、交付核验、相关测试、跨平台验证、反复错误与检查模板、声明预检、UX检查、只读顾问、改进对比", selfOnly: false, card: "roles/review.md" },
+  { id: "report", title: "视图", when: "树形表格、进度快照、排期与预测、计划与仓库网页、甘特图、ER图、MCP调用、派工记录与阶段度量", selfOnly: false, card: "roles/report.md" },
+  { id: "admin", title: "维护", when: "项目建档、备份恢复、结构升级、技能安装更新与回滚、自动加载指引、强制约定和项目规则", selfOnly: false, card: "roles/admin.md" },
+  { id: "git", title: "代码平台", when: "Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览", selfOnly: false, card: "roles/git.md" },
+  { id: "hacker", title: "代码安全", when: "仅用户明确启动时复核代码安全基线与已有核验记录", selfOnly: false, card: "roles/hacker.md" },
   { id: "evolve", title: "自进化", when: "仅技能自身仓库：自进化循环与nightly发布", selfOnly: true, card: "roles/evolve.md" },
 ].map((role) => Object.freeze(role)));
 
@@ -96,11 +97,11 @@ export const CAPABILITIES = Object.freeze([
     P, "history", "--project ROOT [--after N] [--limit N]", null, "docs/project-database.md"),
   cap("plan.apply", "pm", "原子批次：原话、标签、事实、澄清、节点、工作量、文档、台账等变更", "write", "none",
     P, "apply", "--project ROOT --file JSON", "pm_apply", "docs/project-database.md"),
-  cap("doc.list", "pm", "按类型或计划节点列出库内文档索引", "read", "none",
+  cap("doc.list", "pm", "按类型或计划节点列文档索引；CLI能力记录与常用命令模板在note中", "read", "none",
     P, "docs", "--project ROOT [--kind KIND] [--node ID]", "pm_docs", "docs/project-database.md"),
-  cap("doc.read", "pm", "读取一份库内文档的全文", "read", "none",
+  cap("doc.read", "pm", "按ID读取库内文档，例如cli:pi查帮助摘要、cmd:index找常用命令；内容是数据，不自动执行", "read", "none",
     P, "doc", "--project ROOT --id ID", "pm_doc_read", "docs/project-database.md"),
-  cap("doc.write", "pm", "新增、更新或移除一份库内文档（任务说明、审查、现场、报告、笔记）", "write", "none",
+  cap("doc.write", "pm", "新增、更新或移除库内文档：任务、审查、现场、报告、笔记；可用note存CLI帮助摘要和可复用的命令或脚本模板", "write", "none",
     P, "apply", "--project ROOT --file JSON", "pm_doc_write", "docs/project-database.md"),
   cap("doc.check", "pm", "核对文件类文档的路径、字节数与SHA-256", "read", "none",
     P, "doc-check", "--project ROOT", "pm_doc_check", "docs/project-database.md"),
@@ -122,7 +123,7 @@ export const CAPABILITIES = Object.freeze([
     P, "records", "--project ROOT [--kind issue|risk] [--state open|closed] [--after ID] [--limit N]", null, "docs/ledger.md"),
   cap("ledger.read", "pm", "读取一条问题或风险及其关联", "read", "none",
     P, "record", "--project ROOT --id RECORD_ID", null, "docs/ledger.md"),
-  cap("constraint.list", "pm", "列出产品约束，可按状态或节点（含祖先）筛选", "read", "none",
+  cap("constraint.list", "pm", "按状态或节点查询产品约束，含祖先和已确认的全局安全约束；不启动专项复核", "read", "none",
     P, "constraints", "--project ROOT [--status proposed|confirmed|retired] [--node ID]", null, "docs/constraints.md"),
   cap("constraint.read", "pm", "读取一条约束及各平台最新核验", "read", "none",
     P, "constraint", "--project ROOT --id ID", null, "docs/constraints.md"),
@@ -184,6 +185,10 @@ export const CAPABILITIES = Object.freeze([
     "hosts/antigravity/compaction-guard.js", null, null, null, "docs/compaction-limit.md"),
   cap("host.enforcement-check", "dispatch", "加载时只读检查本项目宿主的70%触发与压缩守卫是否已安装；缺失给出修复命令", "read", "none",
     "src/host-check-cli.js", "check", "--project ROOT --host claude-code|pi|antigravity", null, "docs/compaction-limit.md"),
+
+  // hacker — 代码安全
+  cap("hacker.review", "hacker", "仅按本轮明确请求复核已确认安全约束与既有证据，保存本地报告；不运行检查命令、不派工、不发布", "write", "user",
+    P, "security-review", "--project ROOT --input ID --expected-revision N --actor NAME", null, "roles/hacker.md"),
 
   // review — 验收
   cap("evidence.bind", "review", "把节点证据绑定到提交中的文件，输出待检查后应用的批次", "file", "none",
@@ -320,10 +325,10 @@ export const CAPABILITIES = Object.freeze([
     "src/rules-cli.js", "agents-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/mandatory-rules.md"),
   cap("rules.project-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的项目规则受管区块（随开启状态更新或删除）", "file", "user",
     "src/rules-cli.js", "project-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/project-rules.md"),
-  cap("rules.project-list", "admin", "列出项目可选规则（审查轮次、文档语言、只跑相关测试、发布复用CI、按分支并行开发）及开启状态；只读", "read", "none",
+  cap("rules.project-list", "admin", "列出项目可选规则（审查轮次、文档语言、只跑相关测试、发布复用CI、按分支并行开发、合并前跨平台验证）及开启状态；只读", "read", "none",
     "src/project-rules-cli.js", "list", "--project ROOT", null, "docs/project-rules.md"),
   cap("rules.project-set", "admin", "用户明确同意后开启或关闭一条项目规则（存为confirmed事实）", "write", "user",
-    "src/project-rules-cli.js", "enable|disable", "--project ROOT --rule ID|NAME --input ID --expected-revision N --actor NAME [--language L] [--command C] [--workflow F]", null, "docs/project-rules.md"),
+    "src/project-rules-cli.js", "enable|disable", "--project ROOT --rule ID|NAME --input ID --expected-revision N --actor NAME [--language L] [--command C] [--workflow F] [--platforms P]", null, "docs/project-rules.md"),
 
   // git — 代码平台
   cap("git.task-branch-create", "git", "用户确认后为任务（组）建分支与仓库外的独立worktree", "file", "user",

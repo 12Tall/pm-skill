@@ -42,6 +42,7 @@ import {
   runControlledWorker,
 } from "./run-control.js";
 import { assertCgroupRoot } from "./cgroup-freeze.js";
+import { appendSecuritySection, globalSecuritySection } from "./node-dispatch.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 import { openUsageLog } from "./usage-log.js";
@@ -476,7 +477,9 @@ async function runOne(parsed, deps) {
           project: options.project,
           kind: options.kind,
         });
-        ({ task, dispatch } = resolveKindTask(preliminary, selected));
+        const section = globalSecuritySection(options.project, options.kind);
+        const prompt = appendSecuritySection(preliminary.prompt, section);
+        ({ task, dispatch } = resolveKindTask({ ...preliminary, prompt }, selected));
       }
     } else {
       task = validateTask({

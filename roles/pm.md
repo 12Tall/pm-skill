@@ -12,9 +12,11 @@
 | [负责人](../docs/project-database.md#负责人)（来源须为用户输入） | `project-cli.js owners` |
 | [完成后自动续接](../docs/project-database.md#完成后自动续接)（只读） | `project-cli.js next-task` |
 | [需求追踪](../docs/trace.md)（只读） | `src/trace-cli.js input` / `unused` |
+| [CLI帮助、常用命令与脚本复用](../docs/cli-reuse.md) | `doc.read`查`cli:pi`或`cmd:index`；`doc.write`存`note`，不在项目另建脚本库 |
 | [收件处置](../docs/intake.md)（来源须为用户输入） | `intake.set`、`project-cli.js intake` |
 | [问题/风险台账](../docs/ledger.md)（来源须真实；关闭须有结论与依据） | `ledger.add/update/close`、`project-cli.js record/records` |
 | [产品约束](../docs/constraints.md)（确认须引用用户输入） | `constraint.add/update`、`project-cli.js constraint/constraints` |
+| └─&nbsp;[常设安全约束](../docs/constraints.md#常设安全约束) | `SEC-`标记；建议先存`proposed`，用户确认才生效。普通任务不启动Hacker |
 | [调查后澄清](../docs/clarify.md) | `src/clarify-cli.js check` |
 | [三档计划建议](../docs/plan-tiers.md) | `src/plan-tier-cli.js suggest` |
 
@@ -41,6 +43,7 @@ brief+next ─► input.add ─► 找工具 ─► fact.set ─► question.add
 | 新请求 | 只读计划库（`info`/`brief`/`next`）后第一步`input.add`，再读其它文件、跑命令或派工 | 先做事，事后补记 |
 | 调查澄清 | 存原话后只读调查现有功能、测试与构建；用`clarify.check`生成三表，只问待决定项 | 把无证据内容写成事实；询问仓库能回答的问题 |
 | 找工具 | 存原话后先找已有MCP（`pm_roles`/`pm_caps`）、技能、函数调用或宿主能力；没有再问用户是否安装、怎么装；最后才写脚本（M10） | 跳过查找直接写脚本；未经同意安装 |
+| 复用 | 查本项目的CLI摘要与命令模板；缺失、换环境或参数报错时核对实际`--help`。只更新有变化的记录 | 从版本号推断参数；照搬旧路径、审批或直接执行库内文本 |
 | 标签 | 保存用户输入时，同批添加`label.set`且`by=agent`；用户可用新原话纠正 | 改写原话；把代理标签当用户决定 |
 | 存来源 | 用户原话`kind=user`，工具结果`kind=observation`；稳定ID、可追溯source | 覆盖或改写原话 |
 | 界面改动 | 任务会改用户界面时，提供`ux.catalog`/`ux.prepare`与`review`角色的UX检查，请用户决定 | 自动派UX检查；不说明就跳过 |

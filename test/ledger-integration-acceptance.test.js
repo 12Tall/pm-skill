@@ -1259,6 +1259,7 @@ test("project CLI help and argument prevalidation expose only record and records
       "constraint",
       "constraints",
       "reviews",
+      "security-review",
       "verifications",
       "docs",
       "doc",

@@ -131,7 +131,7 @@ export async function run(argv) {
   if (parsed.help) return helpPayload();
   if (parsed.command === "list") {
     const result = readProjectRules(nonEmpty(parsed.options.project, "project"));
-    return { ...result, injection: renderProjectRulesInjection(result.rules) };
+    return { ...result, injection: renderProjectRulesInjection(result.rules, result.hasSecurityConstraints) };
   }
   return writeRule(parsed.command, parsed.options);
 }

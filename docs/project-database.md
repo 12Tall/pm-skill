@@ -254,6 +254,8 @@ flowchart LR
 
 ## 文档与文件索引
 
+[复用CLI能力、命令与脚本](cli-reuse.md)：用`note`保存`cli:pi`一类帮助摘要和`cmd:index`等常用命令索引。它们只是约定的文档ID，不是预置数据或可执行入口。
+
 ```text
 apply：doc.add / doc.update / doc.remove
                  │

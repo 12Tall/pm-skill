@@ -124,6 +124,12 @@ test("default and all catalogs expose the required tools in order", async (t) =>
   assert.deepEqual(new Set(legacyNames), new Set(registryMcpNames));
 });
 
+test("pm_roles工具简介给出具体使用场景", async (t) => {
+  const tools = (await startServer(t).request("tools/list")).result.tools;
+  const description = tools.find(({ name }) => name === "pm_roles")?.description ?? "";
+  for (const scene of ["需求", "甘特", "PR"]) assert.match(description, new RegExp(scene), scene);
+});
+
 test("meta schemas reject extra keys and annotations match effects", async (t) => {
   const client = startServer(t);
   const tools = (await client.request("tools/list")).result.tools;
@@ -267,6 +273,17 @@ test("pm_call doc.write then doc.read returns the body", async (t) => {
     arguments: { project, id: "DOC-META" },
   }));
   assert.equal(read.document.body, "meta body");
+});
+
+test("初始化说明包含公开角色场景且隐藏内部角色", async (t) => {
+  const client = startServer(t);
+  const initialized = await client.request("initialize", { protocolVersion: "2025-11-25" });
+  const instructions = initialized.result.instructions;
+  const publicRoles = listRoles().roles;
+  const internalRoles = listRoles({ all: true }).roles
+    .filter(({ id }) => !publicRoles.some((role) => role.id === id));
+  for (const role of publicRoles) assert.ok(instructions.includes(role.when), role.id);
+  for (const role of internalRoles) assert.equal(instructions.includes(role.when), false, role.id);
 });
 
 test("help, argument parsing, and initialize instructions meet the interface", async (t) => {

@@ -8,6 +8,7 @@ import {
   describeCapability,
   listCapabilities,
   listRoles,
+  toMarkdown,
 } from "./capability-query.js";
 import { run as runRuntimeCli } from "./cli.js";
 import { DOCUMENT_KIND_VALUES } from "./document-store.js";
@@ -28,7 +29,15 @@ const PACKAGE_VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 const INSTRUCTIONS =
-  "| 步骤 | 规则 |\n| --- | --- |\n| 1 | `pm_roles` 列角色。 |\n| 2 | `pm_caps` 按角色列能力。 |\n| 3 | `pm_cap` 查能力、命令与参数 schema。 |\n| 4 | 先调用 `pm_cap`，再用 `pm_call` 执行可调用能力。 |\n| 边界 | 不提供 init、confirm、restore 或 upgrade。 |" +
+  "按用户意图选择角色。下表是能力目录，不是MCP可执行清单。\n\n" +
+  toMarkdown("roles", listRoles()) +
+  "\n| 步骤 | 规则 |\n| --- | --- |\n" +
+  "| 1 | `pm_roles` 查角色、作用与同意等级。 |\n" +
+  "| 2 | `pm_caps` 按角色列能力；摘要未提到的也要查。 |\n" +
+  "| 3 | `pm_cap` 查能力、命令、文档与参数 schema。 |\n" +
+  "| 4 | 仅当 `callable: true` 时用 `pm_call`；否则按卡片查CLI或文档。 |\n" +
+  "| 安全 | 用`constraint.list`对应CLI核对适用的已确认安全约束；不自动启动Hacker。直接启动原话用`source:direct:user`。 |\n" +
+  "| 边界 | MCP不提供 init、confirm、restore 或 upgrade。 |" +
   `\n\n强制约定（全部，必须遵守）：\n${renderMandatoryLines()}`;
 
 function objectSchema(properties, required = []) {
@@ -194,21 +203,21 @@ const META_TOOLS = [
   {
     name: "pm_roles",
     title: "角色列表",
-    description: "列出角色、作用等级、同意等级与下一步。",
+    description: "项目管理入口。查需求遗漏、任务依赖、进度和甘特图，或查子智能体派工、反复错误、交付核验、备份、项目规则、Issue与PR时，先列角色与同意要求，再用pm_caps找具体能力。Hacker仅在用户明确要求时复核代码安全基线。",
     inputSchema: objectSchema({ all: { type: "boolean" } }),
     annotations: annotations(true),
   },
   {
     name: "pm_caps",
     title: "角色能力",
-    description: "列出指定角色的能力。",
+    description: "按pm_roles返回的角色ID列出能力、用途、作用、同意要求与MCP映射。例如用report找排期和进度快照，用review找跨平台验证和相关测试。",
     inputSchema: objectSchema({ role: stringProperty }, ["role"]),
     annotations: annotations(true),
   },
   {
     name: "pm_cap",
     title: "能力详情",
-    description: "读取能力详情、可调用状态与参数 schema。",
+    description: "按能力ID查命令、文档、同意要求与参数 schema。callable为假只表示不能通过pm_call执行。",
     inputSchema: objectSchema({ id: stringProperty }, ["id"]),
     annotations: annotations(true),
   },

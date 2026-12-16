@@ -31,7 +31,7 @@ import {
   runHostedWorker,
 } from "./run-control.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
-import { appendNodePrompt } from "./node-dispatch.js";
+import { appendNodePrompt, appendSecuritySection, globalSecuritySection } from "./node-dispatch.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 import { assertCgroupRoot } from "./cgroup-freeze.js";
 
@@ -351,7 +351,10 @@ export function resolveJobsTaskModels(jobs, nodePlans = new Map()) {
     delete source.promptFile;
     delete source.writes;
     const promptFile = Object.hasOwn(job, "promptFile") ? job.promptFile : null;
-    source.prompt = nodePlan?.prompt ?? source.prompt ?? "prompt loaded from file";
+    const securitySection = nodePlan === null ? globalSecuritySection(job.project, job.kind) : "";
+    source.prompt = nodePlan?.prompt ?? (promptFile !== null
+      ? "prompt loaded from file"
+      : appendSecuritySection(source.prompt, securitySection));
     const materialized = materializeKindTask(source, selected);
     const resolved = {
       name: job.name,
@@ -366,6 +369,7 @@ export function resolveJobsTaskModels(jobs, nodePlans = new Map()) {
           }
         : {}),
       ...(promptFile !== null ? { promptFile } : {}),
+      ...(securitySection && promptFile !== null ? { securitySection } : {}),
       ...(nodePlan !== null && promptFile !== null
         ? { nodePrompt: nodePlan.prompt }
         : {}),
@@ -569,16 +573,17 @@ function readPromptFile(path) {
   }
 }
 
-function preflightNodePromptFiles(jobs) {
+function combinePromptFile(job, prompt) {
+  return Object.hasOwn(job, "nodePrompt")
+    ? appendNodePrompt(job.nodePrompt, prompt)
+    : appendSecuritySection(prompt, job.securitySection);
+}
+
+function preflightPromptFiles(jobs) {
   for (const job of jobs) {
-    if (
-      !Object.hasOwn(job, "nodePrompt") ||
-      !Object.hasOwn(job, "promptFile")
-    ) {
-      continue;
-    }
+    if (!Object.hasOwn(job, "nodePrompt") && !Object.hasOwn(job, "securitySection")) continue;
     const prompt = readPromptFile(job.promptFile);
-    if (prompt !== null) appendNodePrompt(job.nodePrompt, prompt);
+    if (prompt !== null) combinePromptFile(job, prompt);
   }
 }
 
@@ -628,10 +633,8 @@ function materializeTask(job) {
   delete task.project;
   delete task.agent;
   delete task.promptIndex;
-  const nodePrompt = Object.hasOwn(task, "nodePrompt")
-    ? task.nodePrompt
-    : null;
   delete task.nodePrompt;
+  delete task.securitySection;
   if (Object.hasOwn(task, "command")) {
     task.command = [...task.command];
     if (Object.hasOwn(job, "agent")) delete task.effort;
@@ -641,9 +644,7 @@ function materializeTask(job) {
     const prompt = readPromptFile(job.promptFile);
     if (prompt === null) return { task: null, reason: "prompt_unreadable" };
     try {
-      task.prompt = nodePrompt === null
-        ? prompt
-        : appendNodePrompt(nodePrompt, prompt);
+      task.prompt = combinePromptFile(job, prompt);
     } catch {
       return { task: null, reason: "invalid_task" };
     }
@@ -726,7 +727,7 @@ export async function runJobs(jobsValue, optionsValue, depsValue = {}) {
   const outDir = prepareOutDirectory(options.outDir, checked.jobs);
   const nodePlans = await prepareNodePlans(checked.jobs);
   const normalized = { jobs: resolveJobsTaskModels(checked.jobs, nodePlans) };
-  preflightNodePromptFiles(normalized.jobs);
+  preflightPromptFiles(normalized.jobs);
   const deps = validateDeps(depsValue);
   const gitDirs = new Map(
     normalized.jobs.map((job) => [

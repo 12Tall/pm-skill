@@ -899,6 +899,7 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
     "record",
     "records",
     "reviews",
+    "security-review",
     "tree",
     "verifications",
     "workload",

@@ -1443,6 +1443,7 @@ test("owners CLI is strict, prevalidates apply files, supports Unicode paths, em
     "record",
     "records",
     "reviews",
+    "security-review",
     "tree",
     "verifications",
     "workload",

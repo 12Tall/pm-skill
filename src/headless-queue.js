@@ -34,6 +34,7 @@ import {
   resolveJobsTaskModels,
   validateJobs,
 } from "./headless-jobs.js";
+import { appendSecuritySection } from "./node-dispatch.js";
 import { EFFORT_LEVELS, TASK_KINDS } from "./task-models.js";
 import {
   assertCgroupOutsidePaths,
@@ -107,6 +108,7 @@ const PREPARED_QUEUE_JOB_KEYS = [
   "command",
   "writes",
   "dispatch",
+  "securitySection",
 ];
 const DISPATCH_KEYS = ["kind", "effort", "agent", "promptIndex"];
 const AGENT_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -166,6 +168,7 @@ const TASK_KEYS = [
   "mode",
   "cwd",
   "promptFile",
+  "securityFile",
   "timeoutSeconds",
   "sandbox",
   "command",
@@ -508,6 +511,7 @@ function validatePreparedQueueJobs(value) {
   const stripped = [];
   const writes = new Map();
   const dispatches = new Map();
+  const securitySections = new Map();
 
   for (let index = 0; index < entries.length; index += 1) {
     const entry = plainDataObject(
@@ -520,6 +524,7 @@ function validatePreparedQueueJobs(value) {
       if (
         key === "writes" ||
         key === "dispatch" ||
+        key === "securitySection" ||
         !Object.hasOwn(entry, key)
       ) {
         continue;
@@ -532,6 +537,12 @@ function validatePreparedQueueJobs(value) {
         entry.name,
         denseStrings(entry.writes, `prepared queue job[${index}].writes`),
       );
+    }
+    if (Object.hasOwn(entry, "securitySection")) {
+      if (!Object.hasOwn(entry, "promptFile") || !validAgentPrompt(entry.securitySection)) {
+        throw invalid("prepared queue security section is invalid");
+      }
+      securitySections.set(entry.name, entry.securitySection);
     }
     if (Object.hasOwn(entry, "dispatch")) {
       const dispatch = validateAgentDispatch(entry.dispatch);
@@ -557,6 +568,7 @@ function validatePreparedQueueJobs(value) {
       if (Object.hasOwn(result, "command")) result.command = [...result.command];
       if (writes.has(job.name)) result.writes = [...writes.get(job.name)];
       if (dispatches.has(job.name)) result.dispatch = { ...dispatches.get(job.name) };
+      if (securitySections.has(job.name)) result.securitySection = securitySections.get(job.name);
       resolveJobWriteScope(result, `queue job ${job.name}`);
       return result;
     }),
@@ -722,6 +734,10 @@ function validateStoredTask(value) {
     throw invalidState();
   }
   if (Object.hasOwn(task, "promptFile") && typeof task.promptFile !== "string") {
+    throw invalidState();
+  }
+  if (Object.hasOwn(task, "securityFile") &&
+      (!Object.hasOwn(task, "promptFile") || typeof task.securityFile !== "string" || !isAbsolute(task.securityFile))) {
     throw invalidState();
   }
   if (Object.hasOwn(task, "effort") && !EFFORT_LEVEL_SET.has(task.effort)) {
@@ -1224,6 +1240,12 @@ function makeStoredJob(job, state, dir, batch) {
   delete task.kind;
   delete task.project;
   delete task.dispatch;
+  // 外部promptFile仍在运行时读取；安全约束快照和内联提示一样私存，不把正文写进队列状态。
+  if (Object.hasOwn(task, "securitySection")) {
+    task.securityFile = promptPath(dir, job.name, sequence);
+    writeExclusive(task.securityFile, task.securitySection, 0o600);
+    delete task.securitySection;
+  }
   if (Object.hasOwn(task, "command")) task.command = [...task.command];
   if (Object.hasOwn(task, "prompt")) {
     if (task.prompt !== null) {
@@ -1884,6 +1906,12 @@ function materializeTask(job) {
     return { task: null, reason: "invalid_task" };
   }
   try {
+    if (Object.hasOwn(task, "securityFile")) {
+      const section = readPrompt(task.securityFile);
+      delete task.securityFile;
+      if (!validAgentPrompt(section)) return { task: null, reason: "prompt_unreadable" };
+      task.prompt = appendSecuritySection(task.prompt, section);
+    }
     const checked = validateTask(task);
     const promptIndex = Object.hasOwn(job, "dispatch")
       ? job.dispatch.promptIndex

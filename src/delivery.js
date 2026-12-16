@@ -248,7 +248,7 @@ function taskReport(root) {
   };
 }
 
-function latestGroups(verifications) {
+export function latestGroups(verifications) {
   const groups = new Map();
   for (const verification of verifications) {
     const key = `${verification.platform}\u0000${verification.artifact}`;

@@ -127,12 +127,40 @@ test("S7 frontmatter has only the required keys and skill name", () => {
   assert.equal(metadata.name, "pm-skill");
 });
 
+test("S11 技能简介覆盖公开角色与自然提问场景", () => {
+  const skill = readSkill();
+  const description = frontmatter(skill).description;
+  assert.equal(skill.match(/^description:[^\n]*$/gmu)?.length, 1, "description须为单行");
+  assert.ok(Array.from(description).length <= 1024, "description不得超过1024码点");
+  for (const [scene, pattern] of [
+    ["需求", /需求/u],
+    ["派工", /派工|子智能体/u],
+    ["反复错误", /反复错误|重复错误|总是出错|一再出错/u],
+    ["甘特", /甘特/u],
+    ["备份", /备份/u],
+    ["PR", /PR/u],
+  ]) {
+    assert.match(description, pattern, scene);
+  }
+  assert.match(description, /如何|怎么|怎么办|能否|是否可以|可以吗|该不该/u, "自然提问场景");
+});
+
+test("S12 角色表何时用与公开角色查询一致", () => {
+  const rows = roleTableRows(readSkill());
+  const roles = listRoles().roles;
+  assert.equal(rows.length, roles.length);
+  for (const [index, role] of roles.entries()) {
+    assert.equal(rows[index][1], role.when, role.id);
+  }
+});
+
 // S8 (main agent, after review round 1): cross-role rules must stay in the
 // router, because an agent reads only its own role card.
 test("S8 router keeps rules every role needs", () => {
   const skill = readFileSync(join(repositoryRoot, "SKILL.md"), "utf8");
   for (const text of [
     "| `<技能目录>` | 已审查提交的干净目录",
+    "| 密钥 | 不读取、不打印；不上传计划库、会话或日志 |",
     "有上下级的数据用树形表格",
     "| 上下文压缩 |",
     "压缩后先读brief",

@@ -1,6 +1,6 @@
 # pm-skill
 
-项目 / 计划管理技能：JavaScript CLI + 每项目一个SQLite。
+让智能体从用户原话追踪到任务、验收证据和交付。每个项目用独立的SQLite计划库，换会话后可以查回上次做到哪里、为什么这样决定、下一步能做什么。
 
 ```mermaid
 flowchart LR
@@ -14,16 +14,44 @@ flowchart LR
 | 我要… | 看 |
 | --- | --- |
 | 安装并开始 | [上手指南](docs/getting-started.md) |
-| 让智能体加载 | [SKILL.md](SKILL.md) |
+| 让被管理的仓库自动提示加载、注入约定 | [项目指令与宿主配置示例](docs/getting-started.md#让被管理的仓库自动加载) |
+| 查看智能体入口和强制约定 | [SKILL.md](SKILL.md) |
 | 按角色查询能力（先角色、再能力卡） | [SKILL.md](SKILL.md#查询能力) |
+| 按本机`--help`核对参数、保存常用命令与脚本 | [CLI与命令复用](docs/cli-reuse.md) |
 | Git与代码平台（原gh-skill） | [git角色卡](roles/git.md) |
 | 全部能力与边界 | [能力与边界](docs/capabilities.md) |
 | 开发本仓库 | [开发说明](docs/development.md)、[AGENTS.md](AGENTS.md) |
+
+## 按问题找能力
+
+| 用户的说法 | 角色 | 先查这些能力 |
+| --- | --- | --- |
+| “谁在等谁？改这个任务会影响谁？” | [计划](roles/pm.md) | `dependency.order`、`dependency.impact` |
+| “上次提的需求用在哪了？哪些原话还没被引用？” | [计划](roles/pm.md) | `trace.input`、`trace.unused` |
+| “上次怎么跑的？本机支持哪些参数？” | [计划](roles/pm.md) | `doc.read`查`cmd:index`和对应的`cli:`笔记 |
+| “任务跑到一半，能插一项吗？” | [派工](roles/dispatch.md) | `headless.queue`、`headless.control` |
+| “这个错又出现了，能加条防范规则吗？” | [验收](roles/review.md) | `error-pattern.list`、`error-pattern.propose-constraint` |
+| “启动 Hacker 安全复核” | [代码安全](roles/hacker.md) | `hacker.review`仅按明确请求汇总已确认安全基线和既有证据，不扫描代码 |
+| “只测改动涉及的部分，哪些平台还没验证？” | [验收](roles/review.md) | `test.affected-list`、`platform.risk` |
+| “按假期排期，画张甘特图；还要多少天？” | [视图](roles/report.md) | `schedule.plan`、`view.gantt`、`forecast.days` |
+| “项目启用了哪些约定？守卫装好了吗？” | [维护](roles/admin.md) → [派工](roles/dispatch.md) | `rules.project-list`、`host.enforcement-check` |
+| “把Issue转成任务，看看PR能否合并。” | [代码平台](roles/git.md) | `git.issue-intake`、`git.merge-gate` |
+
+从技能目录运行以下查询，无需建档。先查角色，再看能力卡的命令、文档和同意要求：
+
+```sh
+node src/roles-cli.js roles --format md
+node src/roles-cli.js caps --role report --format md
+node src/roles-cli.js cap --id view.gantt
+```
+
+[MCP](docs/mcp.md)默认只显示四个工具。用`pm_roles` → `pm_caps` → `pm_cap`查同一目录；仅`callable: true`的能力可通过`pm_call`执行。
 
 ## 现在能做什么
 
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
+| [常设安全约束](docs/constraints.md#常设安全约束) | `constraint.list` | 适用且已确认的约束始终生效；普通开发、测试、审查和会话恢复不启动Hacker |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](docs/project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](docs/project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
 | 叶子1/2/3/5/8点，汇总进度 | [工作量与进度](docs/workload.md) | 验收后才计完成；缺权重不给百分比 |
@@ -57,7 +85,7 @@ flowchart LR
 
 | 宿主 | 加载方式 |
 | --- | --- |
-| pi | `pi --skill /绝对路径/pm-skill/SKILL.md` |
+| pi | `pi --skill /绝对路径/pm-skill/SKILL.md`添加发现路径，输入`/skill:pm-skill`明确加载 |
 | 支持技能的其它工具 | 按其规范加载整个目录 |
 | 不支持自动发现的工具 | 让它读取`SKILL.md`，使用相同CLI |
 

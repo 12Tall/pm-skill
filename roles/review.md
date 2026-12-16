@@ -21,6 +21,8 @@
 | [交付核验与三分报告](../docs/delivery.md) | `delivery-cli.js verify` / `report` |
 | [失败场景检查模板](../docs/check-templates.md) | `check-templates-cli.js list` / `show` / `add` / `remove` |
 
+普通审查用`constraint.list`核对适用的[已确认安全约束](../docs/constraints.md#常设安全约束)，不启动Hacker，不把提案当验收条件。
+
 交付前用`delivery.report`，任务完成、验收通过、发布授权三项分开报告，不自动发布。
 
 失败断言先归类再返工；测试预期错误或需求未定时，不改生产代码。
