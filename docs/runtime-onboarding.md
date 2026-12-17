@@ -9,7 +9,7 @@
 | Node.js | ≥ 22.13.0，无需`npm install`；验证范围见[T-004][h-004-node-compatibility] |
 | 宿主 | 能运行Node并读取SKILL.md；核心不依赖pi SDK |
 | 已验证 | 仅下面两节所列的流程；不是完整宿主适配 |
-| 未测 | 见[未测范围](#未测范围)；pi 1.8.0与Claude Code 2.1.340的自动发现和派工已通过，不列为未测 |
+| 未测 | 见[未测范围](#未测范围)；pi 1.8.0、Claude Code 2.1.340与Antigravity CLI 1.5.32的自动发现和派工已通过 |
 
 ## 跨宿主限定流程（2026-12-08）
 
@@ -25,12 +25,12 @@
 
 共同条件：Linux x64；Node.js 26.13.1；每个宿主一个合成项目；打印模式；各1次。
 
-| 核验 | pi 1.8.0，`gpt-5.6-sol` | Claude Code 2.1.340，`claude-sonnet-5-5` | Antigravity CLI 1.5.26 |
+| 核验 | pi 1.8.0，`gpt-5.6-sol` | Claude Code 2.1.340，`claude-sonnet-5-5` | Antigravity CLI 1.5.32（2026-12-17） |
 | --- | --- | --- | --- |
-| 自动发现：提示里不写技能名和路径，只读回答计划版本与任务 | 通过；项目`.agents/skills/pm-skill`，提交`3ac7996` | 通过；使用用户目录`~/.claude/skills/pm-skill`，提交`919cf45`；项目内的副本没有被使用 | 未测：账号额度用完（429） |
-| 派工：`headless-cli.js run --node`写一个文件 | 通过；`via: pi`，默认`bwrap` | 通过；`via: agent`登记命令，无本工具沙箱 | 未测：同上 |
-| 派工后的计划状态 | 仍为`planned`，须另行验收 | 同左 | — |
-| `queue hold`约45秒后`resume` | 见[无头子智能体](headless.md) | 通过；任务正常完成 | 未测 |
+| 自动发现：提示里不写技能名和路径，只读回答计划版本与任务 | 通过；项目`.agents/skills/pm-skill`，提交`3ac7996` | 通过；使用用户目录`~/.claude/skills/pm-skill`，提交`919cf45`；项目内的副本没有被使用 | 通过；项目`.agents/skills/pm-skill`，提交`ef2b490`；只读核验通过 |
+| 派工：`headless-cli.js run --node`写一个文件 | 通过；`via: pi`，默认`bwrap` | 通过；`via: agent`登记命令，无本工具沙箱 | 通过；`via: agent`登记`agy`，无本工具沙箱 |
+| 派工后的计划状态 | 仍为`planned`，须另行验收 | 同左 | 同左 |
+| `queue hold`暂停后`resume` | 见[无头子智能体](headless.md) | 通过；约45秒后恢复，任务正常完成 | 通过；暂停20秒期间文件未生成，恢复后完成 |
 
 | 操作提示 | 原因 |
 | --- | --- |
@@ -40,7 +40,7 @@
 
 | 范围 | 现状 |
 | --- | --- |
-| Antigravity CLI 1.5.26 | 自动发现、派工、队列暂停因账号额度用完（429）未测；70%实际触发与新session使用现场继续见[压缩限制](compaction-limit.md#限制) |
+| Antigravity CLI 压缩细节 | 70%实际触发、手动压缩与新session使用现场继续未测，见[压缩限制](compaction-limit.md#限制) |
 | 交互式UI中的技能流程 | 未测 |
 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主未测；可配置不等于已支持 |
 | 系统 | 本机仅Linux x64；Windows与macOS的CI覆盖范围见[运行要求与验证范围](../README.md#运行要求与验证范围) |

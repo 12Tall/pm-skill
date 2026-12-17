@@ -71,7 +71,7 @@ node src/roles-cli.js cap --id view.gantt
 | 未实现 | 非Linux的运行中暂停；合作式暂停（C3） | 非Linux仅支持`jobs`/`queue`未启动保持 |
 | 已知限制 | 暂停与cgroup边界 | [暂停限制](docs/headless.md#暂停限制) |
 | 未实现 | pi、Antigravity CLI、Claude Code以外宿主的压缩上限 | 使用者可按[扩展说明](docs/compaction-limit.md#扩展到其它宿主)自行适配 |
-| 未测 | Antigravity CLI 1.5.26–1.5.28 | [自动发现、派工、队列暂停](docs/runtime-onboarding.md#自动发现与派工2026-12-09)因429未测 |
+| 未测 | Antigravity CLI压缩细节 | [70%实际触发、手动压缩与新session使用现场继续](docs/compaction-limit.md#限制)未测 |
 | 未测 | 其它宿主 | Codex及pi、Claude Code、Antigravity CLI以外宿主见[未测范围](docs/runtime-onboarding.md#未测范围) |
 
 完整列表见[全部能力与边界](docs/capabilities.md#还不能做什么)。

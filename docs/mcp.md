@@ -56,6 +56,11 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | ├─&nbsp;握手 | `server/discover` → `-32601`；回退 `initialize` 2025-11-25 | 当时版本：`tools/list` 得到14个工具 |
 | ├─&nbsp;暴露方式 | agy 内置 `call_mcp_tool`、`list_resources`、`read_resource` | 不逐个声明工具 |
 | └─&nbsp;工具调用 | 模型额度为0（429，约2026-12-16重置） | 未测 |
+| Antigravity CLI 1.5.32（2026-12-17） | 合成项目工作区插件`.agents/plugins/` + 线路日志包装器，`agy -p`，默认4元工具 | 握手与5次调用通过 |
+| ├─&nbsp;握手与清单 | `server/discover` → `-32601`；回退`initialize` 2025-11-25（pm-skill 0.5.0） | `tools/list`：4元工具 |
+| ├─&nbsp;调用 | `pm_roles`、`pm_cap`、`pm_call`（`project.info`、`doc.write`） | 均成功；CLI回读一致 |
+| ├─&nbsp;错误 | `pm_call`调用`plan.apply`传过期revision | `isError`，`STALE_REVISION` |
+| └─&nbsp;参数核对 | 5条`tools/call`线路JSON全量核对 | 未转发`toolSummary` |
 
 ## 工具
 
@@ -119,4 +124,4 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 
 | 风险 | 现状 |
 | --- | --- |
-| Antigravity 可能给每次调用附加 `toolSummary` | 来源：agy-fast README；未实测。若被转发，本服务按 inputSchema 返回 `INVALID_ARGUMENT` |
+| Antigravity 可能给每次调用附加 `toolSummary` | 2026-12-17实测1.5.32未转发；若旧版或其它客户端转发，仍返回`INVALID_ARGUMENT` |
