@@ -35,14 +35,24 @@ const COMMANDS = {
     required: ["project", "file"],
     allowed: ["project", "file"],
   },
+  capture: {
+    required: ["project", "label"],
+    allowed: ["project", "label", "text", "stdin", "id", "source", "by", "actor", "reason"],
+  },
   input: {
     required: ["project", "id"],
     allowed: ["project", "id"],
   },
-  tree: { required: ["project"], allowed: ["project", "root"] },
+  tree: {
+    required: ["project"],
+    allowed: ["project", "root", "active", "summary"],
+  },
   next: { required: ["project"], allowed: ["project"] },
   "next-task": { required: ["project"], allowed: ["project", "root"] },
-  brief: { required: ["project"], allowed: ["project", "limit"] },
+  brief: {
+    required: ["project"],
+    allowed: ["project", "limit", "include-done"],
+  },
   history: {
     required: ["project"],
     allowed: ["project", "after", "limit"],
@@ -154,11 +164,12 @@ function helpPayload() {
       init: "--project ROOT --name NAME --objective TEXT",
       info: "--project ROOT",
       apply: "--project ROOT --file JSON|-",
+      capture: "--project ROOT --label feature|bug|docs|question|other (--text TEXT | --stdin) [--id ID] [--source SOURCE] [--by agent|user] [--actor NAME] [--reason TEXT]",
       input: "--project ROOT --id ID",
-      tree: "--project ROOT [--root ID]",
+      tree: "--project ROOT [--root ID] [--active] [--summary]",
       next: "--project ROOT",
       "next-task": "--project ROOT [--root ID]",
-      brief: "--project ROOT [--limit N]",
+      brief: "--project ROOT [--limit N] [--include-done]",
       history: "--project ROOT [--after N] [--limit N]",
       workload: "--project ROOT --id NODE_ID",
       progress: "--project ROOT [--root NODE_ID]",
@@ -223,14 +234,14 @@ function parseArguments(argv) {
     if (Object.hasOwn(options, name)) {
       throw cliError("INVALID_ARGUMENT", "duplicate option");
     }
-    if (name === "stored") {
+    if (["stored", "stdin", "include-done", "active", "summary"].includes(name)) {
       options[name] = true;
       index += 1;
       continue;
     }
     const value = argv[index + 1];
     if (value === undefined || value.startsWith("--")) {
-      throw cliError("INVALID_ARGUMENT", "option value is missing");
+      throw cliError("INVALID_ARGUMENT", missingOptionMessage([name], "option value is missing"));
     }
     options[name] = value;
     index += 2;
@@ -274,9 +285,24 @@ function documentIdValue(value, name) {
 
 function enumValue(value, allowed, name) {
   if (typeof value !== "string" || !allowed.includes(value)) {
-    throw cliError("INVALID_ARGUMENT", `${name} is invalid`);
+    throw cliError("INVALID_ARGUMENT", `${name} is invalid; allowed: ${allowed.join(", ")}`);
   }
   return value;
+}
+
+
+function captureText(options) {
+  const hasText = Object.hasOwn(options, "text");
+  const hasStdin = options.stdin === true;
+  if (hasText === hasStdin) {
+    throw cliError("INVALID_ARGUMENT", "exactly one of --text or --stdin is required");
+  }
+  if (hasText) return options.text;
+  try {
+    return readFileSync(0, "utf8");
+  } catch {
+    throw cliError("INVALID_ARGUMENT", "stdin could not be read");
+  }
 }
 
 function integerValue(value, name, { zero = false, max = null } = {}) {
@@ -425,6 +451,20 @@ function prepare(command, options) {
       const batch = validateBatch(readJson(file, { stdin: true }));
       return { execute: ({ store }) => store.apply(batch) };
     }
+    case "capture": {
+      const request = {
+        text: captureText(options),
+        label: validateInputLabel(options.label),
+      };
+      if (Object.hasOwn(options, "id")) request.id = idValue(options.id, "id");
+      if (Object.hasOwn(options, "source")) request.source = options.source;
+      if (Object.hasOwn(options, "by")) {
+        request.by = validateLabelActor(options.by, "by");
+      }
+      if (Object.hasOwn(options, "actor")) request.actor = actorValue(options.actor);
+      if (Object.hasOwn(options, "reason")) request.reason = options.reason;
+      return { execute: ({ store }) => store.captureInput(request) };
+    }
     case "input": {
       const id = idValue(options.id, "id");
       return { execute: ({ store }) => store.input(id) };
@@ -433,7 +473,13 @@ function prepare(command, options) {
       const rootId = Object.hasOwn(options, "root")
         ? idValue(options.root, "root")
         : null;
-      return { execute: ({ store }) => store.tree({ rootId }) };
+      return {
+        execute: ({ store }) => store.tree({
+          rootId,
+          active: options.active === true,
+          summary: options.summary === true,
+        }),
+      };
     }
     case "next":
       return { execute: ({ store }) => store.nextQuestion() };
@@ -447,7 +493,12 @@ function prepare(command, options) {
       const limit = Object.hasOwn(options, "limit")
         ? integerValue(options.limit, "limit", { max: 50 })
         : 10;
-      return { execute: ({ store }) => store.brief({ limit }) };
+      return {
+        execute: ({ store }) => store.brief({
+          limit,
+          includeDone: options["include-done"] === true,
+        }),
+      };
     }
     case "history": {
       const after = Object.hasOwn(options, "after")

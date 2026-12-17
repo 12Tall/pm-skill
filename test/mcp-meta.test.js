@@ -18,8 +18,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const serverPath = fileURLToPath(new URL("../src/mcp-server.js", import.meta.url));
 const metaNames = ["pm_roles", "pm_caps", "pm_cap", "pm_call"];
 const legacyNames = [
-  "pm_info", "pm_brief", "pm_next", "pm_tree", "pm_progress", "pm_docs",
-  "pm_doc_read", "pm_doc_check", "pm_apply", "pm_doc_write", "pm_runtime_show",
+  "pm_session_boot", "pm_info", "pm_brief", "pm_next", "pm_tree", "pm_progress", "pm_docs",
+  "pm_doc_read", "pm_doc_check", "pm_apply", "pm_input_capture", "pm_doc_write", "pm_runtime_show",
   "pm_runtime_check", "pm_runtime_model", "pm_runtime_defaults",
   "pm_checkpoint_latest", "pm_host_check",
 ];

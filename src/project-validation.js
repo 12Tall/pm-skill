@@ -314,7 +314,7 @@ function positiveSafeInteger(value, name) {
 
 function enumValue(value, allowed, name) {
   if (typeof value !== "string" || !allowed.has(value)) {
-    throw invalid(`${name} is invalid`);
+    throw invalid(`${name} is invalid; allowed: ${[...allowed].join(", ")}`);
   }
   return value;
 }

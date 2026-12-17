@@ -1,7 +1,7 @@
 import { invalidKeysMessage } from "./key-errors.js";
 import { pathLayout, projectDatabasePath } from "./project-path.js";
 import { existsSync, mkdirSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
   normalizeOwnerLabel,
@@ -253,6 +253,13 @@ function limitValue(value, name = "limit") {
   return value;
 }
 
+function booleanValue(value, name) {
+  if (typeof value !== "boolean") {
+    throw invalid(`${name} must be a boolean`);
+  }
+  return value;
+}
+
 function afterValue(value) {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw invalid("after must be a non-negative safe integer");
@@ -263,11 +270,44 @@ function afterValue(value) {
 function ledgerFilter(value, allowed, name) {
   if (value === null) return null;
   if (typeof value !== "string" || !allowed.includes(value)) {
-    throw invalid(`${name} is invalid`);
+    throw invalid(`${name} is invalid; allowed: ${allowed.join(", ")}`);
   }
   return value;
 }
 
+function validateCaptureOptions(options) {
+  const checked = plainOptions(
+    options,
+    ["text", "label", "id", "source", "by", "actor", "reason"],
+    "capture input options",
+  );
+  for (const required of ["text", "label"]) {
+    if (!Object.hasOwn(checked, required)) {
+      throw invalid(
+        invalidKeysMessage(
+          "capture input options",
+          Object.keys(checked),
+          ["text", "label"],
+          ["id", "source", "by", "actor", "reason"],
+        ),
+      );
+    }
+  }
+  validateInputLabel(checked.label);
+  if (Object.hasOwn(checked, "id")) entityId(checked.id, "id");
+  const by = Object.hasOwn(checked, "by")
+    ? validateLabelActor(checked.by, "by")
+    : "agent";
+  return {
+    text: checked.text,
+    label: checked.label,
+    id: checked.id,
+    source: Object.hasOwn(checked, "source") ? checked.source : "direct:user",
+    by,
+    actor: Object.hasOwn(checked, "actor") ? checked.actor : "assistant",
+    reason: Object.hasOwn(checked, "reason") ? checked.reason : "M7 原话录入",
+  };
+}
 
 function tableExists(db, name) {
   return Boolean(
@@ -1101,16 +1141,24 @@ export class ProjectStore {
     }
   }
 
-  constructor(projectDir) {
+  constructor(projectDir, options = {}) {
+    const checked = plainOptions(options, ["readOnly"], "project store options");
+    const readOnly = Object.hasOwn(checked, "readOnly") ? checked.readOnly : false;
+    if (typeof readOnly !== "boolean") {
+      throw codedError("INVALID_ARGUMENT", "readOnly must be a boolean");
+    }
     const layout = pathLayout(projectDir);
     if (!existsSync(layout.dbPath)) {
       throw codedError("NOT_INITIALIZED", "project database is not initialized");
     }
     this.#dbPath = layout.dbPath;
-    this.#db = new DatabaseSync(layout.dbPath);
+    this.#db = readOnly
+      ? new DatabaseSync(layout.dbPath, { readOnly: true })
+      : new DatabaseSync(layout.dbPath);
     try {
       this.#db.exec("PRAGMA foreign_keys = ON");
       this.#db.exec("PRAGMA busy_timeout = 5000");
+      if (readOnly) this.#db.exec("PRAGMA query_only = ON");
       readTransaction(this.#db, () => {
         ensureSupportedSchema(this.#db);
         ensureWorkloadExtension(this.#db);
@@ -1140,6 +1188,96 @@ export class ProjectStore {
     return readTransaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
       return projectInfo(this.#db, this.#dbPath);
+    });
+  }
+
+
+  fact(key) {
+    this.#ensureOpen();
+    const checkedKey = entityId(key, "key");
+    return readTransaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      const row = this.#db
+        .prepare(`
+          SELECT key, value, certainty, input_id, updated_revision
+          FROM pm_project_facts
+          WHERE key = ?
+        `)
+        .get(checkedKey);
+      return row
+        ? {
+            key: row.key,
+            value: row.value,
+            certainty: row.certainty,
+            inputId: row.input_id,
+            revision: row.updated_revision,
+          }
+        : null;
+    });
+  }
+
+  captureInput(options = {}) {
+    this.#ensureOpen();
+    const request = validateCaptureOptions(options);
+    return transaction(this.#db, () => {
+      ensureSupportedSchema(this.#db);
+      let labelExtensionPresent = ensureLabelExtension(this.#db);
+      const current = this.#db
+        .prepare("SELECT revision FROM pm_project_meta WHERE id = 1")
+        .get();
+      const revision = current.revision + 1;
+      if (!Number.isSafeInteger(revision)) {
+        throw codedError("INVALID_STATE", "project revision limit reached");
+      }
+
+      let id = request.id;
+      if (id === undefined) {
+        do {
+          id = `U-CAP-${revision}-${randomBytes(4).toString("hex").toUpperCase()}`;
+        } while (rowExists(this.#db, "pm_project_inputs", "id", id));
+      }
+      const labelChange = {
+        op: "label.set",
+        inputId: id,
+        label: request.label,
+        by: request.by,
+        ...(request.by === "user" ? { sourceInputId: id } : {}),
+      };
+      const checked = validateBatch({
+        expectedRevision: current.revision,
+        actor: request.actor,
+        reason: request.reason,
+        changes: [
+          { op: "input.add", id, kind: "user", text: request.text, source: request.source },
+          labelChange,
+        ],
+      });
+
+      applyChange(this.#db, checked.changes[0], revision, 0);
+      labelExtensionPresent = applyLabelChange(
+        this.#db,
+        checked.changes[1],
+        revision,
+        labelExtensionPresent,
+      );
+      validateFinalState(this.#db);
+      finalizeLabelChanges(this.#db, revision, labelExtensionPresent);
+      const now = new Date().toISOString();
+      this.#db.prepare(
+        "UPDATE pm_project_meta SET revision = ?, updated_at = ? WHERE id = 1",
+      ).run(revision, now);
+      this.#db.prepare(`
+        INSERT INTO pm_project_history (
+          revision, actor, reason, changes_json, created_at
+        ) VALUES (?, ?, ?, ?, ?)
+      `).run(
+        revision,
+        checked.actor,
+        checked.reason,
+        JSON.stringify(checked.changes),
+        now,
+      );
+      return { id, revision, label: request.label };
     });
   }
 
@@ -1344,9 +1482,19 @@ export class ProjectStore {
 
   tree(options = {}) {
     this.#ensureOpen();
-    const checked = plainOptions(options, ["rootId"], "tree options");
+    const checked = plainOptions(
+      options,
+      ["rootId", "active", "summary"],
+      "tree options",
+    );
     const rootId = Object.hasOwn(checked, "rootId") ? checked.rootId : null;
     if (rootId !== null) entityId(rootId, "rootId");
+    const active = Object.hasOwn(checked, "active")
+      ? booleanValue(checked.active, "active")
+      : false;
+    const summary = Object.hasOwn(checked, "summary")
+      ? booleanValue(checked.summary, "summary")
+      : false;
 
     return readTransaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
@@ -1355,23 +1503,51 @@ export class ProjectStore {
       if (rootId !== null && !byId.has(rootId)) {
         throw codedError("NOT_FOUND", "root node was not found");
       }
+
+      let included = null;
+      if (active) {
+        const scope = new Set(treeOrder(rootId, roots, children));
+        included = new Set();
+        for (const id of scope) {
+          const node = byId.get(id);
+          if (!["in_progress", "blocked", "planned"].includes(node.state)) continue;
+          for (let current = node; current && scope.has(current.id) && !included.has(current.id);) {
+            included.add(current.id);
+            current = current.parentId === null ? null : byId.get(current.parentId);
+          }
+        }
+      }
+
       function materialize(id) {
         const node = byId.get(id);
-        return {
+        const childIds = children.get(id).filter(
+          (childId) => included === null || included.has(childId),
+        );
+        const common = {
           id: node.id,
           title: node.title,
+          state: node.state,
           parentId: node.parentId,
+          children: childIds.map(materialize),
+        };
+        if (summary) return common;
+        return {
+          id: common.id,
+          title: common.title,
+          parentId: common.parentId,
           description: node.description,
           category: node.category,
-          state: node.state,
+          state: common.state,
           acceptance: node.acceptance,
           evidence: node.evidence,
           inputId: node.inputId,
           questionIds: [...node.questionIds],
-          children: children.get(id).map(materialize),
+          children: common.children,
         };
       }
-      return (rootId === null ? roots : [rootId]).map(materialize);
+      return (rootId === null ? roots : [rootId])
+        .filter((id) => included === null || included.has(id))
+        .map(materialize);
     });
   }
 
@@ -1397,10 +1573,17 @@ export class ProjectStore {
 
   brief(options = {}) {
     this.#ensureOpen();
-    const checked = plainOptions(options, ["limit"], "brief options");
+    const checked = plainOptions(
+      options,
+      ["limit", "includeDone"],
+      "brief options",
+    );
     const limit = limitValue(
       Object.hasOwn(checked, "limit") ? checked.limit : 10,
     );
+    const includeDone = Object.hasOwn(checked, "includeDone")
+      ? booleanValue(checked.includeDone, "includeDone")
+      : false;
     return readTransaction(this.#db, () => {
       ensureSupportedSchema(this.#db);
       const truncation = { truncated: false };
@@ -1444,9 +1627,19 @@ export class ProjectStore {
       const nodes = this.#db
         .prepare(`
           SELECT id, title, parent_id, state
-          FROM pm_project_nodes ORDER BY id ASC LIMIT ?
+          FROM pm_project_nodes
+          WHERE state IN ('in_progress', 'blocked', 'planned')
+             OR (? = 1 AND state IN ('done', 'cancelled'))
+          ORDER BY CASE state
+            WHEN 'in_progress' THEN 0
+            WHEN 'blocked' THEN 1
+            WHEN 'planned' THEN 2
+            WHEN 'done' THEN 3
+            ELSE 4
+          END, id ASC
+          LIMIT ?
         `)
-        .all(limit)
+        .all(includeDone ? 1 : 0, limit)
         .map((row) => ({
           id: row.id,
           title: truncateText(row.title, truncation),
@@ -1461,6 +1654,18 @@ export class ProjectStore {
             decision: truncateText(next.decision, truncation),
           }
         : null;
+      const ledgerExtensionPresent = ensureLedgerExtension(this.#db);
+      const openRecordPage = readRecords(
+        this.#db,
+        { kind: null, state: "open", afterId: null, limit },
+        ledgerExtensionPresent,
+      );
+      if (openRecordPage.nextAfterId !== null) truncation.truncated = true;
+      const openRecords = openRecordPage.items.map((record) => ({
+        id: record.id,
+        kind: record.kind,
+        title: truncateText(record.title, truncation),
+      }));
 
       return {
         project: {
@@ -1480,6 +1685,7 @@ export class ProjectStore {
         facts,
         nodes,
         nextQuestion: briefQuestion,
+        ...(openRecords.length > 0 ? { openRecords } : {}),
         truncated: truncation.truncated,
       };
     });

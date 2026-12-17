@@ -74,6 +74,7 @@
 
 - M25适用于文档、报告、回复和任务说明。优先用代码、Schema、约束、表格或图；无层级用普通表格（`U-TREE-TABLE`、`U-VISUAL-FIRST`）。
 - 仅上述形式不适用时用自然语言。用户原话、澄清问题和确认证据豁免长度限制；`test/docs-prose.test.js`基线只降（`U-MCP-STRUCTURED-20261211`）。
+- [降Token与高准确规范](docs/token-efficiency.md)新旧能力守6规；test/token-budget.test.js只降不升；MCP≤4工具；报错允许值/必填键 C-TOKEN-EFFICIENCY-740
 
 <!-- pm-skill:mandatory v1 begin -->
 ## pm-skill强制约定（M1–M25，完全暴露）

@@ -319,7 +319,7 @@ test("C3 self-only role capabilities are directly queryable", () => {
 test("C4 plan.brief card resolves commands, meanings, MCP, and documentation", () => {
   const payload = successfulJson(["cap", "--id", "plan.brief"]);
   assert.deepEqual(Object.keys(payload), queryKeys);
-  assert.equal(payload.run, `node ${repositoryRoot}/src/project-cli.js brief --project ROOT [--limit N]`);
+  assert.equal(payload.run, `node ${repositoryRoot}/src/project-cli.js brief --project ROOT [--limit N] [--include-done]`);
   assert.equal(payload.help, `node ${repositoryRoot}/src/project-cli.js --help`);
   assert.equal(payload.mcp, "pm_brief");
   assert.equal(payload.effectMeaning, EFFECTS.read);

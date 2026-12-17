@@ -1338,6 +1338,7 @@ test("intake CLI is strict, prevalidates apply files, supports Unicode paths, em
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "capture",
     "constraint",
     "constraints",
     "dependencies",

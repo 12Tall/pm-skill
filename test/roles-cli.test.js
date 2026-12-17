@@ -38,7 +38,7 @@ test("cap returns JSON payload and Markdown with escaped pipes", async () => {
   const payload = await run(["cap", "--id", "plan.brief"]);
   assert.equal(payload.mcp, "pm_brief");
   assert.equal(payload.run,
-    `node ${SKILL_ROOT}/src/project-cli.js brief --project ROOT [--limit N]`);
+    `node ${SKILL_ROOT}/src/project-cli.js brief --project ROOT [--limit N] [--include-done]`);
   const markdown = await run(["cap", "--id", "headless.run", "--format", "md"]);
   assert.match(markdown, /read-only\\\|write/);
 });

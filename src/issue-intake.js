@@ -65,6 +65,35 @@ function normalizeAllow(value) {
   return { values: result, keys: seen };
 }
 
+export function validateIssueIntakeConfig(value) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
+    throw invalid("git.issueIntake must be an object");
+  }
+  const required = ["repo", "allow", "label", "schedule"];
+  const keys = Reflect.ownKeys(value);
+  if (
+    keys.length !== required.length ||
+    keys.some((key) => typeof key !== "string" || !required.includes(key)) ||
+    required.some((key) => !Object.hasOwn(value, key))
+  ) {
+    throw invalid(`git.issueIntake requires keys: ${required.join(", ")}`);
+  }
+  const repo = normalizeRepo(value.repo);
+  const allow = normalizeAllow(value.allow).values;
+  if (typeof value.label !== "string" || !LABEL.test(value.label)) {
+    throw invalid("label is invalid");
+  }
+  if (value.schedule !== "daily" && value.schedule !== "manual") {
+    throw invalid("schedule is invalid; allowed: daily, manual");
+  }
+  return { repo, allow, label: value.label, schedule: value.schedule };
+}
+
 function validateUrl(value, repo, number) {
   if (typeof value !== "string") throw invalid("issue url is invalid");
   const match = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/([0-9]+)$/u.exec(value);

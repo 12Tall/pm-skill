@@ -89,6 +89,16 @@ function ruleTests(path, status) {
     "test/mandatory-rules.test.js",
     "test/mandatory-rules-acceptance.test.js",
   );
+  if (
+    [
+      "SKILL.md",
+      "src/bootstrap-block.js",
+      "src/mandatory-rules.js",
+      "src/capabilities.js",
+      "src/mcp-server.js",
+      "test/fixtures/token-budget-baseline.json",
+    ].includes(path) || /^roles\/[^/]+\.md$/u.test(path)
+  ) rows.push("test/token-budget.test.js");
   if (path === "package.json") rows.push(
     "test/test-entrypoints.test.js",
     "test/test-entrypoints-acceptance.test.js",

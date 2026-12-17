@@ -1343,6 +1343,7 @@ test("CLI help, prevalidation, record/records success and failure use strict one
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "capture",
     "constraint",
     "constraints",
     "dependencies",

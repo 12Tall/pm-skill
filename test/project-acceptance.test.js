@@ -1304,9 +1304,16 @@ test("brief and tree each use one old WAL snapshot when a writer commits between
                 text: "committed after the brief snapshot began",
                 source: "deterministic WAL injection",
               },
+              {
+                op: "ledger.add",
+                id: "ISSUE-AFTER-SNAPSHOT",
+                kind: "issue",
+                title: "must stay outside the old brief snapshot",
+                inputId: "U-AFTER-SNAPSHOT",
+              },
             ]),
           ),
-          { revision: 2, applied: 1 },
+          { revision: 2, applied: 2 },
         );
       },
       () => briefReader.brief(),
@@ -1315,6 +1322,7 @@ test("brief and tree each use one old WAL snapshot when a writer commits between
     assert.equal(result.counts.inputs, 0);
     assert.deepEqual(result.facts, []);
     assert.deepEqual(result.nodes, []);
+    assert.equal(Object.hasOwn(result, "openRecords"), false);
     assert.equal(briefWriter.info().revision, 2);
     assert.equal(briefWriter.input("U-AFTER-SNAPSHOT").kind, "observation");
   } finally {
@@ -1400,7 +1408,7 @@ test("briefs are deterministic, bounded, explicitly truncated, and contain no de
     const brief = store.brief({ limit: 2 });
     assert.equal(brief.truncated, true);
     assert.deepEqual(brief.facts.map(({ key }) => key), ["fact.a", "fact.m"]);
-    assert.deepEqual(brief.nodes.map(({ id }) => id), ["N-A", "N-M"]);
+    assert.deepEqual(brief.nodes.map(({ id }) => id), ["N-M", "N-A"]);
     assert.equal(brief.counts.inputs, 1);
     assert.equal(brief.counts.facts, 3);
     assert.equal(brief.counts.nodes, 3);
@@ -1416,7 +1424,7 @@ test("briefs are deterministic, bounded, explicitly truncated, and contain no de
     assert.equal(brief.nextQuestion.id, "Q-LONG");
     assertAllStringsAtMost(brief, 240);
     assert.match(brief.project.objective, /^User said progress is 75%\./);
-    assert.match(brief.nodes[0].title, /^User wrote progress 75%/);
+    assert.match(brief.nodes[1].title, /^User wrote progress 75%/);
     assertBriefHasNoDerivedProgressFields(brief);
 
     const serialized = JSON.stringify(brief);

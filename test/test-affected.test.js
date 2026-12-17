@@ -115,6 +115,26 @@ test("A4 Markdown改动选择两个文档测试", (t) => {
   assert.equal(found.tests.includes("test/doc-links.test.js"), true);
 });
 
+test("A4b token预算来源改动选择棘轮测试", (t) => {
+  const targets = [
+    "SKILL.md",
+    "roles/pm.md",
+    "src/bootstrap-block.js",
+    "src/mandatory-rules.js",
+    "src/capabilities.js",
+    "src/mcp-server.js",
+    "test/fixtures/token-budget-baseline.json",
+  ];
+  const files = Object.fromEntries(targets.map((path) => [path, `${path}\n`]));
+  files["test/token-budget.test.js"] = "export {};\n";
+  const root = fixture(t, files);
+  if (!root) return;
+  for (const path of targets) put(root, path, `${path} changed\n`);
+  const found = payload(run(root));
+  assert.equal(found.tests.includes("test/token-budget.test.js"), true);
+  assert.match(found.reasons["test/token-budget.test.js"].join("\n"), /规则映射/u);
+});
+
 test("A5 未映射改动回退npm test，无需测试文件不回退", async (t) => {
   await t.test("未映射", (t2) => {
     const root = fixture(t2);

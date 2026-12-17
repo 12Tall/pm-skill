@@ -15,6 +15,7 @@ import { RuntimeStore } from "../src/store.js";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const serverPath = fileURLToPath(new URL("../src/mcp-server.js", import.meta.url));
 const toolNames = [
+  "pm_session_boot",
   "pm_info",
   "pm_brief",
   "pm_next",
@@ -24,6 +25,7 @@ const toolNames = [
   "pm_doc_read",
   "pm_doc_check",
   "pm_apply",
+  "pm_input_capture",
   "pm_doc_write",
   "pm_runtime_show",
   "pm_runtime_check",

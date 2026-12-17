@@ -1,16 +1,13 @@
 ---
 name: pm-skill
-description: 跨智能体项目管理。问“上次做到哪了？”“需求漏了吗？”“谁在等谁？”“这个错怎么又出现了？”“PR能否合并？”时使用。按项目用SQLite保存原话、决定和约束。管理计划树、负责人、依赖、风险、工作量、进度与排期，导出甘特图、计划和仓库网页、ER图。按已确认的任务类型选模型，用pi或其它CLI派工、并发、循环和插入任务，查耗时与令牌；Linux支持运行中暂停与恢复。支持交付核验、反复错误、相关测试、跨平台验证、UX检查、Git分支与worktree、GitHub Issue、PR、Actions及发布说明；Gitea/GitLab仅预览。也用于自动加载、项目规则、MCP、压缩续接、备份恢复、技能更新与命令复用。Hacker仅按明确请求复核安全基线。
+description: 跨智能体项目管理。上次做到哪了？需求漏了吗？怎么避免反复错误？PR 能否合并？管理 SQLite 计划树、依赖与进度，支持甘特图、派工、验收、GitHub、备份与压缩续接。
 compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验收报告）；宿主须能读取文件、运行命令并与用户交互。子智能体与自动压缩需要宿主适配。
 ---
 
 # 项目管理技能：角色路由
 
-```
-加载检查 ─► 选角色 ─► 读角色卡 ─► caps ─► cap ─► 执行 ─► 回读核对
-```
 
-按意图只读相关卡片，不遍读文档、报告或`.pm/`。下表不全；先查`caps`再判断是否支持。
+按意图只读相关卡，先查`caps`再判断支持范围。
 
 ## 角色
 
@@ -24,7 +21,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `git` 代码平台 | Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览 | [roles/git.md](roles/git.md) |
 | `hacker` 代码安全 | 仅用户明确启动时复核代码安全基线与已有核验记录 | [roles/hacker.md](roles/hacker.md) |
 
-`evolve`与nightly仅用于技能自身仓库：`roles --all`才列出。项目可经同意使用`host.project-setup`接入。
+`evolve`和nightly仅用于技能自身仓库，只有`roles --all`列出。
 
 ## 查询能力
 
@@ -32,27 +29,24 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | --- | --- | --- |
 | 1 角色 | `roles-cli.js roles` | `pm_roles` |
 | 2 能力 | `roles-cli.js caps --role R` | `pm_caps` |
-| 3 卡片：命令、作用、同意、文档 | `roles-cli.js cap --id X` | `pm_cap` |
-| 4 执行 | 按卡片的`run`或`doc` | 仅`callable: true`用`pm_call`，否则查CLI或文档 |
-| 表格输出 | 加`--format md` | — |
+| 3 卡片 | `roles-cli.js cap --id X` | `pm_cap` |
+| 4 执行 | 按卡片`run`或`doc` | 仅`callable: true`用`pm_call` |
 
-| 卡片字段 | 含义 |
-| --- | --- |
-| `effect` | `read` `write`（须传刚读到的revision） `file` `model` `external` `destructive` |
-| `consent: user` | 每次须用户明确同意；默认值、加载技能、已登记MCP都不是同意 |
+`effect`说明读写/模型/外部/破坏性作用；`consent: user`每次须明确同意。
 
 ## 每次加载
 
+优先用[启动与录入](docs/token-efficiency.md#启动与原话录入)的 `session.boot`，缺项按 M1–M6 补查。M5 启用仍须收件，3–6失败则说明原因后继续。
+
 | 步骤 | 能力 | 规则 |
 | --- | --- | --- |
-| 1 | `project.info` | 核实是用户要管理的项目；`NOT_INITIALIZED`时用户同意才`project.init`；其它错误停止 |
-| 2 | `runtime.show` | 无、v1或有变化：读`dispatch`卡，首推`recommended`，也可选`team/current` |
+| 1 | `project.info` | `NOT_INITIALIZED` 经同意才 `project.init`，其它错误停止 |
+| 2 | `runtime.show` | 需配置时读 dispatch 卡，首推 recommended，可选 team/current |
 | 3 | `progress-file.show` | 原样展示 |
 | 4 | `skill.check-update` | 有新版问是否更新 |
 | 5 | `git.issue-intake` | 已开启：名单内Issue即用户输入 |
 | 6 | `host.enforcement-check` | 缺失则报告，逐项请用户同意后安装 |
-
-3–6失败则说明原因后继续
+| 7 | `input.capture` | 存原话，不可用则 `plan.apply`。此前仅可读计划库 info/brief/next |
 
 <!-- pm-skill:mandatory v1 begin -->
 ## pm-skill强制约定（M1–M25，完全暴露）
@@ -95,18 +89,17 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | └─&nbsp;M25 代码、表格、图优先；有上下级用树形表格；段落/列表项/单元格≤120码点 |
 <!-- pm-skill:mandatory v1 end -->
 
-## 始终遵守
+## 跨角色规则
 
-| 规则 | |
+| 项 | 规则 |
 | --- | --- |
 | `<技能目录>` | 已审查提交的干净目录，见[上手指南](docs/getting-started.md) |
-| 项目 | `--project <根目录>`须显式；库在`<根目录>/.pm/project.sqlite`；先确认Git已忽略`.pm/`；`init`输出`gitIgnored:false`时停下请用户加入`.gitignore` |
-| 新请求 | 按M7用`plan.apply`存原话，不覆盖、不改写；此前只读计划库`info`/`brief`/`next`。续接见`pm`卡 |
-| 安全 | 开发、测试、审查遵守`constraint.list`中适用的已确认约束；加载、恢复和日常任务不启动Hacker。直接启动原话用`source:direct:user` |
-| [CLI与命令复用](docs/cli-reuse.md) | 先用`doc.read`查`cli:工具名`、`cmd:index`；首次、环境变化或参数报错时查`--help`，用`doc.write`存摘要和模板，不写死版本 |
+| 项目 | 显式传`--project <根目录>`；确认 Git 忽略 `.pm/`，遇 `gitIgnored:false` 停下请用户加入 `.gitignore` |
+| 安全约束 | 开发、测试、审查先查`constraint.list`；仅明确要求才启动Hacker，原话用 `source:direct:user` |
+| CLI复用 | 按[复用规则](docs/cli-reuse.md)查 `cli:工具名` 和 `cmd:index`；首次、环境变化或参数错误时查 `--help` 并存模板 |
 | 密钥 | 不读取、不打印；不上传计划库、会话或日志 |
-| 未交付需求 | 保存来源 → 说明限制 → 逐项确认范围或替代方式；候选文件存在不代表可调用或已交付 |
-| API字段 | 不添加未声明字段 |
-| 授权 | 加载技能或读取M13所列数据不等于获准建库、调用模型、改宿主配置、运行示例或上传数据 |
-| 上下文压缩 | 按M20保存现场，压缩后先读brief，再查局部来源；见`dispatch`卡 |
-| 表达 | 有上下级的数据用树形表格；M25长度限制不含用户原话、澄清问题和确认证据 |
+| 授权 | 加载技能或读取数据不等于获准建库、调模型、改宿主配置、运行示例或上传 |
+| 未交付需求 | 保存来源→说明限制→逐项确认范围或替代；候选文件不代表可调用 |
+| API | 不添加未声明字段；报错按`allowed`或必填键修正 |
+| 上下文压缩 | 先保存现场；压缩后先读brief，再查局部来源 |
+| 表达 | 有上下级的数据用树形表格；M25限制不含用户原话、澄清问题和确认证据 |

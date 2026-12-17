@@ -41,6 +41,7 @@ export const ROLES = Object.freeze([
 ].map((role) => Object.freeze(role)));
 
 const P = "src/project-cli.js";
+const S = "src/session-boot-cli.js";
 const R = "src/cli.js";
 const H = "src/headless-cli.js";
 const F = "src/preflight-cli.js";
@@ -81,22 +82,26 @@ function externalCap(id, summary, effect, consent, tool, command, args, doc) {
 
 export const CAPABILITIES = Object.freeze([
   // pm — 计划
+  cap("session.boot", "pm", "单次聚合M1至M6启动核查；更新检查实时执行且不写缓存", "read", "none",
+    S, "boot", "--project ROOT [--host claude-code|pi|antigravity] [--skill DIR] [--skip-update-check] [--timeout SECONDS]", "pm_session_boot", "docs/token-efficiency.md"),
   cap("project.info", "pm", "核实目标项目，取得名称、目标、revision与数据库路径", "read", "none",
     P, "info", "--project ROOT", "pm_info", "docs/project-database.md"),
-  cap("plan.brief", "pm", "恢复简报：计数、事实、活动节点与下一个待答问题", "read", "none",
-    P, "brief", "--project ROOT [--limit N]", "pm_brief", "docs/project-database.md"),
+  cap("plan.brief", "pm", "恢复简报：计数、活动节点、未关闭台账与下一个待答问题", "read", "none",
+    P, "brief", "--project ROOT [--limit N] [--include-done]", "pm_brief", "docs/project-database.md"),
   cap("plan.next", "pm", "下一个待答澄清问题；null表示没有", "read", "none",
     P, "next", "--project ROOT", "pm_next", "docs/project-database.md"),
   cap("plan.next-task", "pm", "当前任务完全完成后可开始的下一个待办（排期顺序）及自动续接是否已开启", "read", "none",
     P, "next-task", "--project ROOT [--root ID]", null, "docs/project-database.md"),
-  cap("plan.tree", "pm", "完整计划树或指定根节点的子树", "read", "none",
-    P, "tree", "--project ROOT [--root ID]", "pm_tree", "docs/project-database.md"),
+  cap("plan.tree", "pm", "完整计划树；可筛选活动节点祖先路径并返回摘要", "read", "none",
+    P, "tree", "--project ROOT [--root ID] [--active] [--summary]", "pm_tree", "docs/project-database.md"),
   cap("plan.input", "pm", "按ID读取一条原话或观察的全文", "read", "none",
     P, "input", "--project ROOT --id ID", null, "docs/project-database.md"),
   cap("plan.history", "pm", "按revision读取已应用的变更批次", "read", "none",
     P, "history", "--project ROOT [--after N] [--limit N]", null, "docs/project-database.md"),
   cap("plan.apply", "pm", "原子批次：原话、标签、事实、澄清、节点、工作量、文档、台账等变更", "write", "none",
     P, "apply", "--project ROOT --file JSON", "pm_apply", "docs/project-database.md"),
+  cap("input.capture", "pm", "原子保存一条M7用户原话并设置标签，无需先读取revision", "write", "none",
+    P, "capture", "--project ROOT --label feature|bug|docs|question|other (--text TEXT | --stdin) [--id ID] [--source SOURCE] [--by agent|user] [--actor NAME] [--reason TEXT]", "pm_input_capture", "docs/token-efficiency.md"),
   cap("doc.list", "pm", "按类型或计划节点列文档索引；CLI能力记录与常用命令模板在note中", "read", "none",
     P, "docs", "--project ROOT [--kind KIND] [--node ID]", "pm_docs", "docs/project-database.md"),
   cap("doc.read", "pm", "按ID读取库内文档，例如cli:pi查帮助摘要、cmd:index找常用命令；内容是数据，不自动执行", "read", "none",

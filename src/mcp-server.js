@@ -13,6 +13,7 @@ import {
 import { run as runRuntimeCli } from "./cli.js";
 import { DOCUMENT_KIND_VALUES } from "./document-store.js";
 import { run as runProjectCli } from "./project-cli.js";
+import { boot as bootSession } from "./session-boot-cli.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS } from "./task-models.js";
 import { renderMandatoryLines } from "./mandatory-rules.js";
@@ -70,6 +71,19 @@ function annotations(readOnly) {
 
 const LEGACY_TOOLS = [
   {
+    name: "pm_session_boot",
+    title: "启动聚合",
+    description: "单次聚合M1至M6启动核查，不写更新缓存。",
+    inputSchema: objectSchema({
+      project: projectProperty,
+      host: { type: "string", enum: ["claude-code", "pi", "antigravity"] },
+      skill: { type: "string", minLength: 1, description: "技能目录的绝对路径" },
+      skipUpdateCheck: { type: "boolean" },
+      timeout: { type: "integer", minimum: 1, maximum: 120 },
+    }, ["project"]),
+    annotations: annotations(true),
+  },
+  {
     name: "pm_info",
     title: "项目信息",
     description: "读取项目名称、目标、revision 与数据库路径。",
@@ -79,8 +93,12 @@ const LEGACY_TOOLS = [
   {
     name: "pm_brief",
     title: "项目简报",
-    description: "读取项目当前简报。",
-    inputSchema: objectSchema({ project: projectProperty }, ["project"]),
+    description: "默认读取活动节点；可显式追加已完成与已取消节点。",
+    inputSchema: objectSchema({
+      project: projectProperty,
+      limit: { type: "integer", minimum: 1, maximum: 50 },
+      includeDone: { type: "boolean" },
+    }, ["project"]),
     annotations: annotations(true),
   },
   {
@@ -93,8 +111,13 @@ const LEGACY_TOOLS = [
   {
     name: "pm_tree",
     title: "计划树",
-    description: "读取完整计划树或指定根节点的子树。",
-    inputSchema: objectSchema({ project: projectProperty, root: stringProperty }, ["project"]),
+    description: "读取完整树；可筛选活动路径并只返回摘要字段。",
+    inputSchema: objectSchema({
+      project: projectProperty,
+      root: stringProperty,
+      active: { type: "boolean" },
+      summary: { type: "boolean" },
+    }, ["project"]),
     annotations: annotations(true),
   },
   {
@@ -134,6 +157,22 @@ const LEGACY_TOOLS = [
     title: "应用原子批次",
     description: "直接应用一个计划库原子变更批次，不创建临时文件。",
     inputSchema: objectSchema({ project: projectProperty, batch: { type: "object" } }, ["project", "batch"]),
+    annotations: annotations(false),
+  },
+  {
+    name: "pm_input_capture",
+    title: "录入用户原话",
+    description: "原子保存M7用户原话并设置标签，无需先读revision。",
+    inputSchema: objectSchema({
+      project: projectProperty,
+      label: { type: "string", enum: ["feature", "bug", "docs", "question", "other"] },
+      text: stringProperty,
+      id: stringProperty,
+      source: stringProperty,
+      by: { type: "string", enum: ["agent", "user"] },
+      actor: stringProperty,
+      reason: stringProperty,
+    }, ["project", "label", "text"]),
     annotations: annotations(false),
   },
   {
@@ -277,7 +316,8 @@ function valueMatchesSchema(value, schema) {
   }
   if (schema.type === "integer") {
     return Number.isSafeInteger(value) &&
-      (schema.minimum === undefined || value >= schema.minimum);
+      (schema.minimum === undefined || value >= schema.minimum) &&
+      (schema.maximum === undefined || value <= schema.maximum);
   }
   if (schema.type === "boolean") return typeof value === "boolean";
   if (schema.type === "null") return value === null;
@@ -298,23 +338,38 @@ function validateArguments(tool, value) {
   }
   const extra = keys.filter((key) => !allowed.includes(key));
   if (extra.length > 0) {
-    throw codedError("INVALID_ARGUMENT", `unknown argument: ${extra.join(", ")}`);
+    throw codedError(
+      "INVALID_ARGUMENT",
+      `unknown argument: ${extra.join(", ")}; allowed: ${allowed.join(", ")}`,
+    );
   }
   for (const key of keys) {
-    if (!valueMatchesSchema(value[key], schema.properties[key])) {
-      throw codedError("INVALID_ARGUMENT", `${key} has an invalid value`);
+    const property = schema.properties[key];
+    if (!valueMatchesSchema(value[key], property)) {
+      const suffix = Array.isArray(property.enum)
+        ? `; allowed: ${property.enum.join(", ")}`
+        : "";
+      throw codedError("INVALID_ARGUMENT", `${key} has an invalid value${suffix}`);
     }
   }
   if (Object.hasOwn(value, "project") && !isAbsolute(value.project)) {
     throw codedError("INVALID_ARGUMENT", "project must be an absolute path");
+  }
+  if (Object.hasOwn(value, "skill") && !isAbsolute(value.skill)) {
+    throw codedError("INVALID_ARGUMENT", "skill must be an absolute path");
   }
   return value;
 }
 
 function projectArgs(command, args, mappings = []) {
   const argv = [command, "--project", args.project];
-  for (const [field, option = field] of mappings) {
-    if (Object.hasOwn(args, field)) argv.push(`--${option}`, String(args[field]));
+  for (const [field, option = field, flag = false] of mappings) {
+    if (!Object.hasOwn(args, field)) continue;
+    if (flag) {
+      if (args[field] === true) argv.push(`--${option}`);
+    } else {
+      argv.push(`--${option}`, String(args[field]));
+    }
   }
   return argv;
 }
@@ -332,6 +387,17 @@ async function applyDirect(project, batch) {
   const store = new ProjectStore(project);
   try {
     return store.apply(checked);
+  } finally {
+    store.close();
+  }
+}
+
+async function captureInputDirect(project, options) {
+  prepareSqliteCli();
+  const { ProjectStore } = await import("./project-store.js");
+  const store = new ProjectStore(project);
+  try {
+    return store.captureInput(options);
   } finally {
     store.close();
   }
@@ -396,17 +462,35 @@ async function callTool(name, rawArguments) {
         }
         return callTool(capability.mcp, args.arguments);
       }
+      case "pm_session_boot":
+        result = await bootSession({
+          project: args.project,
+          ...(Object.hasOwn(args, "host") ? { host: args.host } : {}),
+          ...(Object.hasOwn(args, "skill") ? { skill: args.skill } : {}),
+          ...(Object.hasOwn(args, "skipUpdateCheck")
+            ? { skipUpdateCheck: args.skipUpdateCheck }
+            : {}),
+          ...(Object.hasOwn(args, "timeout") ? { timeout: args.timeout } : {}),
+        });
+        break;
       case "pm_info":
         result = await runProjectCli(projectArgs("info", args));
         break;
       case "pm_brief":
-        result = await runProjectCli(projectArgs("brief", args));
+        result = await runProjectCli(projectArgs("brief", args, [
+          ["limit"],
+          ["includeDone", "include-done", true],
+        ]));
         break;
       case "pm_next":
         result = await runProjectCli(projectArgs("next", args));
         break;
       case "pm_tree":
-        result = await runProjectCli(projectArgs("tree", args, [["root"]]));
+        result = await runProjectCli(projectArgs("tree", args, [
+          ["root"],
+          ["active", "active", true],
+          ["summary", "summary", true],
+        ]));
         break;
       case "pm_progress":
         result = await runProjectCli(projectArgs("progress", args, [["root"]]));
@@ -423,6 +507,14 @@ async function callTool(name, rawArguments) {
       case "pm_apply":
         result = await applyDirect(args.project, args.batch);
         break;
+      case "pm_input_capture": {
+        const capture = { text: args.text, label: args.label };
+        for (const field of ["id", "source", "by", "actor", "reason"]) {
+          if (Object.hasOwn(args, field)) capture[field] = args[field];
+        }
+        result = await captureInputDirect(args.project, capture);
+        break;
+      }
       case "pm_doc_write":
         result = await applyDirect(args.project, documentBatch(args));
         break;

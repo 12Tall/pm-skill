@@ -844,7 +844,7 @@ test("all existing operations and ledger operations share one atomic batch and f
   }
 });
 
-test("ledger state is independent from task state, points, brief, tree, and progress", (t) => {
+test("台账只增加简报中的开放记录，不改变任务、点数、计划树或进度", (t) => {
   const { project } = temporaryProject(t, "pm-ledger-plan-isolation-");
   const store = new ProjectStore(project);
   try {
@@ -866,7 +866,16 @@ test("ledger state is independent from task state, points, brief, tree, and prog
       ledgerAdd("RISK-ONE", "risk", "U-SOURCE", { nodeIds: ["DONE", "CANCELLED"] }),
     ]);
     const afterAdds = logicalPlanWithoutRevision(store);
-    assert.deepEqual(afterAdds, before);
+    assert.deepEqual(afterAdds, {
+      ...before,
+      brief: {
+        ...before.brief,
+        openRecords: [
+          { id: "ISSUE-ONE", kind: "issue", title: "Synthetic issue ISSUE-ONE" },
+          { id: "RISK-ONE", kind: "risk", title: "Synthetic risk RISK-ONE" },
+        ],
+      },
+    });
 
     applyNext(store, [
       { op: "node.update", id: "DONE", patch: { state: "done" } },
@@ -1253,6 +1262,7 @@ test("project CLI help and argument prevalidation expose only record and records
       "init",
       "info",
       "apply",
+      "capture",
       "input",
       "record",
       "records",

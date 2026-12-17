@@ -4,17 +4,17 @@ export const BOOTSTRAP_END = "<!-- pm-skill:bootstrap v1 end -->";
 
 export function renderBootstrapBlock() {
   return `${BOOTSTRAP_BEGIN}
-## pm-skill 项目接入
+## pm-skill接入
 
 | 时机 | 约定 |
 | --- | --- |
-| 每次新会话 | 使用已登记的\`pm-skill\`技能与\`pm-skill\` MCP服务。 |
-| 加载顺序 | 调用\`pm_roles\`→\`pm_caps\`→\`pm_cap\`→\`pm_call\`。 |
-| 项目参数 | 以本仓库根目录为\`--project\`，执行加载检查与原话保存（M1–M7）。 |
-| 不打断 | 新任务默认不打断正在执行的任务，除非用户特别提示；冲突仅暂停受影响部分。 |
-| 上下文 | 遵守70%压缩与5次上限（\`host.enforcement-check\`核实）；pi用\`/pm-checkpoint\`。 |
-| 新session | 用\`compaction.checkpoint-latest\`（MCP/CLI）或pi的\`/pm-restore\`载入现场。 |
-| 缺失处理 | 技能或MCP缺失时报告原因，不擅自建档、改配置或写宿主设置。 |
+| 新会话 | 使用已登记的\`pm-skill\`技能与\`pm-skill\` MCP。 |
+| 加载 | 仓库根作\`--project\`；优先\`session.boot\`聚合M1–M6，不可用则回退。 |
+| M5/M7 | 配置启用仍执行\`git.issue-intake\`；原话优先\`input.capture\`，否则\`input.add+label.set\`。 |
+| 不打断 | 新任务默认不打断正在执行的任务，除非用户特别提示；仅暂停冲突部分。 |
+| 上下文 | \`host.enforcement-check\`核实70%压缩与5次上限；pi用\`/pm-checkpoint\`。 |
+| 恢复 | \`compaction.checkpoint-latest\`或pi的\`/pm-restore\`；压缩后先读brief。 |
+| 缺失 | 报告原因；不擅自建档、改配置或写宿主设置。 |
 ${BOOTSTRAP_END}
 `;
 }

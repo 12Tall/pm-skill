@@ -100,6 +100,8 @@ const BRIEF_SCHEMA = {
   type: "object",
   additionalProperties: false,
   properties: {
+    limit: { type: "integer", minimum: 1, maximum: 50 },
+    includeDone: { type: "boolean" },
     project: {
       type: "string",
       minLength: 1,
@@ -115,10 +117,10 @@ test("M1 default tools/list exposes only compact meta tools", () => {
   assert.ok(Buffer.byteLength(JSON.stringify(tools)) <= 3000);
 });
 
-test("M2 --expose all appends the registry's 16 legacy tools unchanged", () => {
+test("M2 --expose all appends the registry's 18 legacy tools unchanged", () => {
   const first = listTools(["--expose", "all"]);
   const second = listTools(["--expose", "all"]);
-  assert.equal(first.length, 20);
+  assert.equal(first.length, 22);
   assert.deepEqual(first.slice(0, 4).map(({ name }) => name), META_NAMES);
   assert.deepEqual(first.slice(4), second.slice(4));
   // Contract: server keeps its own legacy order; names match the registry as a set.

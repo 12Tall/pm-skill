@@ -871,6 +871,7 @@ test("CLI intake is strict, emits exact fields and filters, and help adds only i
   assert.deepEqual(Object.keys(help.commands).sort(), [
     "apply",
     "brief",
+    "capture",
     "constraint",
     "constraints",
     "dependencies",
