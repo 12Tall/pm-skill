@@ -11,8 +11,9 @@ export function renderBootstrapBlock() {
 | 每次新会话 | 使用已登记的\`pm-skill\`技能与\`pm-skill\` MCP服务。 |
 | 加载顺序 | 调用\`pm_roles\`→\`pm_caps\`→\`pm_cap\`→\`pm_call\`。 |
 | 项目参数 | 以本仓库根目录为\`--project\`，执行加载检查与原话保存（M1–M7）。 |
-| 上下文 | 遵守70%压缩与5次上限（以\`host.enforcement-check\`核实）；\`/pm-checkpoint\`保存现场。 |
-| 新session | 使用\`/pm-restore\`载入现场。 |
+| 不打断 | 新任务默认不打断正在执行的任务，除非用户特别提示；冲突仅暂停受影响部分。 |
+| 上下文 | 遵守70%压缩与5次上限（\`host.enforcement-check\`核实）；pi用\`/pm-checkpoint\`。 |
+| 新session | 用\`compaction.checkpoint-latest\`（MCP/CLI）或pi的\`/pm-restore\`载入现场。 |
 | 缺失处理 | 技能或MCP缺失时报告原因，不擅自建档、改配置或写宿主设置。 |
 ${BOOTSTRAP_END}
 `;

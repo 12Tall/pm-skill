@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+import { renderBootstrapBlock } from '../src/bootstrap-block.js';
+
 // 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
 const GUARD_UNSUPPORTED = process.platform === "win32" ? "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）" : false;
 
@@ -283,16 +285,7 @@ test('A5 H5: pi 检查扩展、70%设置、MCP与bootstrap', (t) => {
   writeJson(mcp, {
     mcpServers: { 'pm-skill': { command: process.execPath, args: [join(repo, 'src/mcp-server.js')] } },
   });
-  const bootstrap = '<!-- pm-skill:bootstrap v1 begin -->\n## pm-skill 项目接入\n\n' +
-    '| 时机 | 约定 |\n| --- | --- |\n' +
-    '| 每次新会话 | 使用已登记的`pm-skill`技能与`pm-skill` MCP服务。 |\n' +
-    '| 加载顺序 | 调用`pm_roles`→`pm_caps`→`pm_cap`→`pm_call`。 |\n' +
-    '| 项目参数 | 以本仓库根目录为`--project`，执行加载检查与原话保存（M1–M7）。 |\n' +
-    '| 上下文 | 遵守70%压缩与5次上限（以`host.enforcement-check`核实）；`/pm-checkpoint`保存现场。 |\n' +
-    '| 新session | 使用`/pm-restore`载入现场。 |\n' +
-    '| 缺失处理 | 技能或MCP缺失时报告原因，不擅自建档、改配置或写宿主设置。 |\n' +
-    '<!-- pm-skill:bootstrap v1 end -->\n';
-  writeFileSync(agents, bootstrap);
+  writeFileSync(agents, renderBootstrapBlock());
   let result = runCheck(project, 'pi');
   assertSuccessfulCheck(result, project, 'pi');
   assertItem(result.json, 'extension', 'ok', settings, true);

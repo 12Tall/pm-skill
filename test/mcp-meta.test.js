@@ -21,6 +21,7 @@ const legacyNames = [
   "pm_info", "pm_brief", "pm_next", "pm_tree", "pm_progress", "pm_docs",
   "pm_doc_read", "pm_doc_check", "pm_apply", "pm_doc_write", "pm_runtime_show",
   "pm_runtime_check", "pm_runtime_model", "pm_runtime_defaults",
+  "pm_checkpoint_latest", "pm_host_check",
 ];
 const registryMcpNames = CAPABILITIES
   .map((capability) => capability.mcp)

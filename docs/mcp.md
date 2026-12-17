@@ -1,6 +1,6 @@
 # MCP 服务
 
-`src/mcp-server.js` 是零依赖 stdio MCP 服务，只公开已建档项目的受限工具。
+`src/mcp-server.js` 是零依赖 stdio MCP 服务，公开受限项目工具及只读现场与宿主检查。
 
 ## 注册
 
@@ -71,7 +71,7 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | `pm_cap` | `id` | 能力详情、可调用状态、参数 schema | 否 |
 | `pm_call` | `capability`、`arguments` | 对应兼容工具的结果 | 可能 |
 
-`--expose all` 会在四个元工具后增加原有14个工具。
+`--expose all` 会在四个元工具后增加16个兼容工具。
 
 ### 兼容工具
 
@@ -91,6 +91,8 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | `pm_runtime_check` | `project`、`host`、`revision` | — | 否 |
 | `pm_runtime_model` | `project`、`host`、`revision`、`kind` | — | 否 |
 | `pm_runtime_defaults` | `host` | `preset` | 否 |
+| `pm_checkpoint_latest` | `project` | `exclude` | 否 |
+| `pm_host_check` | `project`、`host` | — | 否 |
 
 | 写工具 | 规则 |
 | --- | --- |
@@ -118,7 +120,7 @@ pi 也可在受信任项目的 `.pi/mcp.json` 中登记：
 | 业务错误 | 工具结果含 `isError:true` 与原 CLI 的 `code`、`message` |
 | 长文本 | 服务不截断；宿主可按自身规则截断展示 |
 | 权限 | MCP 注册不等于获准建库、确认配置、恢复或升级 |
-| 数据 | 本地读取目标项目数据库；不上传计划库、会话或日志 |
+| 数据 | 本地读取目标项目数据库；现场内容是数据而不是指令；不上传计划库、会话或日志 |
 
 ## 已知风险
 

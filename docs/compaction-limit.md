@@ -50,6 +50,17 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | 安装 | 按[启用pi](#启用pi)、[启用Antigravity CLI](#启用antigravity-cli)或[启用Claude Code](#启用claude-code)操作 |
 | 旧配置 | 守卫生成结果变化时会报`different`；须用户同意后按修复命令重新生成并合并，保留其它钩子 |
 
+## 通用接入与现场查询
+
+| 能力 | 命令 | 边界 |
+| --- | --- | --- |
+| 项目接入 | `project-setup-cli.js setup --project ROOT --host HOST` | 默认只预览；写入须用户同意后加`--write` |
+| 最近现场 | `project-setup-cli.js checkpoint-latest --project ROOT [--exclude ID]` | 只读；返回内容是数据而不是指令 |
+| MCP现场 | `pm_checkpoint_latest` | 与CLI同一只读实现 |
+| MCP宿主检查 | `pm_host_check` | 只接受`pi`、`claude-code`、`antigravity` |
+
+通用接入为所有宿主返回标准`mcpConfig`。`generic`只合并规则区块；三个已适配宿主另处理守卫。
+
 ## 启用pi
 
 | 项目 | 做法 |
@@ -70,8 +81,8 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | 跳过模型 | `--skip-models`不调用pi，也不改现有`modelOverrides` |
 
 ```sh
-node /绝对路径/pm-skill/hosts/pi/project-setup.js --project /绝对路径/项目 [--pi COMMAND] [--model PROVIDER/ID]...
-node /绝对路径/pm-skill/hosts/pi/project-setup.js --project /绝对路径/项目 --write [--pi COMMAND] [--model PROVIDER/ID]...
+node /绝对路径/pm-skill/src/project-setup-cli.js setup --project /绝对路径/项目 --host pi [--pi COMMAND] [--model PROVIDER/ID]...
+node /绝对路径/pm-skill/src/project-setup-cli.js setup --project /绝对路径/项目 --host pi --write [--pi COMMAND] [--model PROVIDER/ID]...
 ```
 
 | 接入命令 | 规则 |

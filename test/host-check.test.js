@@ -338,7 +338,7 @@ test("H7 CLI, registry, role card, router step, and budget are exposed", () => {
       command: "check",
       args: "--project ROOT --host claude-code|pi|antigravity",
     },
-    mcp: null,
+    mcp: "pm_host_check",
     doc: "docs/compaction-limit.md",
   });
   const card = spawnSync(process.execPath, [ROLES_CLI, "cap", "--id", "host.enforcement-check"], {

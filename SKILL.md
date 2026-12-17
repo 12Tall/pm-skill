@@ -24,7 +24,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `git` 代码平台 | Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览 | [roles/git.md](roles/git.md) |
 | `hacker` 代码安全 | 仅用户明确启动时复核代码安全基线与已有核验记录 | [roles/hacker.md](roles/hacker.md) |
 
-`evolve`与nightly仅用于技能自身仓库：`roles --all`才列出。pi项目可经同意使用`host.pi-setup`一键接入。
+`evolve`与nightly仅用于技能自身仓库：`roles --all`才列出。项目可经同意使用`host.project-setup`接入。
 
 ## 查询能力
 
@@ -69,7 +69,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | 原话与澄清 |
 | ├─&nbsp;M7 每个新请求先存原话（`input.add`+`label.set`），再读文件、跑命令、派工 |
 | ├─&nbsp;M8 歧义逐项问；建议≠决定；不假装已理解或已获授权 |
-| └─&nbsp;M9 新请求不打断当前任务；冲突只暂停受影响部分；不用取消冒充暂停 |
+| └─&nbsp;M9 新任务默认不打断进行中任务，除非用户特别提示；冲突只暂停受影响部分；不用取消冒充暂停 |
 | 工具优先 |
 | └─&nbsp;M10 先找已有MCP/技能/函数调用/能力；没有再问是否安装；最后才写脚本 |
 | 同意与安全 |

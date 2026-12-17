@@ -12,7 +12,7 @@
 | 确定性CI汇总与合并门禁：解析gh的JSON | [合并规则](git/merging.md#确定性门禁) | 只读标准输入；不联网、不调用gh；任一门禁否或未知即不合并 |
 | 项目内只留计划库：备份默认在用户状态目录，检查点入库，批次可走stdin | [备份](backup.md)、[压缩上限](compaction-limit.md) | HTML仍在`.pm/`，每种一个；状态目录跨设备时恢复归档回退到`.pm/backups/`；未建档项目检查点放状态目录 |
 | 运行配置：提案、确认、撤销、检查 | [运行配置](runtime-onboarding.md) | 不验证模型可用性，不自动判断任务类型 |
-| 零依赖stdio MCP：查询项目、受限写入、读取已确认运行配置 | [MCP服务](mcp.md) | 不提供建档、运行配置确认、恢复或结构升级 |
+| 零依赖stdio MCP：查询项目、现场与宿主状态，受限写入，读取已确认运行配置 | [MCP服务](mcp.md) | 不提供建档、运行配置确认、执行恢复或结构升级 |
 | 按8种任务类型选择模型、强度或登记命令 | [任务模型](task-models.md) | 首次推荐`recommended`（任意宿主免重配），也可选`team/current`，逐类确认；agent命令无本工具沙箱 |
 | 建档；保存原话、事实、澄清 | [项目数据与CLI](project-database.md) | 必须指定目标项目；无全局库 |
 | 计划树、状态/证据门禁、原子变更、简报 | [项目数据与CLI](project-database.md) | 父子 ≠ 依赖；来源字段 ≠ 身份认证 |
@@ -49,7 +49,7 @@
 | ├─&nbsp;非Linux | 同上 | 仅支持`jobs`/`queue`未启动保持 |
 | └─&nbsp;边界 | 同上 | 未传`--control-dir`保持原行为；见[暂停限制](headless.md#暂停限制)；`via: agent`无本工具沙箱 |
 | 可选的Claude只读顾问：预览、同意、调用一次 | [使用说明](claude-advisor.md) | 2026-12-08已在Linux x64、Claude Code 2.1.339、`claude-sonnet-5-5`上真实核验一次`reviewer`；限制见文档 |
-| pi按模型窗口设置70%压缩点；pi、Antigravity CLI与Claude Code每session最多5次真实压缩、现场保存与恢复 | [使用说明](compaction-limit.md) | pi用设置命令与扩展；Antigravity与Claude Code用项目命令钩子；均由用户决定是否启用 |
+| 跨CLI项目接入；pi按模型窗口设置70%压缩点；三宿主每session最多5次真实压缩、现场保存与恢复 | [上手](getting-started.md)、[压缩说明](compaction-limit.md) | 通用CLI默认预览；写规则或宿主配置须用户同意 |
 | 宿主协议、UX专家使用协议 | [宿主协议](host-protocol.md)、[UX协议](expert-use.md) | 经[预检CLI](preflight.md)或API；只检查给定的声明；不派工、不调用专家或模型 |
 | UX任务：按请求装配提示、检查专家的回复 | [UX任务](ux-task.md) | 不调用模型；须有用户决定；结果只是建议 |
 | 证据清单声明预检 | [清单](evidence-inventory.md)、[预检CLI](preflight.md) | 只读一份JSON；不读声明的真实文件，不批准执行 |
