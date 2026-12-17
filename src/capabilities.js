@@ -175,6 +175,8 @@ export const CAPABILITIES = Object.freeze([
     H, "queue", "start --dir DIR", null, "docs/headless.md"),
   cap("headless.control", "dispatch", "查看、暂停或恢复运行中的任务", "file", "none",
     H, "control", "status --dir DIR", null, "docs/headless.md"),
+  cap("host.pi-setup", "dispatch", "一键预览或接入pi项目的技能、扩展、MCP、规则与70%压缩设置", "file", "user",
+    "hosts/pi/project-setup.js", null, "--project ROOT [--write] [--pi COMMAND] [--model PROVIDER/ID]... [--skip-models]", null, "docs/compaction-limit.md"),
   cap("compaction.pi-settings", "dispatch", "按模型窗口计算pi的70%压缩点；--write写入.pi/settings.json", "file", "user",
     "hosts/pi/compaction-settings.js", null, "[--write --project DIR] [--pi COMMAND] [--model PROVIDER/ID]...", null, "docs/compaction-limit.md"),
   cap("compaction.guard-pi", "dispatch", "pi扩展：每session最多5次压缩，保存并恢复现场", "file", "user",

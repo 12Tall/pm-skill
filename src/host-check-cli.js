@@ -3,6 +3,7 @@ import { access, lstat, readdir, readFile, realpath, stat } from "node:fs/promis
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { inspectBootstrapBlock } from "./bootstrap-block.js";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -98,6 +99,14 @@ async function pathExists(path) {
   try {
     await access(path);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+async function regularFileExists(path) {
+  try {
+    return (await stat(path)).isFile();
   } catch {
     return false;
   }
@@ -352,18 +361,20 @@ async function antigravityItems(project, environment, expectation) {
   return [...hookItems, trigger];
 }
 
+function piSetupFix(project) {
+  const setup = join(SKILL_ROOT, "hosts/pi/project-setup.js");
+  return fix(
+    "启用pi",
+    `preview: ${command([process.execPath, setup, "--project", project])}; after consent: ${command([process.execPath, setup, "--project", project, "--write"])}`,
+  );
+}
+
 function piExtensionFix(project) {
-  const settings = join(project, ".pi/settings.json");
-  const extension = join(SKILL_ROOT, "hosts/pi/compaction-guard.js");
-  return fix("启用pi", `add ${shellQuote(extension)} to extensions in ${shellQuote(settings)}`);
+  return piSetupFix(project);
 }
 
 function piTriggerFix(project) {
-  const settings = join(SKILL_ROOT, "hosts/pi/compaction-settings.js");
-  return fix(
-    "启用pi",
-    `preview: ${command([process.execPath, settings])}; after consent: ${command([process.execPath, settings, "--write", "--project", project])}`,
-  );
+  return piSetupFix(project);
 }
 
 // pi 也会自动加载项目的 .pi/extensions/ 目录；本仓库用该目录里的重新导出文件启用守卫
@@ -509,14 +520,69 @@ async function piItems(project) {
           ? item("extension", "different", settingsPath, "pi extension path does not exist", install)
           : item("extension", "missing", settingsPath, "pi compaction guard extension is missing", install);
   }
-  const trigger = item(
-    "trigger70",
-    "unknown",
-    settingsPath,
-    "pi model windows must be queried before per-model 70% settings can be verified",
-    piTriggerFix(project),
-  );
-  return [extension, trigger];
+
+  let trigger;
+  if (loaded.state === "malformed" || loaded.state === "unreadable") {
+    trigger = item("trigger70", "unknown", settingsPath, `JSON cannot be read from ${settingsPath}`, piTriggerFix(project));
+  } else if (loaded.value?.compaction?.enabled === false) {
+    trigger = item("trigger70", "different", settingsPath, "compaction.enabled is false", piTriggerFix(project));
+  } else {
+    const overrides = loaded.value?.compaction?.modelOverrides;
+    const count = isObject(overrides)
+      ? Object.values(overrides).filter((entry) =>
+          isObject(entry) && Number.isSafeInteger(entry.reserveTokens) && entry.reserveTokens > 0).length
+      : 0;
+    trigger = count === 0
+      ? item("trigger70", "missing", settingsPath, "compaction.modelOverrides is missing", piTriggerFix(project))
+      : item("trigger70", "unknown", settingsPath, `compaction.modelOverrides configures ${count} model(s); pi model windows must still be queried to verify 70%`, piTriggerFix(project));
+  }
+
+  const mcpPath = join(project, ".pi/mcp.json");
+  const mcpLoaded = await readJson(mcpPath);
+  let mcp;
+  if (mcpLoaded.state === "malformed" || mcpLoaded.state === "unreadable") {
+    mcp = item("mcp", "unknown", mcpPath, `JSON cannot be read from ${mcpPath}`, piSetupFix(project));
+  } else {
+    const configured = mcpLoaded.value?.mcpServers?.["pm-skill"];
+    if (!isObject(configured)) {
+      mcp = item("mcp", "missing", mcpPath, "mcpServers.pm-skill is missing", piSetupFix(project));
+    } else if (configured.enabled === false) {
+      mcp = item("mcp", "different", mcpPath, "mcpServers.pm-skill is disabled", piSetupFix(project));
+    } else {
+      const commandPath = typeof configured.command === "string" && !isAbsolute(configured.command)
+        ? resolve(project, configured.command)
+        : configured.command;
+      const commandOk = configured.command === "node" ||
+        (typeof commandPath === "string" && await regularFileExists(commandPath));
+      let serverOk = false;
+      for (const argument of Array.isArray(configured.args) ? configured.args : []) {
+        if (typeof argument !== "string" ||
+            !argument.replaceAll("\\", "/").endsWith("src/mcp-server.js")) continue;
+        const path = isAbsolute(argument) ? argument : resolve(project, argument);
+        if (await regularFileExists(path)) serverOk = true;
+      }
+      mcp = commandOk && serverOk
+        ? item("mcp", "ok", mcpPath, "pm-skill MCP server is configured")
+        : item("mcp", "different", mcpPath, "mcpServers.pm-skill command or args are invalid", piSetupFix(project));
+    }
+  }
+
+  const agentsPath = join(project, "AGENTS.md");
+  let bootstrap;
+  try {
+    const bytes = await readFile(agentsPath);
+    const inspected = inspectBootstrapBlock(bytes);
+    bootstrap = inspected.status === "current"
+      ? item("bootstrap", "ok", agentsPath, "pm-skill bootstrap block is current")
+      : inspected.status === "missing"
+        ? item("bootstrap", "missing", agentsPath, "pm-skill bootstrap block is missing", piSetupFix(project))
+        : item("bootstrap", "different", agentsPath, `pm-skill bootstrap block is ${inspected.status}`, piSetupFix(project));
+  } catch (error) {
+    bootstrap = error?.code === "ENOENT"
+      ? item("bootstrap", "missing", agentsPath, "pm-skill bootstrap block is missing", piSetupFix(project))
+      : item("bootstrap", "unknown", agentsPath, `AGENTS.md cannot be read from ${agentsPath}`, piSetupFix(project));
+  }
+  return [extension, trigger, mcp, bootstrap];
 }
 
 // 守卫无法生成期望配置（如守卫按设计拒绝 win32）时，逐项报告 unknown 并附原因与启用文档。

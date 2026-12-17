@@ -24,7 +24,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `git` 代码平台 | Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览 | [roles/git.md](roles/git.md) |
 | `hacker` 代码安全 | 仅用户明确启动时复核代码安全基线与已有核验记录 | [roles/hacker.md](roles/hacker.md) |
 
-`evolve`与nightly仅用于技能自身仓库：`roles --all`才列出。
+`evolve`与nightly仅用于技能自身仓库：`roles --all`才列出。pi项目可经同意使用`host.pi-setup`一键接入。
 
 ## 查询能力
 

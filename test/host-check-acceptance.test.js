@@ -271,30 +271,53 @@ test('A4 H4: Antigravity 钩子与启动环境分别判定 ok、missing、differ
   assertItem(result.json, 'trigger70', 'different', 'environment:AGY_CLI_AUTO_COMPACT_OVERRIDE', false);
 });
 
-test('A5 H5: pi settings 扩展存在、缺失、不存在，trigger70 始终 unknown', (t) => {
+test('A5 H5: pi 检查扩展、70%设置、MCP与bootstrap', (t) => {
   const project = fixture(t);
   const settings = join(project, '.pi', 'settings.json');
-  writeJson(settings, { extensions: [piGuard] });
+  const mcp = join(project, '.pi', 'mcp.json');
+  const agents = join(project, 'AGENTS.md');
+  writeJson(settings, {
+    extensions: [piGuard],
+    compaction: { modelOverrides: { 'a/b': { reserveTokens: 10 } } },
+  });
+  writeJson(mcp, {
+    mcpServers: { 'pm-skill': { command: process.execPath, args: [join(repo, 'src/mcp-server.js')] } },
+  });
+  const bootstrap = '<!-- pm-skill:bootstrap v1 begin -->\n## pm-skill 项目接入\n\n' +
+    '| 时机 | 约定 |\n| --- | --- |\n' +
+    '| 每次新会话 | 使用已登记的`pm-skill`技能与`pm-skill` MCP服务。 |\n' +
+    '| 加载顺序 | 调用`pm_roles`→`pm_caps`→`pm_cap`→`pm_call`。 |\n' +
+    '| 项目参数 | 以本仓库根目录为`--project`，执行加载检查与原话保存（M1–M7）。 |\n' +
+    '| 上下文 | 遵守70%压缩与5次上限（以`host.enforcement-check`核实）；`/pm-checkpoint`保存现场。 |\n' +
+    '| 新session | 使用`/pm-restore`载入现场。 |\n' +
+    '| 缺失处理 | 技能或MCP缺失时报告原因，不擅自建档、改配置或写宿主设置。 |\n' +
+    '<!-- pm-skill:bootstrap v1 end -->\n';
+  writeFileSync(agents, bootstrap);
   let result = runCheck(project, 'pi');
   assertSuccessfulCheck(result, project, 'pi');
   assertItem(result.json, 'extension', 'ok', settings, true);
   assertItem(result.json, 'trigger70', 'unknown', settings, false);
-  assert.match(item(result.json, 'trigger70').fix.command, /preview:/u);
+  assertItem(result.json, 'mcp', 'ok', mcp, true);
+  assertItem(result.json, 'bootstrap', 'ok', agents, true);
+  assert.match(item(result.json, 'trigger70').fix.command, /project-setup\.js/u);
   assert.match(item(result.json, 'trigger70').fix.command, /--write/u);
-  assert.match(item(result.json, 'trigger70').fix.command, new RegExp(project.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'));
 
-  writeJson(settings, { extensions: [] });
+  writeJson(settings, { extensions: [], compaction: { enabled: false } });
+  rmSync(mcp);
+  rmSync(agents);
   result = runCheck(project, 'pi');
   assertSuccessfulCheck(result, project, 'pi');
   assertItem(result.json, 'extension', 'missing', settings, false);
-  assertItem(result.json, 'trigger70', 'unknown', settings, false);
+  assertItem(result.json, 'trigger70', 'different', settings, false);
+  assertItem(result.json, 'mcp', 'missing', mcp, false);
+  assertItem(result.json, 'bootstrap', 'missing', agents, false);
 
   const absent = join(project, 'absent-skill', 'hosts', 'pi', 'compaction-guard.js');
   writeJson(settings, { extensions: [absent] });
   result = runCheck(project, 'pi');
   assertSuccessfulCheck(result, project, 'pi');
   assertItem(result.json, 'extension', 'different', settings, false);
-  assertItem(result.json, 'trigger70', 'unknown', settings, false);
+  assertItem(result.json, 'trigger70', 'missing', settings, false);
 });
 
 test('A6 H6: 三宿主检查只读，文件字节和 mtime 不变且不创建文件', (t) => {
@@ -387,7 +410,7 @@ test('A8 H8: pi 自动扩展仅扫描受支持且未超大的文件，并区分�
   let result = runCheck(project, 'pi');
   assertSuccessfulCheck(result, project, 'pi');
   assertItem(result.json, 'extension', 'ok', join(extensionsDir, 'guard.js'), true);
-  assertItem(result.json, 'trigger70', 'unknown', settings, false);
+  assertItem(result.json, 'trigger70', 'missing', settings, false);
 
   rmSync(join(extensionsDir, 'guard.js'));
   const absent = join(project, 'missing-skill', 'hosts', 'pi', 'compaction-guard.js');

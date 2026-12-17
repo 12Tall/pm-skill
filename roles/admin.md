@@ -15,7 +15,8 @@
 | 当前任务 | 先读 |
 | --- | --- |
 | 安装、加载、首次操作 | [上手指南](../docs/getting-started.md) |
-| 每次会话加载技能、注入约定 | [被管理仓库接入](../docs/getting-started.md#让被管理的仓库自动加载)；按本机[CLI帮助](../docs/cli-reuse.md)核对参数 |
+| pi项目一键接入 | [被管理仓库接入](../docs/getting-started.md#让被管理的仓库自动加载)；先预览，用户同意后才`--write` |
+| 其它宿主加载技能、注入约定 | 按本机[CLI帮助](../docs/cli-reuse.md)核对参数 |
 | 更新或回滚技能目录 | [安装、更新与回滚](../docs/install.md)；提交由用户选定 |
 | 检查正式版更新 | [检查更新](../docs/install.md#检查更新)；无法检查时说明原因并继续；更新仍须用户同意 |
 | 项目强制约定区块 | [强制约定](../docs/mandatory-rules.md)；`rules.agents-block`先预览，用户同意后才`--write` |

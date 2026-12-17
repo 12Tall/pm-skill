@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 import { CAPABILITIES } from "../src/capabilities.js";
+import { renderBootstrapBlock } from "../src/bootstrap-block.js";
 import { check } from "../src/host-check-cli.js";
 
 // 守卫（Claude Code、Antigravity）按设计拒绝Windows；依赖其hooks生成的用例在Windows上跳过。
@@ -228,23 +229,59 @@ test("H4 Antigravity checks hook identity and launch environment", { skip: GUARD
   });
 });
 
-test("H5 pi checks extension existence and always leaves trigger70 unknown", async (t) => {
+test("H5 pi checks extension, model overrides, MCP, and bootstrap", async (t) => {
   const project = temporaryDirectory(t);
   writeJson(join(project, ".pi/settings.json"), {
     extensions: [join(ROOT, "hosts/pi/compaction-guard.js")],
+    compaction: { enabled: true, modelOverrides: { "a/b": { reserveTokens: 10 } } },
   });
+  writeJson(join(project, ".pi/mcp.json"), {
+    mcpServers: { "pm-skill": { command: process.execPath, args: [join(ROOT, "src/mcp-server.js")] } },
+  });
+  writeFileSync(join(project, "AGENTS.md"), renderBootstrapBlock());
   const present = await check({ project, host: "pi" });
-  assert.deepEqual(statusMap(present), { extension: "ok", trigger70: "unknown" });
-  assert.match(byId(present, "trigger70").fix.command, /compaction-settings\.js/u);
+  assert.deepEqual(statusMap(present), {
+    extension: "ok",
+    trigger70: "unknown",
+    mcp: "ok",
+    bootstrap: "ok",
+  });
+  assert.match(byId(present, "trigger70").detail, /configures 1 model/u);
+  assert.match(byId(present, "trigger70").fix.command, /project-setup\.js/u);
   assert.match(byId(present, "trigger70").fix.command, /--write/u);
 
-  writeJson(join(project, ".pi/settings.json"), { extensions: [] });
-  assert.equal(byId(await check({ project, host: "pi" }), "extension").status, "missing");
+  writeJson(join(project, ".pi/settings.json"), { extensions: [], compaction: { enabled: false } });
+  const disabled = await check({ project, host: "pi" });
+  assert.equal(byId(disabled, "extension").status, "missing");
+  assert.equal(byId(disabled, "trigger70").status, "different");
+  assert.match(byId(disabled, "trigger70").detail, /compaction\.enabled is false/u);
 
   writeJson(join(project, ".pi/settings.json"), {
     extensions: [join(project, "missing/hosts/pi/compaction-guard.js")],
+    compaction: { modelOverrides: {} },
   });
-  assert.equal(byId(await check({ project, host: "pi" }), "extension").status, "different");
+  const incomplete = await check({ project, host: "pi" });
+  assert.equal(byId(incomplete, "extension").status, "different");
+  assert.equal(byId(incomplete, "trigger70").status, "missing");
+
+  writeJson(join(project, ".pi/mcp.json"), { mcpServers: { "pm-skill": { command: "missing", args: [] } } });
+  writeFileSync(join(project, "AGENTS.md"), "<!-- pm-skill:bootstrap v1 begin -->\n");
+  const different = await check({ project, host: "pi" });
+  assert.equal(byId(different, "mcp").status, "different");
+  assert.equal(byId(different, "bootstrap").status, "different");
+
+  writeJson(join(project, ".pi/mcp.json"), {
+    mcpServers: {
+      "pm-skill": {
+        command: process.execPath,
+        args: [join(ROOT, "src/mcp-server.js")],
+        enabled: false,
+      },
+    },
+  });
+  const mcpDisabled = await check({ project, host: "pi" });
+  assert.equal(byId(mcpDisabled, "mcp").status, "different");
+  assert.match(byId(mcpDisabled, "mcp").detail, /disabled/u);
 });
 
 test("H6 checks preserve file bytes, mtimes, and directory entries", async (t) => {

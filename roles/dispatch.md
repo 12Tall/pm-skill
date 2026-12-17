@@ -11,7 +11,7 @@
 | 运行配置确认 | `src/cli.js` |
 | [8种任务类型的模型、强度或登记命令](../docs/task-models.md) | `src/task-models.js`、`cli.js defaults/model` |
 | [无头子智能体](../docs/headless.md) | `src/headless-cli.js` |
-| [pi按模型窗口设置70%压缩点；三宿主压缩次数上限与现场恢复](../docs/compaction-limit.md) | `hosts/pi/compaction-settings.js`写pi项目设置，`hosts/pi/compaction-guard.js`限制次数；Antigravity与Claude Code使用命令钩子；用户决定是否启用 |
+| [pi一键接入；三宿主压缩次数上限与现场恢复](../docs/compaction-limit.md) | `hosts/pi/project-setup.js`预览或写入技能、MCP、规则与压缩设置；用户决定是否启用 |
 
 ## 细节文档
 
@@ -134,10 +134,10 @@ info ─┬─ 成功 ───────────────► dbPath �
 
 | 项 | 规则 |
 | --- | --- |
-| 每次加载 | 运行`host.enforcement-check`；缺失项先展示修复，用户同意才安装 |
+| 每次加载 | 运行`host.enforcement-check`；缺失项先展示修复，用户同意才安装；pi可用`host.pi-setup`预览 |
 | 由谁触发 | 宿主；提示词或SQLite记录不能保证 |
 | 技能记录的阈值 | 0.7（运行配置的声明值，不触发压缩） |
-| pi | 用`compaction-settings.js`按每个模型窗口计算70%触发点；每session ≤ 5次，见[压缩次数上限](../docs/compaction-limit.md#启用pi) |
+| pi | 用`project-setup.js`一键接入；可单用`compaction-settings.js`重算窗口；每session ≤ 5次 |
 | Antigravity CLI | 启动环境变量设70%；命令钩子按真实`CHECKPOINT`限制每session ≤ 5次，见同上 |
 | Claude Code | 项目设置设70%；命令钩子按真实`compact_boundary`限制每session ≤ 5次，见同上 |
 | 宿主无用量/压缩接口 | 报告“不支持/未验证” |

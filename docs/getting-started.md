@@ -62,30 +62,26 @@ node "$SKILL_HOME/src/cli.js" --help
 
 ### 让被管理的仓库自动加载
 
-以已建档的仓库为例。新项目先完成下方第3、4步。下例中的`/opt/pm-skill`换成实际安装目录；不要复制开发仓库的配置或数据库。
+以已建档的仓库为例。新项目先完成下方第3、4步。不要复制开发仓库的配置或数据库。
 
 | 目标 | 配置 | 作用和边界 |
 | --- | --- | --- |
-| 发现技能 | 在宿主登记技能目录 | pi启动时展示名称、简介和路径，模型按需读正文，可能漏选 |
-| 每次都提示加载 | 在宿主会读取的项目指令文件中加入启动说明，放在受管区块**外** | 即使用户没提技能名，模型也能看到读取正文的要求 |
-| 每次直接带上全文 | pi启动入口用下方`--append-system-prompt`方式 | 不依赖模型选择技能；每次都会占用正文对应的上下文 |
-| 持续提供约定 | 预览并写入[强制约定区块](mandatory-rules.md)，按宿主启用守卫 | 守卫注入M1–M25及已开启的[项目规则](project-rules.md)，不代替读取技能或执行全部命令 |
+| pi一键接入 | 预览并写入技能、扩展、MCP、规则区块与70%设置 | 保留原字段和用户内容；写入须明确同意 |
+| 每次直接带上全文 | pi启动入口用下方`--append-system-prompt`方式 | 不依赖模型选择技能；每次占用正文上下文 |
+| 其它宿主 | 按宿主规范登记技能，并启用对应守卫 | 守卫注入约定，不代替读取技能或执行加载命令 |
 
-建议的启动说明（pi用项目根目录`AGENTS.md`，Claude Code用`CLAUDE.md`）：
-
-```md
-本仓库由pm-skill管理。每次新会话先读取 /opt/pm-skill/SKILL.md，以本仓库根目录为目标，按“每次加载”和新请求保存顺序执行。
-先按角色查询已有能力，再处理任务。技能缺失时报告路径，不擅自安装、建档或修改运行配置。
+```sh
+SKILL_HOME=/opt/pm-skill
+PROJECT=/home/me/my-app
+# 先预览，不写文件。
+node "$SKILL_HOME/hosts/pi/project-setup.js" --project "$PROJECT"
+# 核对输出并取得明确同意后写入。
+node "$SKILL_HOME/hosts/pi/project-setup.js" --project "$PROJECT" --write
 ```
 
-pi示例：经同意合并到目标项目的`.pi/settings.json`，保留原有条目。在项目根目录启动，核实目录可信后授予项目信任；已有会话用`/reload`。
+命令维护`AGENTS.md`、`.pi/settings.json`与`.pi/mcp.json`。`.pi/`含本机绝对路径，是否加入`.gitignore`由用户决定。
 
-```json
-{
-  "skills": ["/opt/pm-skill/SKILL.md"],
-  "extensions": ["/opt/pm-skill/hosts/pi/compaction-guard.js"]
-}
-```
+在项目根目录启动pi，核实目录可信后授予项目信任；已有会话用`/reload`。
 
 若要求每次都提供正文，可用下面的命令启动pi。先看`pi --help`，确认支持追加文件。已在`skills`登记同一路径时可省略`--skill`，不要用覆盖系统提示的选项替代追加。
 
@@ -97,20 +93,18 @@ test -r "$SKILL_HOME/SKILL.md" && pi --skill "$SKILL_HOME/SKILL.md" --append-sys
 
 | 宿主 | 约定注入时机 | 另需配置 |
 | --- | --- | --- |
-| [pi](compaction-limit.md#启用pi) | 每次`before_agent_start` | 70%压缩点按模型窗口另设；`trigger70: unknown`不表示已验证 |
+| [pi](compaction-limit.md#启用pi) | 每次`before_agent_start` | 一键接入会查询窗口；`trigger70: unknown`表示仍须按当前窗口核验 |
 | [Claude Code](compaction-limit.md#启用claude-code) | 启动、恢复、清空、压缩后的`SessionStart` | 生成钩子配置并合并到`.claude/settings.local.json` |
 | [Antigravity CLI](compaction-limit.md#启用antigravity-cli) | 会话开始及每次压缩后的首次调用 | 合并`.agents/hooks.json`并设置启动环境变量 |
 
 ```sh
 SKILL_HOME=/opt/pm-skill
 PROJECT=/home/me/my-app
-# 预览，不写文件。Claude Code改用 --file CLAUDE.md；项目另选的规则用 project-block 预览。
-node "$SKILL_HOME/src/rules-cli.js" agents-block --project "$PROJECT" --file AGENTS.md
-# 按实际宿主选择 pi、claude-code 或 antigravity
+# 按实际宿主选择 pi、claude-code 或 antigravity。
 node "$SKILL_HOME/src/host-check-cli.js" check --project "$PROJECT" --host pi
 ```
 
-区块预览核对后，明确同意才给第一条命令加`--write`。它只管理约定区块，不写启动说明。检查返回的修复建议也须逐项同意，不能直接执行。
+检查只读。返回的修复建议须逐项展示并取得同意，不能直接执行。
 
 **验证**：从目标仓库新开会话，不提技能名，问“上次做到哪了？哪些任务可以开始？”核对技能路径、本项目查询、原话保存和实时进度。直接追加时无需再读一遍正文。
 

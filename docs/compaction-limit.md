@@ -34,14 +34,14 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | --- | --- |
 | Claude Code | `trigger70`、`hook.PreCompact`、`hook.Stop`、`hook.SessionStart` |
 | Antigravity CLI | `hook.PreInvocation`、`hook.SessionStart`、`trigger70` |
-| pi | `extension`、`trigger70` |
+| pi | `extension`、`trigger70`、`mcp`、`bootstrap` |
 
 | `status` | 含义 |
 | --- | --- |
 | `ok` | 项目配置与现有守卫期望一致 |
 | `missing` | 没有对应配置 |
 | `different` | 有配置，但值、元数据或路径不同 |
-| `unknown` | 文件损坏、启动环境不可见，或pi模型窗口尚未查询 |
+| `unknown` | 文件损坏、启动环境不可见，或pi模型窗口仍须查询核验 |
 
 | 修复 | 规则 |
 | --- | --- |
@@ -55,30 +55,35 @@ node /绝对路径/pm-skill/src/host-check-cli.js check --project /绝对路径/
 | 项目 | 做法 |
 | --- | --- |
 | 本仓库 | 已有`.pi/extensions/compaction-guard.js`；信任项目后自动加载，已打开的session用`/reload` |
-| 其它项目（由你决定） | 在该项目`.pi/settings.json`加入`"extensions": ["/绝对路径/pm-skill/hosts/pi/compaction-guard.js"]` |
-| 扩展作用 | 限制压缩次数；每次`before_agent_start`把M1–M25写入固定系统提示节，有强制提示时追加其后；不叠加 |
-| 加载顺序 | pi按此顺序运行扩展：命令行或SDK额外路径、项目设置、项目`.pi/extensions`、用户设置、用户扩展目录、包、内置、内联（SDK） |
-| 强制替换 | 本扩展只能把注入追加进先加载扩展的强制提示；后加载扩展整段替换系统提示时以它为准，注入会丢失 |
-| 70%触发点 | 用下方命令按模型写`compaction.modelOverrides` |
+| 其它项目（由你决定） | 用`project-setup.js`一次规划技能、扩展、MCP、规则区块与70%设置 |
+| 扩展作用 | 限制压缩次数；每次`before_agent_start`注入M1–M25；不叠加 |
+| bootstrap | `AGENTS.md`提示新会话通过技能和MCP执行M1–M7，并说明现场指令 |
+| 加载顺序 | pi依次加载额外路径、项目设置、项目扩展、用户设置、包与内置扩展 |
+| 强制替换 | 后加载扩展若整段替换系统提示，守卫注入可能丢失 |
 
-| 设置步骤 | 规则 |
+| 一键接入 | 规则 |
 | --- | --- |
-| 1 | 先预览 |
-| 2 | 再确认是否写入项目设置 |
-| 指定模型 | 可重复使用`--model PROVIDER/ID`只处理指定模型 |
+| 1 | 先预览；全量校验，不写文件 |
+| 2 | 展示结果并取得用户明确同意 |
+| 3 | 加`--write`原子写入；保留三个文件的其它字段与用户内容 |
+| 指定模型 | 重复使用`--model PROVIDER/ID`只处理指定模型 |
+| 跳过模型 | `--skip-models`不调用pi，也不改现有`modelOverrides` |
 
 ```sh
-node /绝对路径/pm-skill/hosts/pi/compaction-settings.js [--pi COMMAND] [--model PROVIDER/ID]...
-node /绝对路径/pm-skill/hosts/pi/compaction-settings.js --write --project /绝对路径/项目 [--pi COMMAND] [--model PROVIDER/ID]...
+node /绝对路径/pm-skill/hosts/pi/project-setup.js --project /绝对路径/项目 [--pi COMMAND] [--model PROVIDER/ID]...
+node /绝对路径/pm-skill/hosts/pi/project-setup.js --project /绝对路径/项目 --write [--pi COMMAND] [--model PROVIDER/ID]...
 ```
 
-| 设置命令 | 规则 |
+| 接入命令 | 规则 |
 | --- | --- |
-| 请求 | 只向`pi --mode rpc`发送一次模型列表请求 |
-| 模型调用 | 不发提示词、不调用模型 |
-| 写入保留 | 其它设置、其它模型、同一模型的`keepRecentTokens` |
-| 不设置 | `compaction.enabled` |
-| 已打开的session | 设置变更后运行`/reload` |
+| 请求 | 只向`pi --mode rpc`发送一次模型列表请求；不发提示词、不调用模型 |
+| `AGENTS.md` | 保留用户内容，维护bootstrap与M1–M25区块 |
+| `.pi/settings.json` | 登记技能、扩展、`compaction.enabled`与模型覆盖；保留其它设置 |
+| `.pi/mcp.json` | 登记`pm-skill`服务；保留其它服务 |
+| 本机路径 | `.pi/`含本机绝对路径，由用户决定是否加入`.gitignore` |
+| 生效 | 启动pi后信任项目；已打开的session运行`/reload` |
+
+只需重算窗口时，也可继续使用`compaction-settings.js`。它只合并`modelOverrides`，不设置`compaction.enabled`。
 
 $$H=\left\lceil\frac{7W}{10}\right\rceil,\qquad reserveTokens=W-H+1$$
 
