@@ -24,14 +24,14 @@ import { ProjectStore } from "../src/project-store.js";
 import { saveSessionCheckpoint } from "../src/session-checkpoint.js";
 import { assertPosixMode, SYMLINK_SKIP } from "./fs-capabilities.js";
 
-const ROOT = realpathSync(resolve(import.meta.dirname, ".."));
+const ROOT = realpathSync.native(resolve(import.meta.dirname, ".."));
 const SETUP_CLI = join(ROOT, "src/project-setup-cli.js");
 const HOST_CHECK_CLI = join(ROOT, "src/host-check-cli.js");
 const MCP_SERVER = join(ROOT, "src/mcp-server.js");
 const ROLES_CLI = join(ROOT, "src/roles-cli.js");
 
 function temporaryProject(t, prefix = "pm-project-setup-acceptance-") {
-  const project = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const project = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   t.after(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
   return project;
 }
@@ -222,9 +222,9 @@ test("generic 预览零写入，写入合并区块并保持幂等和标准 MCP �
   assert.equal(preview.write, false);
   assert.equal(preview.written, false);
   assert.deepEqual(snapshot(project), before);
-  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].command, realpathSync(process.execPath));
+  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].command, realpathSync.native(process.execPath));
   assert.deepEqual(preview.mcpConfig.mcpServers["pm-skill"].args, [
-    realpathSync(join(ROOT, "src/mcp-server.js")),
+    realpathSync.native(join(ROOT, "src/mcp-server.js")),
   ]);
 
   const first = await setupProject({ project, host: "generic", write: true });

@@ -25,7 +25,7 @@ const CLI = join(ROOT, "src/project-setup-cli.js");
 const GUARD_SKIP = process.platform === "win32" ? "Windows按合同不写宿主钩子" : false;
 
 function fixture(t, prefix = "pm-project-setup-") {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const path = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   t.after(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }
@@ -71,8 +71,8 @@ test("generic预览、写入与幂等保留用户内容", async (t) => {
   assert.equal(preview.written, false);
   assert.equal(preview.files.instructions.status, "different");
   assert.equal(readFileSync(path, "utf8").includes("pm-skill:bootstrap"), false);
-  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].command, realpathSync(process.execPath));
-  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].args[0], realpathSync(join(ROOT, "src/mcp-server.js")));
+  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].command, realpathSync.native(process.execPath));
+  assert.equal(preview.mcpConfig.mcpServers["pm-skill"].args[0], realpathSync.native(join(ROOT, "src/mcp-server.js")));
 
   const written = await setupProject({ project, write: true });
   assert.equal(written.written, true);
