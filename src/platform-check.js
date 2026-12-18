@@ -139,6 +139,10 @@ function validateBranch(branch) {
     || branch.endsWith("/") || branch.endsWith(".") || branch.endsWith(".lock")) {
     invalid("无效分支名");
   }
+  // 只收短分支名：refs/…、heads/…、HEAD、@会被git解析成别的引用，绕过“不推默认分支”的字符串比较。
+  if (branch === "HEAD" || branch === "@" || /^(?:refs|heads|remotes|tags)\//u.test(branch)) {
+    invalid("分支名须为短名，不接受完整引用名、HEAD或@");
+  }
   return branch;
 }
 

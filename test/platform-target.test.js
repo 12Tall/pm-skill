@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { runPlatformCheckCli } from "../src/platform-check-cli.js";
 import { listTargets, readTargetConfig, requestTargets, resultTarget } from "../src/platform-target.js";
+import { requestPlatformCheck } from "../src/platform-check.js";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -45,7 +46,7 @@ const BRANCH_ROUTES = [
   ["refs/remotes/origin/HEAD", ok("origin/master\n")],
   ["remote get-url origin", ok("https://github.com/owner/repo.git\n")],
   ["rev-parse --verify", ok(`${SHA}\n`)],
-  ["push origin platform/windows", ok()],
+  ["push origin refs/heads/platform/windows:refs/heads/platform/windows", ok()],
 ];
 
 function report(target, cases, sha = SHA) {
@@ -226,4 +227,67 @@ test("T10 CLI：targets列出配置，target-result校验必填与参数", async
   await assert.rejects(runPlatformCheckCli(["target-result", "--project", directory, "--target", "windows-x64", "--run", "7"]), /--sha需要一个值/u);
   await assert.rejects(runPlatformCheckCli(["target-request", "--project", directory, "--os", "windows"]), /未知参数/u);
   await assert.rejects(runPlatformCheckCli(["__proto__", "--project", directory]), /未知命令/u);
+});
+
+test("T11 完整引用名、HEAD与@不能绕过默认分支保护；推送用明确的源与目标引用", (t) => {
+  const directory = project(t);
+  for (const branch of ["refs/heads/master", "HEAD", "@", "heads/master", "refs/remotes/origin/master"]) {
+    const { execute, calls } = executor(BRANCH_ROUTES);
+    assert.throws(() => requestTargets({ project: directory, targets: "all", branch, execute: true }, { execute }), { code: "INVALID_ARGUMENT" }, branch);
+    assert.equal(calls.some((call) => call.includes("push")), false, branch);
+  }
+  const { execute, calls } = executor([...BRANCH_ROUTES, ["workflow run", ok("https://github.com/owner/repo/actions/runs/3\n")]]);
+  requestTargets({ project: directory, targets: "windows-x64", execute: true }, { execute });
+  const push = calls.find((call) => call.includes("push"));
+  assert.deepEqual(push.slice(-3), ["push", "origin", "refs/heads/platform/windows:refs/heads/platform/windows"]);
+  const resolved = calls.find((call) => call.includes("rev-parse"));
+  assert.equal(resolved.at(-1), "refs/heads/platform/windows^{commit}");  // 原Node定向档共用同一分支校验，同样拒绝。
+  for (const branch of ["refs/heads/master", "HEAD", "@"]) {
+    const original = executor(BRANCH_ROUTES);
+    assert.throws(() => requestPlatformCheck({ project: directory, os: "windows", tests: "test/a.test.js", branch, execute: true }, { execute: original.execute }), { code: "INVALID_ARGUMENT" }, branch);
+    assert.equal(original.calls.some((call) => call.includes("push")), false, branch);
+  }
+});
+
+test("T12 --config经符号链接指向项目外时拒绝", (t) => {
+  const directory = project(t);
+  const outside = mkdtempSync(join(tmpdir(), "platform-target-outside-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, "targets.json"), JSON.stringify({ version: 1, targets: TARGETS }));
+  symlinkSync(join(outside, "targets.json"), join(directory, "linked.json"));
+  assert.throws(() => readTargetConfig(directory, "linked.json"), /须位于项目内/u);
+});
+
+test("T13 --wait的每次查询带剩余时间作进程超时；查询超时报incomplete", (t) => {
+  let clock = 0;
+  const timeouts = [];
+  const { output } = resultFor(t, [["run view 7", (_args, options) => {
+    timeouts.push(options.timeout);
+    clock += 20000;
+    return timeouts.length < 2 ? runView({ status: "in_progress", conclusion: null }) : { status: null, error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }) };
+  }]], { wait: true, interval: "5", timeout: "30" }, { now: () => clock, sleep: (ms) => { clock += ms; } });
+  assert.equal(output.status, "incomplete");
+  assert.equal(output.reason, "等待超时，运行未完成");
+  assert.deepEqual(timeouts, [30000, 5000]);
+});
+
+test("T14 运行成功但有失败用例时也附carryOver与日志命令", (t) => {
+  const { output } = resultFor(t, [
+    ["run view 7", runView({})],
+    ["run download 7", download(report("windows-x64", [{ name: "a", status: "failed" }]))],
+  ]);
+  assert.equal(output.status, "failed");
+  assert.deepEqual(output.carryOver, []);
+  assert.equal(output.log, "gh run view 7 -R github.com/owner/repo --log-failed");
+});
+
+test("T15 查询超时不超过剩余预算；睡眠耗尽预算后不再查询", (t) => {
+  let clock = 0;
+  const timeouts = [];
+  const dependencies = { now: () => clock, sleep: (ms) => { clock += ms; } };
+  const short = resultFor(t, [["run view 7", (_args, options) => { timeouts.push(options.timeout); return runView({ status: "queued", conclusion: null }); }]],
+    { wait: true, interval: "5", timeout: "1" }, dependencies);
+  assert.equal(short.output.status, "incomplete");
+  assert.deepEqual(timeouts, [1000]);
+  assert.equal(short.calls.filter((call) => call.includes("view")).length, 1);
 });

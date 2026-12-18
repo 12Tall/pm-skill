@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
@@ -27,12 +27,20 @@ const WAIT_MOST = 6 * 3600;
 const INTERVAL_DEFAULT = 30;
 const INTERVAL_LEAST = 5;
 
+function outside(root, full) {
+  const path = relative(root, full);
+  return path === "" || path === ".." || path.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)
+    || isAbsolute(path);
+}
+
 function insideProject(project, value, name) {
   const full = resolve(project, value);
-  const path = relative(project, full);
-  if (path === "" || path === ".." || path.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`)
-    || isAbsolute(path)) invalid(`${name}须位于项目内`);
-  return full;
+  if (outside(project, full)) invalid(`${name}须位于项目内`);
+  // 词法检查之外再按真实路径核对，免得项目内的符号链接指向项目外。
+  let real = null;
+  try { real = realpathSync(full); } catch { return full; }
+  if (outside(realpathSync(project), real)) invalid(`${name}须位于项目内`);
+  return real;
 }
 
 function plainObject(value) {
@@ -156,9 +164,10 @@ export function requestTargets(options, dependencies = {}) {
   const origin = git(execute, project, ["remote", "get-url", "origin"], "无法读取origin地址");
   const repo = parseOriginRepo(origin);
   if (repo === null) throw failure("INVALID_STATE", "无法从origin解析仓库，拒绝推送");
-  const sha = git(execute, project, ["rev-parse", "--verify", "--end-of-options", `${branch}^{commit}`], "无法读取分支提交");
+  const ref = `refs/heads/${branch}`;
+  const sha = git(execute, project, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], "无法读取分支提交");
   dependencies.log?.({ event: "push-target", origin, repo, branch, sha });
-  run(execute, "git", ["-C", project, "push", "origin", branch], {}, "推送分支失败");
+  run(execute, "git", ["-C", project, "push", "origin", `${ref}:${ref}`], {}, "推送分支失败");
   // 各目标分别触发、互不取消；一个失败不影响其余，逐目标报告。
   const runs = targets.map((target, index) => {
     const command = commands[index];
@@ -251,15 +260,28 @@ export function resultTarget(options, dependencies = {}) {
   if (repo === null) throw failure("INVALID_STATE", "无法从origin解析仓库");
 
   const base = { target: target.id, os: target.os, arch: target.arch, run: String(options.run), sha: options.sha };
-  const view = () => ghJson(execute, [
-    "run", "view", String(options.run), "-R", repo, "--json", "headSha,status,conclusion,url,jobs",
-  ], { cwd: project }, "读取工作流运行失败；请确认gh已安装并登录");
   const deadline = now() + timeout * 1000;
+  // 每次查询以剩余时间为进程超时（不设下限）；查询超时返回null，按未完成处理。
+  const view = () => {
+    const args = ["run", "view", String(options.run), "-R", repo, "--json", "headSha,status,conclusion,url,jobs"];
+    const limit = Math.max(1, deadline - now());
+    const result = execute("gh", args, {
+      cwd: project, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, shell: false, windowsHide: true, timeout: limit,
+    });
+    if (result?.error?.code === "ETIMEDOUT") return null;
+    return ghJson(() => result, args, {}, "读取工作流运行失败；请确认gh已安装并登录");
+  };
   let current = view();
-  // 先核对SHA再等待：不是本次提交的运行不必等到结束。
-  while (options.wait === true && current.headSha === options.sha && current.status !== "completed" && now() < deadline) {
-    sleep(Math.min(interval * 1000, Math.max(0, deadline - now())));
+  let spent = false;
+  // 先核对SHA再等待：不是本次提交的运行不必等到结束。预算用尽即停，不再多查一次。
+  while (options.wait === true && current !== null && current.headSha === options.sha && current.status !== "completed") {
+    if (now() >= deadline) { spent = true; break; }
+    sleep(Math.min(interval * 1000, deadline - now()));
+    if (now() >= deadline) { spent = true; break; }
     current = view();
+  }
+  if (current === null || spent) {
+    return { ...base, verified: false, status: "incomplete", reason: options.wait === true ? "等待超时，运行未完成" : "查询运行超时", url: current?.url ?? null };
   }
   const url = current.url ?? null;
   if (current.headSha !== options.sha) {
@@ -300,7 +322,8 @@ export function resultTarget(options, dependencies = {}) {
     counts,
     ...(failed.length > 0 ? { failed } : {}),
     ...(skipped.length > 0 ? { skipped } : {}),
-    ...(jobFailed ? { reason: `运行结论为${current.conclusion}`, carryOver: carryOver(current.jobs), log: logHint } : {}),
+    ...(jobFailed ? { reason: `运行结论为${current.conclusion}` } : {}),
+    ...(status === "failed" ? { carryOver: carryOver(current.jobs), log: logHint } : {}),
     url,
   };
 }
