@@ -164,7 +164,7 @@ test("JSON-RPC protocol, negotiation, notifications, errors, and tool catalog", 
     });
     assert.equal(initialized.result.protocolVersion, protocolVersion);
     assert.deepEqual(initialized.result.capabilities, { tools: { listChanged: false } });
-    assert.deepEqual(initialized.result.serverInfo, { name: "pm-skill", version: "0.7.0" });
+    assert.deepEqual(initialized.result.serverInfo, { name: "pm-skill", version: "0.8.0" });
     assert.ok(Array.from(initialized.result.instructions).length <= 2000);
   }
 
