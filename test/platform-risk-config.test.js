@@ -85,6 +85,10 @@ test("C2 能力清单格式合法，skipReason只取自对应测试源码的真�
         ["test/platform-risk.test.js", "Windows文件名不能含反斜杠或引号"],
       ],
     },
+    "posix-filename-wildcard": {
+      platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
+      reasons: [["test/hacker-logic-review.test.js", "Windows文件名不能含星号"]],
+    },
     "posix-mode-bits": {
       platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
       reasons: [
