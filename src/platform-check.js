@@ -798,3 +798,19 @@ export function closePlatformFailure(store, options, dependencies = {}) {
   );
   return { closed: true, ...applied, review: reviewById(store, review.id) };
 }
+
+// 供platform-target.js复用的同一套推送与远端读取规则（不另写一份）。
+export const internals = Object.freeze({
+  failure,
+  invalid,
+  defaultExecute,
+  run,
+  git,
+  currentBranch,
+  defaultBranch,
+  dispatchedRun,
+  validateBranch,
+  validateWorkflow,
+  ghJson,
+  carryOver,
+});

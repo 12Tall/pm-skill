@@ -95,6 +95,81 @@ node src/platform-check-cli.js close --project ROOT --id R --fix-sha SHA \
 
 `--regression-local`使用当前Node可执行文件，且不启用shell。用例路径与`result`使用相同校验规则。
 
+## CI目标（系统+架构）
+
+不跑Node用例的项目（如Rust、交叉编译、模拟器）用目标档。目标由项目配置，工作流各自产出统一报告。
+
+```mermaid
+flowchart LR
+  L[targets] --> Q[target-request --execute]
+  Q --> W[target-result --wait 后台]
+  W --> V{verified?}
+  V -->|否| F[读log-failed并在该分支修复]
+  F --> Q
+  V -->|是| M[按平台分支规则合并]
+```
+
+配置`.github/pm-platform-targets.json`（随仓库提交）：
+
+```json
+{
+  "version": 1,
+  "targets": {
+    "windows-x64": {
+      "os": "windows",
+      "arch": "x64",
+      "workflow": "windows-target.yml",
+      "artifact": "windows-x64-report",
+      "report": "pm-platform-report.json",
+      "inputs": {}
+    }
+  }
+}
+```
+
+| 键 | 规则 |
+| --- | --- |
+| 目标名 | 小写字母数字与`-`，≤40码点；至多20个 |
+| `os` | `linux`、`windows`、`macos`、`none`（裸机） |
+| `arch` | 小写字母数字与`_`，如`x64`、`aarch64` |
+| `workflow` | 须支持`workflow_dispatch`；`inputs`逐项作为`-f key=value` |
+| `artifact` | 各目标不重名；内含`report`文件 |
+
+报告`pm-platform-report/v1`由工作流在测试后写出：
+
+```json
+{
+  "format": "pm-platform-report/v1",
+  "target": "windows-x64",
+  "sha": "<GITHUB_SHA，40位>",
+  "cases": [{ "name": "hello.exe", "status": "passed" }]
+}
+```
+
+```sh
+node src/platform-check-cli.js targets --project ROOT
+node src/platform-check-cli.js target-request --project ROOT --targets windows-x64,linux-aarch64 \
+  --branch platform/windows
+node src/platform-check-cli.js target-request --project ROOT --targets all --branch platform/windows --execute
+node src/platform-check-cli.js target-result --project ROOT --target windows-x64 --run ID --sha SHA --wait
+```
+
+| 状态 | 含义 | 算通过 |
+| --- | --- | --- |
+| `verified` | 运行成功，报告SHA与目标相符，全部用例`passed` | 是 |
+| `failed` | 运行失败或有用例失败；附`failed`、`carryOver`与`log`命令 | 否 |
+| `pending-verification` | 有用例`skipped` | 否 |
+| `missing-report` / `invalid-report` | 运行成功但缺报告，或报告格式、目标、SHA不符 | 否 |
+| `sha-mismatch` / `incomplete` / `cancelled` | 不是本次提交、未完成（含等待超时）、已取消 | 否 |
+
+| 项 | 规则 |
+| --- | --- |
+| 推送与同意 | 同`request`：不推默认分支、不强推，先输出`push-target`；P6常设同意同样适用 |
+| 多分支并行 | 每个分支各自`target-request`；各目标单独触发、互不取消，一个触发失败只记在该目标 |
+| 等待 | `--wait`每`--interval`秒（默认30，至少5）查一次，最长`--timeout`秒（默认3600）；宿主宜放后台 |
+| 合并 | 全部所需目标`verified`后，按[平台分支](git/platform-branches.md)规则合并 |
+| 本机 | Wine前缀、QEMU镜像等只在CI生成；不在项目目录内生成（递归监视会跟随其中指向`/`的链接） |
+
 ## 平台能力清单
 
 ```json

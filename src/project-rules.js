@@ -79,6 +79,7 @@ const definitions = [
     lines: [
       "项目声明支持的平台：{platforms}；派工前用platform.risk按明确基线列出改动→风险→平台→用例→理由",
       "本机已有的平台本机测；缺的桌面平台自动用platform.check-request在任务分支只跑受影响用例（开启本规则即同意，不逐次询问）",
+      "有.github/pm-platform-targets.json时，缺的系统+架构目标同样自动用platform.target-request触发并后台取结果；Wine、QEMU等模拟只在CI跑，不在项目目录生成",
       "没有runner（如Android）、推送或触发失败、用例被跳过或未执行，都报“未验证”，不算通过；不推默认分支、不强推",
       "失败先归因（产品/测试/环境）再修；不用整文件跳过、扩大flaky名单或无条件重试代替修复",
       "原失败平台复测通过并在另一平台回归后，才用platform.failure-close关闭；发布前的完整验证不变",

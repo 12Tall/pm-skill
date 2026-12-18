@@ -10,16 +10,20 @@ import {
   requestPlatformCheck,
   resultPlatformCheck,
 } from "./platform-check.js";
+import { listTargets, requestTargets, resultTarget } from "./platform-target.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
 
 const USAGE = {
-  usage: "node src/platform-check-cli.js plan|request|result|attribute|close [参数]",
+  usage: "node src/platform-check-cli.js plan|request|result|attribute|close|targets|target-request|target-result [参数]",
   commands: {
     plan: "--project ROOT --base REF [--platforms linux,windows,macos[,android]] [--config FILE]",
     request: "--project ROOT --os ubuntu|windows|macos --tests TEXT [--branch B] [--workflow FILE] [--execute]",
     result: "--project ROOT --run ID --sha SHA --os ubuntu|windows|macos|android --tests TEXT [--capabilities FILE]",
     attribute: "--project ROOT --id R --node N --test T --assertion A --classification C --decision D --platform P --failure-sha SHA [--run-url URL] [--constraint ID]... --expected-revision N --actor NAME",
     close: "--project ROOT --id R --fix-sha SHA --fix-run ID [--regression-run ID --regression-os OS | --regression-local] [--capabilities FILE] [--baseline-file PATH]... --expected-revision N --actor NAME",
+    targets: "--project ROOT [--config FILE]",
+    "target-request": "--project ROOT --targets LIST|all [--branch B] [--config FILE] [--execute]",
+    "target-result": "--project ROOT --target T --run ID --sha SHA [--wait] [--timeout SEC] [--interval SEC] [--config FILE]",
   },
 };
 
@@ -30,7 +34,11 @@ function invalid(message) {
 }
 
 function argumentsFor(command, argv) {
-  const flags = new Set(command === "request" ? ["--execute"] : command === "close" ? ["--regression-local"] : []);
+  // 只认USAGE里登记的命令，免得__proto__等取到原型上的值。
+  const known = Object.hasOwn(USAGE.commands, command ?? "") ? command : "";
+  const flags = new Set({
+    request: ["--execute"], close: ["--regression-local"], "target-request": ["--execute"], "target-result": ["--wait"],
+  }[known] ?? []);
   const repeatable = new Set(command === "attribute" ? ["--constraint"] : command === "close" ? ["--baseline-file"] : []);
   const allowed = {
     plan: new Set(["--project", "--base", "--platforms", "--config"]),
@@ -38,7 +46,10 @@ function argumentsFor(command, argv) {
     result: new Set(["--project", "--run", "--sha", "--os", "--tests", "--capabilities"]),
     attribute: new Set(["--project", "--id", "--node", "--test", "--assertion", "--classification", "--decision", "--platform", "--failure-sha", "--run-url", "--constraint", "--expected-revision", "--actor"]),
     close: new Set(["--project", "--id", "--fix-sha", "--fix-run", "--regression-run", "--regression-os", "--regression-local", "--capabilities", "--baseline-file", "--expected-revision", "--actor"]),
-  }[command];
+    targets: new Set(["--project", "--config"]),
+    "target-request": new Set(["--project", "--targets", "--branch", "--config", "--execute"]),
+    "target-result": new Set(["--project", "--target", "--run", "--sha", "--wait", "--timeout", "--interval", "--config"]),
+  }[known];
   if (!allowed) invalid(`未知命令：${command ?? ""}`);
   const values = new Map();
   for (let index = 0; index < argv.length; index += 1) {
@@ -106,6 +117,32 @@ export async function runPlatformCheckCli(argv, dependencies = {}) {
       os: values.get("--os"),
       tests: values.get("--tests"),
       capabilities: values.get("--capabilities"),
+    }, dependencies) };
+  }
+  if (command === "targets") {
+    return { output: listTargets({ project, configFile: values.get("--config") ?? null }) };
+  }
+  if (command === "target-request") {
+    if (!values.has("--targets")) invalid("--targets需要一个值");
+    return { output: requestTargets({
+      project,
+      targets: values.get("--targets"),
+      branch: values.get("--branch"),
+      configFile: values.get("--config") ?? null,
+      execute: values.has("--execute"),
+    }, dependencies) };
+  }
+  if (command === "target-result") {
+    for (const required of ["--target", "--run", "--sha"]) if (!values.has(required)) invalid(`${required}需要一个值`);
+    return { output: resultTarget({
+      project,
+      target: values.get("--target"),
+      run: values.get("--run"),
+      sha: values.get("--sha"),
+      wait: values.has("--wait"),
+      timeout: values.get("--timeout"),
+      interval: values.get("--interval"),
+      configFile: values.get("--config") ?? null,
     }, dependencies) };
   }
   if (command === "attribute") {
