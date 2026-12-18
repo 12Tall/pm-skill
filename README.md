@@ -13,7 +13,7 @@ flowchart LR
 
 | 我要… | 看 |
 | --- | --- |
-| 安装并开始 | [上手指南](docs/getting-started.md) |
+| 安装并开始 | [上手指南](docs/getting-started.md)；pi 更新后共享给各 CLI 见[全局共享安装](docs/install.md#pi-管理与全局共享) |
 | 让被管理的仓库自动提示加载、注入约定 | [项目指令与宿主配置示例](docs/getting-started.md#让被管理的仓库自动加载) |
 | 查看智能体入口和强制约定 | [SKILL.md](SKILL.md) |
 | 按角色查询能力（先角色、再能力卡） | [SKILL.md](SKILL.md#查询能力) |

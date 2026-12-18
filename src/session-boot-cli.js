@@ -1,3 +1,6 @@
+import { realpath } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -5,6 +8,7 @@ import {
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
+import { discoverGlobalHostCandidates } from "./global-hosts.js";
 import { check as checkHost } from "./host-check-cli.js";
 import { validateIssueIntakeConfig } from "./issue-intake.js";
 import { readProgressSnapshot, renderProgressSummary } from "./progress-file.js";
@@ -218,6 +222,23 @@ export async function boot(options = {}) {
       hostCheck = { status: "error", host: checked.host, error: errorObject(error) };
       actionsRequired.push("M6: 宿主执行机制检查失败；需人工核对");
     }
+  }
+
+  try {
+    const moduleFile = await realpath(fileURLToPath(import.meta.url));
+    const source = path.dirname(path.dirname(moduleFile));
+    const candidates = await discoverGlobalHostCandidates({
+      home: homedir(),
+      source,
+      currentHost: checked.host,
+    });
+    for (const host of candidates) {
+      actionsRequired.push(
+        `skill.global-doctor: 发现新增候选宿主 ${host}；运行 node scripts/global.js doctor --host ${host}`,
+      );
+    }
+  } catch {
+    // 全局共享发现只是启动提示，任何检查异常都不能影响 session.boot。
   }
 
   return { project, runtime, progress, update, issueIntake, hostCheck, actionsRequired };

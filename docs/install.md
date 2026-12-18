@@ -1,5 +1,111 @@
 # 安装、更新与回滚
 
+## pi 管理与全局共享
+
+pi 可管理一份真实技能目录，再把它链接到各 CLI 的技能发现目录。
+独立安装仍可使用，但不会随 pi 更新。
+
+```sh
+pi install https://github.com/12Tall/pm-skill
+pi list
+```
+
+在`pi list`显示的安装目录运行。先检查所有目标，再逐个接入需要的宿主。项目里的旧副本可能遮住全局版本。
+
+```sh
+cd /pi-list-显示的真实/pm-skill
+node scripts/global.js doctor
+node scripts/global.js install --host agents
+# 仅在确认预览后执行
+node scripts/global.js install --host agents --write
+
+# 示例：Claude Code 已有独立副本，先预览迁移，再决定是否写入
+node scripts/global.js install --host claude-code --migrate
+node scripts/global.js install --host claude-code --migrate --write
+# 撤销接入的预览；确认后加 --write 恢复旧副本
+node scripts/global.js rollback --host claude-code
+```
+
+| pi 更新方式 | 作用 |
+| --- | --- |
+| `pi update` | pi 1.10.0 默认只更新自身，不更新已安装技能 |
+| `pi update --all` | 更新 pi 本身及其管理的包；固定标签或提交不会自动切换到新版本 |
+| `pi update https://github.com/12Tall/pm-skill` | 只更新该来源 |
+
+只要安装路径不变，各链接就能看到新文件。更新后重载相应 CLI 或新开会话，检查实际加载路径。卸载源之前先撤销接入。
+
+### 命令
+
+```text
+node scripts/global.js doctor [--host NAME]
+node scripts/global.js install --host NAME [--write] [--migrate]
+node scripts/global.js rollback --host NAME [--write]
+node scripts/global.js --help
+```
+
+| 规则 | 说明 |
+| --- | --- |
+| 单宿主 | `install`与`rollback`每次只处理一个`--host`，可多次执行 |
+| 默认预览 | `install`与`rollback`缺少`--write`时不改文件 |
+| 接管旧目标 | 仅`install --migrate --write`明确允许迁移旧目录或坏链接 |
+| 链接类型 | Linux与macOS使用绝对目录软链接；Windows使用junction |
+| `doctor` | 不执行外部命令；宿主目录只说明可能已安装，不能证明该 CLI 支持链接或已加载 |
+| 新宿主 | 接入后，`session.boot`提示发现的未接入宿主目录，不自动写入 |
+| 数据隔离 | 不修改项目计划库、MCP 注册或压缩配置；其它用户需各自接入 |
+| 输出 | 成功时stdout只有一行JSON；写入后返回核验得到的实际状态 |
+| 失败 | 退出1，stderr只有一行`{"error":{"code":"…","message":"…"}}` |
+| 参数错误 | 错误消息列出允许值；完整原文以本机`--help`为准 |
+
+`NAME`允许值与目标如下。推荐先用`agents`，供 pi 及兼容宿主发现。
+
+| `NAME` | `homedir()`下的目标 |
+| --- | --- |
+| `claude-code` | `.claude/skills/pm-skill` |
+| `codex` | `.codex/skills/pm-skill` |
+| `gemini` | `.gemini/skills/pm-skill` |
+| `opencode` | `.config/opencode/skills/pm-skill` |
+| `agents` | `.agents/skills/pm-skill` |
+
+成功结果结构为`{source,version,hosts:[{host,target,status,...}]}`。
+`doctor`未指定宿主时可报告多个宿主；写操作仍是单宿主。
+
+| `status` | 含义 |
+| --- | --- |
+| `missing` | 目标不存在 |
+| `linked` | 已指向当前源；手工同源链接保持原样，`managed: false`，不能用本工具撤销 |
+| `independent` | 目标是确认过的独立`pm-skill`目录 |
+| `broken` | 目标是坏链接 |
+| `foreign` | 目标属于其它目录或链接 |
+| `source` | 目标就是当前源 |
+| `conflict` | 目标类型不受支持 |
+
+### 源与边界
+
+源是`scripts/global.js`真实所属的技能根。脚本核对以下公开标识：
+
+| 必须项 | 要求 |
+| --- | --- |
+| `package.json` | `name`为`pm-skill`，且存在有效`version` |
+| `SKILL.md` | 存在且有效 |
+| `src/project-cli.js` | 存在且有效 |
+
+| 安全边界 | 行为 |
+| --- | --- |
+| 路径范围 | 目标只能位于当前用户`homedir()`下的固定宿主目录 |
+| 路径关系 | 拒绝父目录链接、越界，以及源与目标互相包含 |
+| 已有目标 | 拒绝非技能目录、文件和不支持的对象；旧链接须显式迁移 |
+| 备份 | `skills`同级的`.pm-skill-global/`保存记录及旧对象；拒绝覆盖已有备份或迁移含`.pm`的目录 |
+| 旧独立目录 | 迁移前须确认为`pm-skill`，并在同一文件系统移到技能发现目录之外 |
+| 坏链或外链 | 只迁移链接本身，不移动或改写其指向的文件 |
+| 安装核验 | 写入链接后重新核验；已正确链接时不重复改动 |
+| 回滚 | 只撤销本工具管理且仍指向本源的链接，并恢复迁移前对象 |
+| 错误安全 | 不删除他人链接，不递归删除；失败时尽量保留现场 |
+
+测试或试用时应设置临时`HOME`与`USERPROFILE`，并使用最小技能副本。
+不要让测试修改真实宿主配置。
+
+## 独立目录安装
+
 把本仓库某个提交装成技能目录；更新时保留上一版，可换回。
 
 ```mermaid

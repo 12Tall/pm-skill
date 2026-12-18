@@ -54,6 +54,7 @@ const B = "src/backup-cli.js";
 const T = "src/task-branch-cli.js";
 const K = "src/hacker-cli.js";
 const I = "scripts/install.js";
+const G = "scripts/global.js";
 
 function cap(id, role, summary, effect, consent, path, command, args, mcp, doc) {
   return Object.freeze({
@@ -345,6 +346,12 @@ export const CAPABILITIES = Object.freeze([
     I, "verify", "--to DIR", null, "docs/install.md"),
   cap("skill.check-update", "admin", "加载时检查技能有无新正式版（git ls-remote）；无法检查时说明原因并继续", "external", "none",
     "src/release-check-cli.js", "check", "[--skill DIR] [--remote URL] [--timeout SECONDS]", null, "docs/install.md"),
+  cap("skill.global-doctor", "admin", "检查技能源与宿主共享目标，只提供发现线索且不改文件", "read", "none",
+    G, "doctor", "[--host NAME]", null, "docs/install.md"),
+  cap("skill.global-install", "admin", "预览或安装单个宿主的全局共享链接；迁移旧目标须明确允许", "destructive", "user",
+    G, "install", "--host NAME [--write] [--migrate]", null, "docs/install.md"),
+  cap("skill.global-rollback", "admin", "预览或撤销本工具管理的共享链接，并恢复迁移前对象", "destructive", "user",
+    G, "rollback", "--host NAME [--write]", null, "docs/install.md"),
   cap("rules.agents-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的强制约定受管区块", "file", "user",
     "src/rules-cli.js", "agents-block", "--project ROOT [--file AGENTS.md|CLAUDE.md] [--write]", null, "docs/mandatory-rules.md"),
   cap("rules.project-block", "admin", "预览或经同意写入项目AGENTS.md/CLAUDE.md的项目规则受管区块（随开启状态更新或删除）", "file", "user",

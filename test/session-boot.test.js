@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   rmSync,
   statSync,
@@ -316,4 +319,58 @@ test("M2 已确认名单不含当前宿主时提示重新确认", async (t) => {
   }
   const result = await boot({ project, host: "antigravity", skipUpdateCheck: true });
   assert.equal(result.runtime.needsOnboarding, true);
+});
+
+test("全局接入后session.boot只读提示新增宿主候选", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "pm-global-boot-home-"));
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+  const { project } = await initializedProject(t);
+  mkdirSync(join(home, ".codex"));
+  const env = { ...process.env, HOME: home, USERPROFILE: home };
+
+  const invoke = (script, args) => {
+    const child = spawnSync(process.execPath, [join(ROOT, script), ...args], {
+      cwd: ROOT,
+      env,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    assert.equal(child.status, 0, child.stderr);
+    assert.equal(child.stderr, "");
+    return JSON.parse(child.stdout.trim());
+  };
+  const start = () => invoke("src/session-boot-cli.js", [
+    "boot", "--project", project, "--skip-update-check",
+  ]);
+  const globalHints = (result) => result.actionsRequired.filter((item) =>
+    item.includes("skill.global-doctor"));
+  const snapshot = (root) => {
+    const entries = [];
+    const visit = (directory) => {
+      for (const name of readdirSync(directory)) {
+        const path = join(directory, name);
+        const relativePath = relative(root, path).replaceAll("\\", "/");
+        const stat = lstatSync(path);
+        if (stat.isSymbolicLink()) entries.push([relativePath, "link", readlinkSync(path)]);
+        else if (stat.isDirectory()) {
+          entries.push([relativePath, "directory"]);
+          visit(path);
+        } else entries.push([relativePath, "file", readFileSync(path).toString("base64")]);
+      }
+    };
+    visit(root);
+    return entries.sort((a, b) => a[0].localeCompare(b[0]));
+  };
+
+  assert.deepEqual(globalHints(start()), []);
+  const installed = invoke("scripts/global.js", ["install", "--host", "agents", "--write"]);
+  assert.equal(installed.hosts[0].status, "linked");
+
+  const before = snapshot(home);
+  const result = start();
+  assert.deepEqual(snapshot(home), before);
+  assert.equal(globalHints(result).length, 1);
+  assert.match(globalHints(result)[0], /skill\.global-doctor/u);
+  assert.match(globalHints(result)[0], /codex/u);
+  assert.doesNotMatch(globalHints(result)[0], /agents/u);
 });
