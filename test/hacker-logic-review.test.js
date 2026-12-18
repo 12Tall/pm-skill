@@ -525,7 +525,7 @@ test("R1-1 prompt不执行仓库配置的textconv，提示保留原始提交内�
   assert.match(body, /export const value = 2;/u);
 });
 
-test("R1-2 prompt按字面路径取diff，通配符文件名不扩大范围", { skip: process.platform === "win32" }, (t) => {
+test("R1-2 prompt按字面路径取diff，通配符文件名不扩大范围", { skip: process.platform === "win32" ? "Windows文件名不能含星号" : false }, (t) => {
   const { body, files } = promptFor(t, {
     change(repo) {
       mkdirSync(join(repo, "lit"));

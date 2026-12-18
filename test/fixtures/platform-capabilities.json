@@ -41,6 +41,16 @@
       "skipReason": "^(?:POSIX 目录名含反斜杠|Windows文件名不能含反斜杠或引号)$"
     },
     {
+      "id": "posix-filename-wildcard",
+      "description": "文件名可含通配符星号",
+      "platforms": {
+        "linux": "supported",
+        "windows": "unsupported",
+        "macos": "supported"
+      },
+      "skipReason": "^Windows文件名不能含星号$"
+    },
+    {
       "id": "posix-mode-bits",
       "description": "POSIX权限位（只读目录、0700）",
       "platforms": {
