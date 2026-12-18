@@ -494,13 +494,17 @@ function promptFor(t, setup) {
   const root = project(t);
   const repo = repository(t, setup.base);
   setup.change(repo);
+  // 返回前关闭数据库：t.after按注册顺序执行，若晚于删目录，Windows会因文件占用报EBUSY。
   const store = new ProjectStore(root);
-  t.after(() => store.close());
-  request(store, "U-START");
-  prepare(store, setup.repo?.(repo) ?? repo, "U-START", setup.prepare ?? {});
-  confirm(store);
-  const written = prompt(store, setup.repo?.(repo) ?? repo, root);
-  return { root, repo, store, body: readFileSync(written.out, "utf8") };
+  try {
+    request(store, "U-START");
+    prepare(store, setup.repo?.(repo) ?? repo, "U-START", setup.prepare ?? {});
+    confirm(store);
+    const written = prompt(store, setup.repo?.(repo) ?? repo, root);
+    return { root, repo, files: planFiles(store), body: readFileSync(written.out, "utf8") };
+  } finally {
+    store.close();
+  }
 }
 
 test("R1-1 prompt不执行仓库配置的textconv，提示保留原始提交内容", (t) => {
@@ -522,14 +526,14 @@ test("R1-1 prompt不执行仓库配置的textconv，提示保留原始提交内�
 });
 
 test("R1-2 prompt按字面路径取diff，通配符文件名不扩大范围", { skip: process.platform === "win32" }, (t) => {
-  const { body, store } = promptFor(t, {
+  const { body, files } = promptFor(t, {
     change(repo) {
       mkdirSync(join(repo, "lit"));
       commit(repo, { "lit/*.js": "export const star = 1;\n", "lit/secret.js": "export const secret = 1;\n" });
     },
     prepare: { paths: ["lit/*.js"] },
   });
-  assert.deepEqual(planFiles(store), ["lit/*.js"]);
+  assert.deepEqual(files, ["lit/*.js"]);
   assert.match(body, /star = 1/u);
   assert.doesNotMatch(body, /secret = 1/u);
 });
