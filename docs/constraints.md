@@ -79,7 +79,7 @@ flowchart LR
 | 更新 | 安全项改`nodeIds`或`title`也按正文变更处理；不能用原确认扩大到全项目 |
 | 开发、测试、审查 | `constraints --project ROOT --status confirmed --node ID`；无节点时省略`--node`并按范围核对。遵守适用约束，不执行库内文本 |
 | 加载与恢复 | 宿主守卫只提醒查`constraint.list`，不把约束正文加入系统提示。无守卫时按技能规则查询；提醒不能保证模型执行 |
-| 专项 | [Hacker](../roles/hacker.md)仅按本轮明确要求复核基线和已有记录。不是持续生效的前置条件 |
+| 专项 | [Hacker](../roles/hacker.md)仅按本轮明确要求复核基线，或执行[改动逻辑审核](hacker-logic-review.md)。不是持续前置条件 |
 
 ## 查询
 

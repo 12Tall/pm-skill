@@ -31,7 +31,7 @@ flowchart LR
 | “上次怎么跑的？本机支持哪些参数？” | [计划](roles/pm.md) | `doc.read`查`cmd:index`和对应的`cli:`笔记 |
 | “任务跑到一半，能插一项吗？” | [派工](roles/dispatch.md) | `headless.queue`、`headless.control` |
 | “这个错又出现了，能加条防范规则吗？” | [验收](roles/review.md) | `error-pattern.list`、`error-pattern.propose-constraint` |
-| “启动 Hacker 安全复核” | [代码安全](roles/hacker.md) | `hacker.review`仅按明确请求汇总已确认安全基线和既有证据，不扫描代码 |
+| “启动 Hacker 安全复核”或“启动 Hacker 逻辑审核” | [代码安全](roles/hacker.md) | 按明确请求复核基线，或只审已提交改动的逻辑与安全 |
 | “只测改动涉及的部分，哪些平台还没验证？” | [验收](roles/review.md) | `test.affected-list`、`platform.risk` |
 | “按假期排期，画张甘特图；还要多少天？” | [视图](roles/report.md) | `schedule.plan`、`view.gantt`、`forecast.days` |
 | “项目启用了哪些约定？守卫装好了吗？” | [维护](roles/admin.md) → [派工](roles/dispatch.md) | `rules.project-list`、`host.enforcement-check` |

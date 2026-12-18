@@ -36,7 +36,7 @@ export const ROLES = Object.freeze([
   { id: "report", title: "视图", when: "树形表格、进度快照、排期与预测、计划与仓库网页、甘特图、ER图、MCP调用、派工记录与阶段度量", selfOnly: false, card: "roles/report.md" },
   { id: "admin", title: "维护", when: "项目建档、备份恢复、结构升级、技能安装更新与回滚、自动加载指引、强制约定和项目规则", selfOnly: false, card: "roles/admin.md" },
   { id: "git", title: "代码平台", when: "Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览", selfOnly: false, card: "roles/git.md" },
-  { id: "hacker", title: "代码安全", when: "仅用户明确启动时复核代码安全基线与已有核验记录", selfOnly: false, card: "roles/hacker.md" },
+  { id: "hacker", title: "代码安全", when: "仅明确启动时复核安全基线与改动逻辑", selfOnly: false, card: "roles/hacker.md" },
   { id: "evolve", title: "自进化", when: "仅技能自身仓库：自进化循环与nightly发布", selfOnly: true, card: "roles/evolve.md" },
 ].map((role) => Object.freeze(role)));
 
@@ -52,6 +52,7 @@ const V = "src/html-cli.js";
 const ULOG = "src/usage-cli.js";
 const B = "src/backup-cli.js";
 const T = "src/task-branch-cli.js";
+const K = "src/hacker-cli.js";
 const I = "scripts/install.js";
 
 function cap(id, role, summary, effect, consent, path, command, args, mcp, doc) {
@@ -200,6 +201,12 @@ export const CAPABILITIES = Object.freeze([
   // hacker — 代码安全
   cap("hacker.review", "hacker", "仅按本轮明确请求复核已确认安全约束与既有证据，保存本地报告；不运行检查命令、不派工、不发布", "write", "user",
     P, "security-review", "--project ROOT --input ID --expected-revision N --actor NAME", null, "roles/hacker.md"),
+  cap("hacker.logic-prepare", "hacker", "读取相对基线的已提交改动，按语言生成待确认的逻辑与安全审核清单", "write", "user",
+    K, "prepare", "--project ROOT --repo DIR --input ID --expected-revision N --actor NAME [--base REF] [--paths P,...]", null, "roles/hacker.md"),
+  cap("hacker.logic-prompt", "hacker", "按用户确认的类别写只读审核提示，并锁定计划对应的提交范围", "file", "user",
+    K, "prompt", "--project ROOT --repo DIR --plan-input ID --confirm-input ID --expected-revision N --actor NAME --out FILE [--only ID,...]", null, "roles/hacker.md"),
+  cap("hacker.logic-record", "hacker", "校验子智能体JSON发现并保存本地未证实报告，不生成测试、台账或Issue", "write", "none",
+    K, "record", "--project ROOT --plan-input ID --result FILE --expected-revision N --actor NAME", null, "roles/hacker.md"),
 
   // review — 验收
   cap("evidence.bind", "review", "把节点证据绑定到提交中的文件，输出待检查后应用的批次", "file", "none",

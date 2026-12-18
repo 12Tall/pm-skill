@@ -7,7 +7,7 @@
 | 能力 | 入口 | 边界 |
 | --- | --- | --- |
 | 按角色分步查询能力：角色→能力→卡片 | [SKILL.md](../SKILL.md#查询能力) | 只读；MCP默认只列4个元工具 |
-| 代码安全基线与已有核验记录复核 | [hacker角色卡](../roles/hacker.md) | 只按当次明确要求写本地报告；[常设安全约束](constraints.md#常设安全约束)无需启动角色 |
+| Hacker安全基线与[改动逻辑审核](hacker-logic-review.md) | [hacker角色卡](../roles/hacker.md) | 只按当次明确要求写本地报告；常设安全约束无需启动角色 |
 | Git与代码平台（原gh-skill）：Issue、PR、Actions、提交前自审 | [git角色卡](../roles/git.md) | 访问项目外资源先同意；提交与push分别同意；Gitea、GitLab为预览 |
 | 确定性CI汇总与合并门禁：解析gh的JSON | [合并规则](git/merging.md#确定性门禁) | 只读标准输入；不联网、不调用gh；任一门禁否或未知即不合并 |
 | 项目内只留计划库：备份默认在用户状态目录，检查点入库，批次可走stdin | [备份](backup.md)、[压缩上限](compaction-limit.md) | HTML仍在`.pm/`，每种一个；状态目录跨设备时恢复归档回退到`.pm/backups/`；未建档项目检查点放状态目录 |

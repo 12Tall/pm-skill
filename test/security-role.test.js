@@ -70,12 +70,26 @@ test("公开hacker角色仅暴露显式写入能力，查询本身不写项目",
   const role = listRoles().roles.find(({ id }) => id === "hacker");
   assert.ok(role, "公开角色须包含hacker");
   const caps = listCapabilities("hacker");
-  assert.deepEqual(caps.capabilities.map(({ id }) => id), ["hacker.review"]);
-  const capability = describeCapability(caps.capabilities[0].id);
-  assert.equal(capability.role, "hacker");
-  assert.equal(capability.effect, "write");
-  assert.equal(capability.consent, "user");
-  assert.equal(capability.mcp, null);
+  assert.deepEqual(caps.capabilities.map(({ id }) => id), [
+    "hacker.review",
+    "hacker.logic-prepare",
+    "hacker.logic-prompt",
+    "hacker.logic-record",
+  ]);
+  const expected = [
+    ["hacker.review", "write", "user"],
+    ["hacker.logic-prepare", "write", "user"],
+    ["hacker.logic-prompt", "file", "user"],
+    ["hacker.logic-record", "write", "none"],
+  ];
+  for (const [id, effect, consent] of expected) {
+    const capability = describeCapability(id);
+    assert.equal(capability.role, "hacker");
+    assert.equal(capability.effect, effect);
+    assert.equal(capability.consent, consent);
+    assert.equal(capability.mcp, null);
+  }
+  const capability = describeCapability("hacker.review");
   assert.ok(capability.run.endsWith("/src/project-cli.js security-review --project ROOT --input ID --expected-revision N --actor NAME"));
 
   const root = project(t);

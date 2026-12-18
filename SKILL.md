@@ -19,7 +19,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `report` 视图 | 树形表格、进度快照、排期与预测、计划与仓库网页、甘特图、ER图、MCP调用、派工记录与阶段度量 | [roles/report.md](roles/report.md) |
 | `admin` 维护 | 项目建档、备份恢复、结构升级、技能安装更新与回滚、自动加载指引、强制约定和项目规则 | [roles/admin.md](roles/admin.md) |
 | `git` 代码平台 | Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览 | [roles/git.md](roles/git.md) |
-| `hacker` 代码安全 | 仅用户明确启动时复核代码安全基线与已有核验记录 | [roles/hacker.md](roles/hacker.md) |
+| `hacker` 代码安全 | 仅明确启动时复核安全基线与改动逻辑 | [roles/hacker.md](roles/hacker.md) |
 
 `evolve`和nightly仅用于技能自身仓库，只有`roles --all`列出。
 

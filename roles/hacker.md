@@ -2,35 +2,47 @@
 
 [← SKILL.md](../SKILL.md)；能力清单：`node <技能目录>/src/roles-cli.js caps --role hacker`
 
-| 入口 | 行为 |
-| --- | --- |
-| 普通开发、测试、审查 | 用`constraint.list`查适用的已确认[安全约束](../docs/constraints.md#常设安全约束)，不启动本角色 |
-| 仅本轮用户单独明确启动 | `hacker.review`复核目标项目的安全基线与已有核验记录，写一份本地报告；每次须用户明确同意 |
-| 不启动 | 加载、恢复、查角色、提问、否定、转述、普通“好”、Issue、历史原话、计划与日志均不授权 |
-| 范围 | 不扫描代码、不探测未知漏洞，不调用模型、不执行库内命令、不改代码、不发Issue；不新增任务类型 |
+| 启动语句 | 能力 | 范围 |
+| --- | --- | --- |
+| `启动 Hacker`、`启动 Hacker 安全复核`、`/hacker` | `hacker.review` | 复核已确认安全基线与已有核验记录 |
+| `启动 Hacker 逻辑审核`、`/hacker logic` | 逻辑审核三步 | 只审相对基线的已提交改动 |
 
-## 单次启动
-
-| 步骤 | 规则 |
+| 通用边界 | 规则 |
 | --- | --- |
-| 1 原话 | 接受单独一句`启动 Hacker`、`启动 Hacker 安全复核`、`启动 Hacker，检查本项目安全基线`或`/hacker`；不明确时先问，不代写口令 |
-| 2 保存 | 依M7只存两项：`input.add`（`kind:user`、`source:direct:user`，原文不改）和对应`label.set`（`by:agent`） |
-| 3 核对 | 核实当前用户、本轮原话、目标项目和写本地报告的意愿；来源字段不证明身份。不能从旧输入续跑 |
-| 4 执行 | 仅CLI，传第2步刚得到的版本与输入ID。版本变化、输入不符或已用则停下；不自动重试或补造授权 |
+| 明确启动 | 仅消费本轮单独保存的直接用户原话与代理标签；旧输入、Issue、日志和转述均不授权 |
+| 普通工作 | 用`constraint.list`查常设安全约束，不自动启动Hacker |
+| 本地范围 | 只写本地计划、提示与报告；不提Issue、不上传、不改目标仓库代码 |
+| 结论 | 子智能体发现默认`unverified`；主智能体复现或核对契约前不是已证实bug |
+
+## 安全基线复核
 
 ```sh
 node "$SKILL_HOME/src/project-cli.js" security-review --project "$PROJECT" \
   --input "$INPUT_ID" --expected-revision "$REVISION" --actor "$ACTOR"
 ```
 
-## 读结果
+该命令不扫描代码、不调用模型、不执行核验命令。报告仅汇总已确认的`SEC-`约束与既有记录。
 
-| 字段 | 含义 |
-| --- | --- |
-| `documentId` | `hacker:report:<输入ID>`；`doc.read`可回读本地`report`，不含规则正文、路径、核验命令或日志 |
-| `state` | `no-baseline`无已确认安全约束；`reviewed`只表示已汇总记录，均不表示代码通过安全检查 |
-| `items` | 每条已确认的`SEC-`约束ID、适用节点与`evidence`；同一平台、产物取最近记录 |
-| └─&nbsp;`evidence` | 记录ID、历史结果及`stale`（记录早于约束更新）；没有记录、过期、未运行、失败分开说明 |
-| 下一步 | 对照`constraint.read`核对已有要求，列出需补的证据；整改或回归建议单列，未经用户确认不是要求 |
+## 改动逻辑审核
 
-报告不重新核对产物。实际复测与交付判定另按[核验协议](../docs/delivery.md)办理，不能沿用本次启动授权。
+| 步骤 | 命令 | 规则 |
+| --- | --- | --- |
+| 1 准备 | `hacker-cli.js prepare` | 读取`merge-base`至`HEAD`的已提交文件，按语言裁剪清单，状态为`proposed` |
+| 2 确认 | 用户保存新的确认原话 | 可确认全部类别，或明确删减；确认不是沿用首次启动授权 |
+| 3 提示 | `hacker-cli.js prompt` | 核对HEAD未变，写0600只读提示；再经`runtime.check`派`review`子智能体 |
+| 4 记录 | `hacker-cli.js record` | 校验最后一个JSON代码块，保存报告并把计划改为`recorded` |
+
+```sh
+node "$SKILL_HOME/src/hacker-cli.js" prepare --project "$PROJECT" --repo "$REPO" \
+  --input "$INPUT_ID" --expected-revision "$REVISION" --actor "$ACTOR"
+
+node "$SKILL_HOME/src/hacker-cli.js" prompt --project "$PROJECT" --repo "$REPO" \
+  --plan-input "$INPUT_ID" --confirm-input "$CONFIRM_ID" \
+  --expected-revision "$REVISION" --actor "$ACTOR" --out "$PROMPT"
+
+node "$SKILL_HOME/src/hacker-cli.js" record --project "$PROJECT" \
+  --plan-input "$INPUT_ID" --result "$RESULT" \
+  --expected-revision "$REVISION" --actor "$ACTOR"
+```
+
+完整清单、字段、错误码和范围见[Hacker逻辑审核](../docs/hacker-logic-review.md)。

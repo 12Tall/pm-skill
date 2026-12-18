@@ -3,12 +3,12 @@
     "maxSummaryCodePoints": 120
   },
   "files": {
-    "SKILL.md": 7112,
+    "SKILL.md": 7094,
     "roles/admin.md": 2293,
     "roles/dispatch.md": 3313,
     "roles/evolve.md": 358,
     "roles/git.md": 3391,
-    "roles/hacker.md": 2471,
+    "roles/hacker.md": 2441,
     "roles/pm.md": 3259,
     "roles/report.md": 2526,
     "roles/review.md": 5749,
@@ -16,7 +16,7 @@
     "src/mandatory-rules.js": 4234
   },
   "mcp": {
-    "instructionsBytes": 4007,
+    "instructionsBytes": 3989,
     "maxMetaTools": 4,
     "toolsListBytes": 1851
   },
