@@ -193,6 +193,8 @@ node src/platform-check-cli.js target-result --project ROOT --target windows-x64
 
 `skipReason`是正则源。只有匹配功能且目标平台值为`unsupported`，跳过才可接受。
 
+`testFile`与`testName`须成对提供非空精确字符串；存在时，文件、完整用例名、原因与平台须同时匹配。
+
 ## 边界
 
 | 项 | 规则 |

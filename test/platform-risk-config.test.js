@@ -66,6 +66,14 @@ test("C2 能力清单格式合法，skipReason只取自对应测试源码的真�
       platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
       reasons: [["test/host-check.test.js", "守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）"]],
     },
+    "windows-guard-unknown": {
+      platforms: { linux: "unsupported", windows: "supported", macos: "unsupported" },
+      reasons: [["test/host-check.test.js", "仅在Windows上运行"]],
+      scope: {
+        testFile: "test/host-check.test.js",
+        testName: "H19 Windows 上守卫不支持时 Claude Code 与 Antigravity 各项均为 unknown",
+      },
+    },
     // 以下四项来自Windows定向运行中“无原因跳过”的补充；原因字面量写在各测试的skip选项里。
     "unprivileged-symlink": {
       platforms: { linux: "supported", windows: "unsupported", macos: "supported" },
@@ -106,6 +114,21 @@ test("C2 能力清单格式合法，skipReason只取自对应测试源码的真�
     assert.equal(typeof feature.description, "string");
     assert.equal(typeof feature.skipReason, "string");
     assert.deepEqual(feature.platforms, expected[feature.id]?.platforms);
+    assert.equal("testFile" in feature, "testName" in feature, `${feature.id}的范围字段须成对`);
+    if ("testFile" in feature) {
+      assert.equal(typeof feature.testFile, "string");
+      assert.equal(typeof feature.testName, "string");
+      assert.ok(feature.testFile.length > 0, `${feature.id}.testFile不能为空`);
+      assert.ok(feature.testName.length > 0, `${feature.id}.testName不能为空`);
+      assert.deepEqual(
+        { testFile: feature.testFile, testName: feature.testName },
+        expected[feature.id]?.scope,
+      );
+      const source = readFileSync(resolve(ROOT, feature.testFile), "utf8");
+      assert.ok(source.includes(feature.testName), `${feature.testFile}缺少完整用例名：${feature.testName}`);
+    } else {
+      assert.equal(expected[feature.id]?.scope, undefined);
+    }
     const pattern = new RegExp(feature.skipReason, "u");
     for (const [file, reason] of expected[feature.id]?.reasons ?? []) {
       const source = readFileSync(resolve(ROOT, file), "utf8");

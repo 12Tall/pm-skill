@@ -283,6 +283,13 @@ function readCapabilities(file) {
     if (typeof feature?.id !== "string" || typeof feature.description !== "string"
       || typeof feature.skipReason !== "string" || feature.platforms === null
       || typeof feature.platforms !== "object") invalid("能力清单条目无效");
+    const hasTestFile = Object.hasOwn(feature, "testFile");
+    const hasTestName = Object.hasOwn(feature, "testName");
+    if (hasTestFile !== hasTestName || (hasTestFile
+      && (typeof feature.testFile !== "string" || feature.testFile.trim() === ""
+        || typeof feature.testName !== "string" || feature.testName.trim() === ""))) {
+      invalid("能力清单的testFile与testName须成对提供非空字符串");
+    }
     let pattern;
     try { pattern = new RegExp(feature.skipReason, "u"); } catch { invalid(`无效skipReason：${feature.id}`); }
     return { ...feature, pattern };
@@ -305,9 +312,12 @@ function artifactNode(path, os) {
   return directory?.slice(`triage-${runner}-node-`.length) ?? null;
 }
 
-function skipDecision(skips, features, platform) {
+function skipDecision(skips, features, platform, testFile) {
   const details = skips.map((skip) => {
-    const feature = features.find((candidate) => candidate.pattern.test(skip.reason));
+    const feature = features.find((candidate) => typeof skip?.reason === "string"
+      && candidate.pattern.test(skip.reason)
+      && (candidate.testFile === undefined
+        || (candidate.testFile === testFile && candidate.testName === skip.name)));
     if (feature && feature.platforms?.[platform] === "unsupported") {
       return { ...skip, status: "skipped-allowed", feature: { id: feature.id, description: feature.description } };
     }
@@ -321,7 +331,7 @@ function skipDecision(skips, features, platform) {
   };
 }
 
-function classifyFile(record, features, platform) {
+function classifyFile(record, features, platform, testFile) {
   if (!record) return { status: "not-executed" };
   // 用例名（旧证据没有passNames等时为undefined，关闭时不接受跳过）。
   const names = { skipNames: (Array.isArray(record.skip) ? record.skip : []).map((skip) => String(skip?.name ?? "")) };
@@ -330,7 +340,7 @@ function classifyFile(record, features, platform) {
   }
   if (Number(record.fail) > 0) return { status: "failed", fail: Number(record.fail), ...names };
   if (Array.isArray(record.skip) && record.skip.length > 0) {
-    return { ...skipDecision(record.skip, features, platform), pass: Number(record.pass) || 0, ...names };
+    return { ...skipDecision(record.skip, features, platform, testFile), pass: Number(record.pass) || 0, ...names };
   }
   if (Number(record.pass) >= 1) return { status: "passed", pass: Number(record.pass), ...names };
   return { status: "not-executed" };
@@ -386,7 +396,7 @@ export function resultPlatformCheck(options, dependencies = {}) {
     for (const test of tests) {
       results[test] = {};
       for (const node of NODE_VERSIONS) {
-        results[test][node] = classifyFile(evidence.get(node)?.[test], features, platform);
+        results[test][node] = classifyFile(evidence.get(node)?.[test], features, platform, test);
       }
     }
     const acceptable = new Set(["passed", "skipped-allowed"]);

@@ -105,7 +105,7 @@ test("C2 request预览不执行；执行时依次push、触发并找到匹配SHA
   });
 });
 
-function resultExecutor(view, evidence = {}) {
+function resultExecutor(view, evidence = {}, platform = "windows") {
   return (command, args) => {
     if (command === "git" && args.join(" ").includes("remote get-url origin")) {
       return { status: 0, stdout: "https://github.com/acme/repo.git\n", stderr: "" };
@@ -115,7 +115,8 @@ function resultExecutor(view, evidence = {}) {
     if (args[0] === "run" && args[1] === "download") {
       const destination = args[args.indexOf("-D") + 1];
       for (const [node, files] of Object.entries(evidence)) {
-        const artifact = join(destination, `triage-windows-latest-node-${node}`);
+        const runner = platform === "ubuntu" ? "ubuntu-24.04" : `${platform}-latest`;
+        const artifact = join(destination, `triage-${runner}-node-${node}`);
         mkdirSync(artifact, { recursive: true });
         writeFileSync(join(artifact, "files.json"), JSON.stringify({ files }));
       }
@@ -188,6 +189,68 @@ test("C5 仅unsupported且原因匹配的跳过可通过", (t) => {
   const denied = result({ capabilities }, resultExecutor(complete, evidence));
   assert.equal(denied.verified, false);
   assert.equal(denied.tests["test/a.test.js"]["22.13.0"].status, "pending-verification");
+});
+
+test("C5a 限定文件与完整用例名的跳过仅在声明的不支持平台放行", () => {
+  const capabilities = join(root, "test/fixtures/platform-capabilities.json");
+  const testFile = "test/host-check.test.js";
+  const testName = "H19 Windows 上守卫不支持时 Claude Code 与 Antigravity 各项均为 unknown";
+  const skipReason = "仅在Windows上运行";
+
+  const check = ({ os, file = testFile, name = testName, reason = skipReason, row }) => {
+    const files = row ?? { [file]: { pass: 0, fail: 0, skip: [{ name, reason }], todo: 0 } };
+    const evidence = { "22.13.0": files, "26.13.1": files };
+    return result({ os, tests: file, capabilities }, resultExecutor(complete, evidence, os));
+  };
+
+  for (const os of ["ubuntu", "macos"]) {
+    const output = check({ os });
+    assert.equal(output.verified, true, os);
+    assert.equal(output.tests[testFile]["22.13.0"].status, "skipped-allowed", os);
+  }
+
+  for (const [label, options, expectedStatus] of [
+    ["错误文件", { os: "ubuntu", file: "test/other.test.js" }, "pending-verification"],
+    ["错误用例", { os: "ubuntu", name: `${testName}（其它）` }, "pending-verification"],
+    ["错误原因", { os: "ubuntu", reason: "仅在Windows运行" }, "pending-verification"],
+    ["非字符串原因", { os: "macos", reason: [skipReason] }, "pending-verification"],
+    ["错误平台", { os: "windows" }, "pending-verification"],
+    ["失败证据", { os: "ubuntu", row: { [testFile]: { pass: 0, fail: 1, skip: [], todo: 0 } } }, "failed"],
+    ["无证据", { os: "ubuntu", row: {} }, "not-executed"],
+  ]) {
+    const output = check(options);
+    assert.equal(output.verified, false, label);
+    assert.equal(output.tests[options.file ?? testFile]["22.13.0"].status, expectedStatus, label);
+  }
+});
+
+test("C5b 能力范围字段必须成对且为非空字符串", (t) => {
+  const capabilities = join(temporary(t), "capabilities.json");
+  const base = {
+    id: "scoped",
+    description: "限定用例",
+    platforms: { linux: "unsupported", windows: "supported", macos: "unsupported" },
+    skipReason: "^仅在Windows上运行$",
+  };
+  const evidence = {
+    "22.13.0": { "test/a.test.js": { pass: 0, fail: 0, skip: [{ name: "case", reason: "仅在Windows上运行" }], todo: 0 } },
+    "26.13.1": { "test/a.test.js": { pass: 0, fail: 0, skip: [{ name: "case", reason: "仅在Windows上运行" }], todo: 0 } },
+  };
+  for (const scope of [
+    { testFile: "test/a.test.js" },
+    { testName: "case" },
+    { testFile: "", testName: "case" },
+    { testFile: "test/a.test.js", testName: "" },
+    { testFile: "test/a.test.js", testName: " " },
+    { testFile: 1, testName: "case" },
+  ]) {
+    writeFileSync(capabilities, JSON.stringify({ features: [{ ...base, ...scope }] }));
+    assert.throws(
+      () => result({ os: "ubuntu", capabilities }, resultExecutor(complete, evidence, "ubuntu")),
+      (error) => error?.code === "INVALID_ARGUMENT",
+      JSON.stringify(scope),
+    );
+  }
 });
 
 test("C6 Android固定报告无runner且不执行命令", () => {

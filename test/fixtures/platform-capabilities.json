@@ -21,6 +21,18 @@
       "skipReason": "^守卫按设计不支持Windows（hooks返回UNSUPPORTED_PLATFORM）$"
     },
     {
+      "id": "windows-guard-unknown",
+      "description": "Windows守卫不支持时宿主检查项为unknown",
+      "platforms": {
+        "linux": "unsupported",
+        "windows": "supported",
+        "macos": "unsupported"
+      },
+      "skipReason": "^仅在Windows上运行$",
+      "testFile": "test/host-check.test.js",
+      "testName": "H19 Windows 上守卫不支持时 Claude Code 与 Antigravity 各项均为 unknown"
+    },
+    {
       "id": "unprivileged-symlink",
       "description": "无特权创建符号链接",
       "platforms": {
