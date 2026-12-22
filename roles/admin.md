@@ -6,9 +6,9 @@
 
 | 可用 | 入口 |
 | --- | --- |
-| [零依赖stdio MCP服务](../docs/mcp.md)（只公开现有项目的查询、受限写入与运行配置读取） | `src/mcp-server.js` |
+| [零依赖stdio MCP服务](../docs/mcp.md) | `src/mcp-server.js` |
 | [备份与恢复](../docs/backup.md) | `src/backup-cli.js` |
-| [结构版本升级](../docs/schema-upgrade.md)（当前仅v1、无升级步骤） | `src/schema-upgrade-cli.js` |
+| [结构版本升级](../docs/schema-upgrade.md) | `src/schema-upgrade-cli.js` |
 
 ## 细节文档
 
@@ -24,6 +24,7 @@
 | 备份或恢复计划数据库 | [备份与恢复](../docs/backup.md)；风险改动前用`backup.create`；`restore --replace`须用户明确同意；绝不手工复制正在使用的`project.sqlite` |
 | 检查或升级数据库结构 | [结构版本升级](../docs/schema-upgrade.md)；当前无升级步骤，未来执行须用户明确同意并先关闭其它使用者 |
 | 已交付与候选的区别 | [README](../README.md#还不能做什么) |
+| 清理项目文件 | [预览并确认](../docs/cleanup.md)后清理 |
 
 ## 路径
 

@@ -51,6 +51,7 @@ const U = "src/ux-cli.js";
 const V = "src/html-cli.js";
 const ULOG = "src/usage-cli.js";
 const B = "src/backup-cli.js";
+const C = "src/cleanup-cli.js";
 const T = "src/task-branch-cli.js";
 const K = "src/hacker-cli.js";
 const I = "scripts/install.js";
@@ -326,6 +327,10 @@ export const CAPABILITIES = Object.freeze([
   // admin — 维护
   cap("project.init", "admin", "未建档且用户同意时，用真实名称与目标建档", "write", "user",
     P, "init", "--project ROOT --name NAME --objective TEXT", null, "docs/getting-started.md"),
+  cap("cleanup.preview", "admin", "预览本项目过期缓存、关闭会话归档、中间文件与可清理结果", "read", "none",
+    C, "preview", "--project ROOT [--days N] [--list]", null, "docs/cleanup.md"),
+  cap("cleanup.apply", "admin", "按预览摘要重新核验并清理本项目已核准文件", "destructive", "user",
+    C, "apply", "--project ROOT [--days N] --approve DIGEST [--list]", null, "docs/cleanup.md"),
   cap("backup.create", "admin", "备份计划库", "file", "none",
     B, "backup", "--project ROOT [--out FILE]", null, "docs/backup.md"),
   cap("backup.check", "admin", "检查备份文件完整性", "read", "none",

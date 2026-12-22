@@ -9,12 +9,12 @@
 | [范围与基线对比](../docs/scope-baseline.md)（只读；基线是用户选定的备份） | `src/baseline-cli.js compare` |
 | [平台风险与定向选测](../docs/platform-risk.md)（只读；须明确Git比较基线） | `src/platform-risk-cli.js` |
 | [平台定向核验](../docs/platform-check.md)（计划只读；推送与触发须逐次同意） | `src/platform-check-cli.js plan` / `request` / `result` |
-| [Claude只读顾问](../docs/claude-advisor.md)（2026-12-08真实核验一次`reviewer`；限制见文档；用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
+| [Claude只读顾问](../docs/claude-advisor.md)（用户看过`preview`并同意后才运行） | `src/advisor-cli.js` |
 | [证据核验](../docs/evidence-binding.md)（`bind`只写批次文件，检查后再应用） | `src/evidence-cli.js bind` / `check` |
-| [UX任务准备与结果检查](../docs/ux-task.md)（不调用模型；用户逐次确认后才准备） | `src/ux-cli.js` |
-| [宿主协议](../docs/host-protocol.md)、[UX专家使用协议](../docs/expert-use.md)（只检查声明，不派工、不调用模型） | `src/host-protocol.js`、`src/expert-use.js`；CLI：[`src/preflight-cli.js`](../docs/preflight.md) |
+| [UX任务准备与结果检查](../docs/ux-task.md)（逐次确认后准备） | `src/ux-cli.js` |
+| [宿主协议](../docs/host-protocol.md)、[UX专家使用协议](../docs/expert-use.md)（仅查声明） | `src/host-protocol.js`、`src/expert-use.js`；CLI：[`src/preflight-cli.js`](../docs/preflight.md) |
 | 证据清单声明预检 | `src/evidence-inventory.js`；CLI：`src/preflight-cli.js`（只读一份JSON） |
-| [交接声明预检](../docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（只检查声明，不读声明的真实文件、不批准产品） |
+| [交接声明预检](../docs/handoff-declaration.md) | `src/handoff-declaration.js`；CLI：`src/preflight-cli.js`（仅查声明，不批准产品） |
 | [离线改进预览](../docs/improvement-preview.md) | `scripts/improvement-preview.js` |
 | [测试依据审查与交付核验](../docs/constraints.md) | `project-cli.js reviews` / `verifications` |
 | [反复错误与约束提案](../docs/error-patterns.md) | `error-pattern-cli.js record` / `list` / `show` / `propose-constraint` |
@@ -22,6 +22,8 @@
 | [失败场景检查模板](../docs/check-templates.md) | `check-templates-cli.js list` / `show` / `add` / `remove` |
 
 普通审查用`constraint.list`核对适用的[已确认安全约束](../docs/constraints.md#常设安全约束)，不启动Hacker，不把提案当验收条件。
+
+收尾用[`cleanup.preview`](../docs/cleanup.md)查过期文件，逐次确认后才清理。
 
 交付前用`delivery.report`，任务完成、验收通过、发布授权三项分开报告，不自动发布。
 
