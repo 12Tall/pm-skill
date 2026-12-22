@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, parse, relative, resolve, sep } from "node:path";
 
+import { sameFileIdentity } from "./file-identity.js";
 import { pathLayout } from "./project-path.js";
 import { ProjectStore } from "./project-store.js";
 import { stateRoot } from "./state-dir.js";
@@ -265,7 +266,10 @@ function verifyApprovedItem(plan, item, store) {
   const descriptor = openSync(item.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const opened = fstatSync(descriptor, { bigint: true });
-    if (!opened.isFile() || opened.nlink !== 1n || !sameIdentity(identity(opened), item.identity)) {
+    // Windows Node 22 的 lstat 可能返回卷号 0，fstat 则返回真实卷号。
+    // 跨接口核对文件身份，随后用同一 lstat 接口逐项核对时间和大小。
+    const expected = { dev: BigInt(item.identity.dev), ino: BigInt(item.identity.ino) };
+    if (!opened.isFile() || opened.nlink !== 1n || !sameFileIdentity(opened, expected)) {
       throw codedError("STALE_APPROVAL", "cleanup item identity changed");
     }
   } finally {
