@@ -8,6 +8,14 @@ import { buildNodePrompt } from "../src/node-dispatch.js";
 import { ProjectStore } from "../src/project-store.js";
 import { TASK_KINDS } from "../src/task-models.js";
 
+function assertProjectConsistencyFixedRule(prompt) {
+  const rule = "项目内行为、页面审美、接口定义、按键设置、行文风格须一致";
+  const [before, fixed] = prompt.split("# 固定规则\n");
+  assert.ok(fixed, "须有固定规则段");
+  assert.ok(!before.includes(rule), "项目一致性不属于计划库确认项");
+  assert.equal(fixed.split("\n").filter((line) => line === "- " + rule + "。").length, 1);
+}
+
 function fixture(t, prefix = "pm-node-dispatch-constraints-") {
   const project = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(project, { recursive: true, force: true, maxRetries: 5 }));
@@ -103,6 +111,7 @@ test("D1/D5 confirmed含祖先约束，proposed单列，retired隐藏并返回ID
     }]);
 
     const dispatched = store.nodeDispatch("LEAF");
+    assertProjectConsistencyFixedRule(dispatched.prompt);
     assert.deepEqual(dispatched.constraintIds, ["C-LEAF", "C-ROOT"]);
     assert.deepEqual(dispatched.openReviewIds, []);
     assert.match(
@@ -126,6 +135,7 @@ test("D2 无约束扩展的老库只新增空产品约束段", (t) => {
   try {
     apply(store, [input("U-SOURCE"), node("ROOT"), node("LEAF", { parentId: "ROOT" }), kind("LEAF", "write")]);
     const dispatched = store.nodeDispatch("LEAF");
+    assertProjectConsistencyFixedRule(dispatched.prompt);
     const expected = buildNodePrompt({
       nodeId: "LEAF",
       title: "节点 LEAF",
@@ -169,6 +179,7 @@ test("D3 只显示本节点open审查及其约束和输入关联", (t) => {
     }]);
 
     const dispatched = store.nodeDispatch("LEAF");
+    assertProjectConsistencyFixedRule(dispatched.prompt);
     assert.deepEqual(dispatched.openReviewIds, ["R-OPEN"]);
     assert.match(
       dispatched.prompt,

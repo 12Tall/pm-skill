@@ -32,16 +32,16 @@ const PACKAGE_VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ).version;
 const INSTRUCTIONS =
-  "按用户意图选择角色。下表是能力目录，不是MCP可执行清单。\n\n" +
+  "按意图选角色。能力目录不代表MCP可调用。\n\n" +
   toMarkdown("roles", listRoles()) +
   "\n| 步骤 | 规则 |\n| --- | --- |\n" +
   "| 1 | `pm_roles` 查角色、作用与同意等级。 |\n" +
-  "| 2 | `pm_caps` 按角色列能力；摘要未提到的也要查。 |\n" +
-  "| 3 | `pm_cap` 查能力、命令、文档与参数 schema。 |\n" +
-  "| 4 | 仅当 `callable: true` 时用 `pm_call`；否则按卡片查CLI或文档。 |\n" +
-  "| 安全 | 用`constraint.list`对应CLI核对适用的已确认安全约束；不自动启动Hacker。直接启动原话用`source:direct:user`。 |\n" +
-  "| 边界 | MCP不提供 init、confirm、restore 或 upgrade。 |" +
-  `\n\n强制约定（全部，必须遵守）：\n${renderMandatoryLines()}`;
+  "| 2 | `pm_caps` 按角色查能力，含摘要未列项。 |\n" +
+  "| 3 | `pm_cap` 查命令、文档和参数 schema。 |\n" +
+  "| 4 | 仅 `callable: true` 用 `pm_call`，否则查CLI或文档。 |\n" +
+  "| 安全 | `constraint.list`核对适用的已确认安全约束。仅明确要求才启动Hacker，原话用`source:direct:user`。 |\n" +
+  "| 边界 | MCP不提供 init、confirm、restore、upgrade。 |" +
+  `\n\n强制约定：\n${renderMandatoryLines()}`;
 
 function objectSchema(properties, required = []) {
   return {

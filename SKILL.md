@@ -1,13 +1,12 @@
 ---
 name: pm-skill
 description: 跨智能体项目管理。上次做到哪了？需求漏了吗？怎么避免反复错误？PR 能否合并？管理 SQLite 计划树、依赖与进度，支持甘特图、派工、验收、GitHub、备份与压缩续接。
-compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验收报告）；宿主须能读取文件、运行命令并与用户交互。子智能体与自动压缩需要宿主适配。
+compatibility: Node.js >=22.13.0，支持 node:sqlite。宿主须支持读文件、执行命令与用户交互，子智能体与自动压缩需适配。
 ---
 
 # 项目管理技能：角色路由
 
-
-按意图只读相关卡，先查`caps`再判断支持范围。
+按意图只读相关卡，先查`caps`。
 
 ## 角色
 
@@ -21,7 +20,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | `git` 代码平台 | Git提交前自审、任务分支与worktree、GitHub Issue收件、PR与Actions、合并门禁、发布说明、Gitea/GitLab预览 | [roles/git.md](roles/git.md) |
 | `hacker` 代码安全 | 仅明确启动时复核安全基线与改动逻辑 | [roles/hacker.md](roles/hacker.md) |
 
-`evolve`和nightly仅用于技能自身仓库，只有`roles --all`列出。
+`evolve`和nightly仅供技能仓库，见`roles --all`。
 
 ## 查询能力
 
@@ -73,7 +72,7 @@ compatibility: Node.js >=22.13.0，支持 node:sqlite（实际验证版本见验
 | └─&nbsp;M14 风险改动前`backup.create`；恢复须同意；不手工复制正在使用的库 |
 | 完成与证据 |
 | ├─&nbsp;M15 无核验证据不标`done`；子智能体自报≠实测 |
-| ├─&nbsp;M16 ReAct/PDCA：先定验收，再做、检查、验收或返工 |
+| ├─&nbsp;M16 ReAct/PDCA：先定验收，再做、检查、验收或返工；项目内行为、页面审美、接口定义、按键设置、行文风格须一致 |
 | └─&nbsp;M17 进度只在`status=ready`时报百分比；不自动填点数 |
 | 上下文压缩 |
 | ├─&nbsp;M18 宿主在70%自动压缩（pi/Antigravity/Claude Code各自配置） |

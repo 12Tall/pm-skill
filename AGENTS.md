@@ -101,7 +101,7 @@
 | └─&nbsp;M14 风险改动前`backup.create`；恢复须同意；不手工复制正在使用的库 |
 | 完成与证据 |
 | ├─&nbsp;M15 无核验证据不标`done`；子智能体自报≠实测 |
-| ├─&nbsp;M16 ReAct/PDCA：先定验收，再做、检查、验收或返工 |
+| ├─&nbsp;M16 ReAct/PDCA：先定验收，再做、检查、验收或返工；项目内行为、页面审美、接口定义、按键设置、行文风格须一致 |
 | └─&nbsp;M17 进度只在`status=ready`时报百分比；不自动填点数 |
 | 上下文压缩 |
 | ├─&nbsp;M18 宿主在70%自动压缩（pi/Antigravity/Claude Code各自配置） |

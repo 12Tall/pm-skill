@@ -11,6 +11,7 @@ import {
   listErrorPatterns,
 } from "./error-pattern-store.js";
 import { ensureKindExtension, readNodeKind } from "./kind-store.js";
+import { PROJECT_CONSISTENCY } from "./mandatory-rules.js";
 import { projectDatabasePath } from "./project-path.js";
 import { validateStoredConfig } from "./runtime-config.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
@@ -318,6 +319,7 @@ export function buildNodePrompt(details, extraPrompt = null) {
     "- 不修改计划库 `.pm/`。",
     "- 不把任务标为完成。",
     "- 不提交、不推送。",
+    `- ${PROJECT_CONSISTENCY}。`,
     "- 做不到或有歧义就停下说明。",
     "- 测试预期与上面的产品约束冲突或没有依据时，不改生产代码去迁就，也不放宽或删除测试；停下并写明冲突的约束或测试。",
     "- 不得把“待确认约束”当作要求。",
