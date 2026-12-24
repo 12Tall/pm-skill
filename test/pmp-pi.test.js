@@ -17,6 +17,8 @@ const ROOT = realpathSync(resolve(import.meta.dirname, ".."));
 const PMP_EXTENSION = realpathSync(join(ROOT, "hosts/pi/pmp-extension.js"));
 const GUARD_EXTENSION = realpathSync(join(ROOT, "hosts/pi/compaction-guard.js"));
 const PI = process.env.PI_TEST_COMMAND || "pi";
+// CI 直接用兼容的 Node 启动 pi 包入口，避免依赖 Windows 的 .cmd 包装器。
+const PI_ARGS = process.env.PI_TEST_ENTRY ? [process.env.PI_TEST_ENTRY] : [];
 
 function temporary(t, prefix = "pmp-pi-", base = tmpdir()) {
   const path = realpathSync(mkdtempSync(join(base, prefix)));
@@ -55,6 +57,7 @@ function rpc(t, cwd, request) {
   const sessions = temporary(t, "pmp-pi-sessions-");
   const payload = { id: "test", ...request };
   const result = spawnSync(PI, [
+    ...PI_ARGS,
     "--mode", "rpc", "--no-session", "--offline", "--approve", "--no-mcp",
     "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files",
     "--no-tools", "--agent-dir", agent, "--session-dir", sessions,
@@ -72,12 +75,17 @@ function rpc(t, cwd, request) {
 }
 
 const probeRoot = mkdtempSync(join(tmpdir(), "pmp-pi-probe-"));
-const probe = spawnSync(PI, ["--version"], {
+const probe = spawnSync(PI, [...PI_ARGS, "--version"], {
   cwd: probeRoot, encoding: "utf8", windowsHide: true, timeout: 15_000,
   env: isolatedEnv(probeRoot, join(probeRoot, "agent"), join(probeRoot, "sessions")),
 });
 rmSync(probeRoot, { recursive: true, force: true });
-const PI_SKIP = probe.error?.code === "ENOENT" ? "未安装 pi，跳过真机用例" : false;
+const PI_SKIP = !process.env.PI_TEST_COMMAND && !PI_ARGS.length && probe.error?.code === "ENOENT"
+  ? "未安装 pi，跳过真机用例" : false;
+if (!PI_SKIP) {
+  assert.ifError(probe.error);
+  assert.equal(probe.status, 0, probe.stderr?.slice(-1000));
+}
 
 function pmpCommand(response) {
   return response.data.commands.find((command) => command.name === "pmp");

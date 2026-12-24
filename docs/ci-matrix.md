@@ -32,6 +32,8 @@ workflow_dispatch(tier, targeted_os, targeted_tests) 或 workflow_call(tier)
 
 每个测试作业限时 30 分钟。普通套件的 Node 超时为 300 秒，并启用强制退出。
 
+pi 真机用例通过 Node 26.13.1 直接启动包入口，避免 Windows 的命令包装器和旧版 Node 的兼容问题。项目测试进程仍使用矩阵指定的 Node 版本。
+
 | 并发 | 规则 |
 | --- | --- |
 | 手动运行（非定向） | 同分支新运行取消旧运行 |

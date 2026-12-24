@@ -141,6 +141,23 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: 为 pi 真机测试准备独立的 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26.13.1
+      - name: 安装 pi 并验证实际入口
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install -g --ignore-scripts @earendil-works/pi-coding-agent
+          entry=$(node -e '
+            const path = require("node:path");
+            const root = path.join(process.argv[1], "@earendil-works", "pi-coding-agent");
+            console.log(path.join(root, require(path.join(root, "package.json")).bin.pi));
+          ' "$(npm root -g)")
+          node "$entry" --version
+          echo "PI_TEST_COMMAND=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+          echo "PI_TEST_ENTRY=$entry" >> "$GITHUB_ENV"
       - name: Set up Node.js ${{ matrix.node }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -149,9 +166,6 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
-      - name: Install the latest pi for real-process tests (no install scripts)
-        shell: bash
-        run: npm install -g --ignore-scripts @earendil-works/pi-coding-agent
       - name: Configure a synthetic git identity for tests
         shell: bash
         run: |
@@ -165,7 +179,7 @@ jobs:
           echo "TMPDIR=${TMPDIR:-}" | tee -a environment.txt
           uname -a | tee -a environment.txt
           node scripts/ci-fs-probe.js | tee -a environment.txt || true
-          { command -v pi && pi --version && pi --help; } > pi-help.txt 2>&1 || true
+          { "$PI_TEST_COMMAND" "$PI_TEST_ENTRY" --version && "$PI_TEST_COMMAND" "$PI_TEST_ENTRY" --help; } > pi-help.txt 2>&1
           head -2 pi-help.txt | tee -a environment.txt
           # macOS 默认临时目录经过 /var → /private/var 符号链接，产品按设计拒绝；改用 RUNNER_TEMP。
           if [ "$RUNNER_OS" = "macOS" ]; then export TMPDIR="$RUNNER_TEMP/"; fi
