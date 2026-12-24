@@ -22,6 +22,7 @@ import {
   saveSessionCheckpoint,
 } from "../../src/session-checkpoint.js";
 import { renderSessionInjection } from "../../src/project-rules.js";
+import { pendingStagedNotice } from "../../src/pmp-hook-helper.js";
 import { ensurePrivateDirectoryTree, stateRoot } from "../../src/state-dir.js";
 
 const HOOK_NAME = "pm-compaction-limit";
@@ -367,7 +368,13 @@ async function handleSessionStart(project, input) {
       // 注入状态写入失败不阻断会话开始。
     }
   }
-  return injectionDecision(project);
+  const decision = injectionDecision(project);
+  const pmpNotice = await pendingStagedNotice(project);
+  const message = decision?.injectSteps?.[0]?.systemMessage;
+  if (pmpNotice && typeof message?.systemMessage === "string") {
+    message.systemMessage = `${message.systemMessage}\n\n${pmpNotice}`;
+  }
+  return decision;
 }
 
 async function runHook(options, stdinText) {

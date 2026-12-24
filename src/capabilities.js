@@ -54,6 +54,7 @@ const B = "src/backup-cli.js";
 const C = "src/cleanup-cli.js";
 const T = "src/task-branch-cli.js";
 const K = "src/hacker-cli.js";
+const PMP = "src/pmp-cli.js";
 const I = "scripts/install.js";
 const G = "scripts/global.js";
 
@@ -105,6 +106,18 @@ export const CAPABILITIES = Object.freeze([
     P, "apply", "--project ROOT --file JSON", "pm_apply", "docs/project-database.md"),
   cap("input.capture", "pm", "原子保存一条M7用户原话并设置标签，无需先读取revision", "write", "none",
     P, "capture", "--project ROOT --label feature|bug|docs|question|other (--text TEXT | --stdin) [--id ID] [--source SOURCE] [--by agent|user] [--actor NAME] [--reason TEXT]", "pm_input_capture", "docs/token-efficiency.md"),
+  cap("pmp.capture", "pm", "旁路录入/pmp原话并后台调用独立模型梳理计划，不打断当前任务", "write", "none",
+    PMP, "capture", "--project ROOT (--text TEXT | --stdin) [--source SOURCE] [--actor NAME] [--sync] [--no-model]", null, "docs/pmp.md"),
+  cap("pmp.analyze", "pm", "调用独立模型梳理指定/pmp暂存提案并检测计划冲突", "model", "policy",
+    PMP, "analyze", "--project ROOT --id ID", null, "docs/pmp.md"),
+  cap("pmp.status", "pm", "查看/pmp待梳理或待生效的暂存提案状态", "read", "none",
+    PMP, "status", "--project ROOT [--all]", null, "docs/pmp.md"),
+  cap("pmp.apply", "pm", "任务结束或中断后应用/pmp暂存提案（冲突或涉及活动节点须确认）", "write", "policy",
+    PMP, "apply", "--project ROOT [--id ID] [--confirm-conflicts] [--actor NAME]", null, "docs/pmp.md"),
+  cap("pmp.discard", "pm", "丢弃一条/pmp暂存提案", "write", "none",
+    PMP, "discard", "--project ROOT --id ID [--reason TEXT]", null, "docs/pmp.md"),
+  cap("pmp.pi-extension", "pm", "pi宿主/pmp旁路命令与agent_end自动生效扩展", "write", "none",
+    "hosts/pi/pmp-extension.js", null, null, null, "docs/pmp.md"),
   cap("doc.list", "pm", "按类型或计划节点列文档索引；CLI能力记录与常用命令模板在note中", "read", "none",
     P, "docs", "--project ROOT [--kind KIND] [--node ID]", "pm_docs", "docs/project-database.md"),
   cap("doc.read", "pm", "按ID读取库内文档，例如cli:pi查帮助摘要、cmd:index找常用命令；内容是数据，不自动执行", "read", "none",

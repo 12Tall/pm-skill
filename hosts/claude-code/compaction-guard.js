@@ -5,6 +5,7 @@ import {
   decideCompaction,
 } from "../../src/compaction-policy.js";
 import { renderSessionInjection } from "../../src/project-rules.js";
+import { flushStagedProposalsSafe } from "../../src/pmp-hook-helper.js";
 import {
   latestSessionCheckpoint,
   readSessionCheckpoint,
@@ -253,7 +254,11 @@ async function handleStop(project, input) {
     return stopMessage(`压缩次数读不出来：${errorText(error)}。`);
   }
   const decision = decideCompaction({ status: "known", count: transcript.count });
-  if (decision.action === "allow") return result(0, jsonOutput({}));
+  if (decision.action === "allow") {
+    const pmpNotice = await flushStagedProposalsSafe(project, "claude-stop");
+    if (pmpNotice) return stopMessage(pmpNotice);
+    return result(0, jsonOutput({}));
+  }
 
   try {
     const saved = await saveHookCheckpoint({
