@@ -19,7 +19,11 @@ import {
   getStagedProposal,
   listStagedProposals,
 } from "../src/pmp-store.js";
-import { ProjectStore } from "../src/project-store.js";
+import {
+  ProjectStore,
+  projectDatabasePath,
+} from "../src/project-store.js";
+import { RuntimeStore } from "../src/store.js";
 
 const tempDirs = [];
 
@@ -208,9 +212,42 @@ describe("/pmp 暂存、梳理与延迟生效", () => {
   });
 
   test("resolvePmpHeadlessModel 遵循 resolveTaskModel({ project, kind }) 契约", () => {
-    // 本仓库已配置 confirmed runtime（write: pi），不应抛出 INVALID_ARGUMENT。
-    const resolved = resolvePmpHeadlessModel(process.cwd());
+    const project = createTempProject();
+    const taskModels = {};
+    for (const kind of [
+      "understand",
+      "design",
+      "plan",
+      "write",
+      "test",
+      "review",
+      "conclude",
+      "confirm",
+    ]) {
+      taskModels[kind] = {
+        via: "pi",
+        provider: "synthetic",
+        model: `${kind}-model`,
+        effort: "medium",
+      };
+    }
+    const runtime = new RuntimeStore(projectDatabasePath(project));
+    try {
+      runtime.propose({
+        schemaVersion: 3,
+        hosts: ["pi"],
+        compaction: { threshold: 0.7, capability: "unknown" },
+        agents: {},
+        taskModels,
+        evolution: null,
+      });
+      runtime.confirm({ revision: 1, actor: "tester", evidence: "pmp test" });
+    } finally {
+      runtime.close();
+    }
+    const resolved = resolvePmpHeadlessModel(project);
     assert.equal(resolved.via, "pi");
+    assert.equal(resolved.kind, "plan");
   });
 
   test("Antigravity SessionStart 存在待生效提案时将提示注入 systemMessage", async () => {
