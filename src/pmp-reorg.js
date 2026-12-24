@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { resolveKindTask, runWorker } from "./headless.js";
 import {
+  checkedProposalChanges,
   changesTouchActiveNodes,
   getStagedProposal,
   updateStagedProposal,
@@ -75,6 +76,7 @@ export function buildReorgPrompt(projectRoot, proposal) {
     "2. 若新需求与进行中（in_progress）或已计划（planned）节点目标冲突，hasConflict 设为 true，并在 changes 中给出整改方案（例如调整/取消/拆分冲突节点）。",
     "3. 若无需修改计划树，changes 可为空数组 []。",
     "4. 根节点省略 parentId，子节点的 parentId 必须引用现有或本批已创建的节点。新增节点用本次原话 inputId，节点 ID 不得重复。",
+    `5. 范围未明时仅提问。question.add 示例：${JSON.stringify({ op: "question.add", id: `Q-${proposal.inputId}`, text: "具体范围是什么？", inputId: proposal.inputId })}。`,
   ].join("\n");
 }
 
@@ -190,8 +192,9 @@ export async function reorganizeStagedProposal(
     const text = typeof output === "string" ? output : output?.text;
     const modelUsed = typeof output === "object" && output !== null ? output.modelUsed ?? null : null;
     const parsed = parseReorgResponse(text);
+    const changes = checkedProposalChanges(proposal, parsed.changes);
     const touchesActive =
-      parsed.touchesActive || changesTouchActiveNodes(projectRoot, parsed.changes);
+      parsed.touchesActive || changesTouchActiveNodes(projectRoot, changes);
     return updateStagedProposal(projectRoot, proposalId, {
       expectedStatus: "analyzing",
       status: parsed.hasConflict ? "conflict" : "staged",
@@ -199,7 +202,7 @@ export async function reorganizeStagedProposal(
       hasConflict: parsed.hasConflict,
       touchesActive,
       conflictReport: parsed.conflictReport,
-      changes: parsed.changes,
+      changes,
       modelUsed,
       errorText: null,
     });

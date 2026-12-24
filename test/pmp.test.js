@@ -18,6 +18,7 @@ import {
   discardStagedProposal,
   getStagedProposal,
   listStagedProposals,
+  updateStagedProposal,
 } from "../src/pmp-store.js";
 import {
   ProjectStore,
@@ -310,4 +311,43 @@ test("空项目的分析示例本身可应用为根节点，能追溯本次输�
   } finally {
     store.close();
   }
+});
+
+for (const legacy of [false, true]) {
+  test(`旁路澄清兼容节点式字段并保留原话来源（${legacy ? "已有暂存" : "新分析"}）`, async () => {
+    const project = createTempProject();
+    const item = createStagedProposal(project, { text: "清理" });
+    const changes = [{ op: "question.add", id: "Q-CLEAN", title: "清理哪些内容？", parentId: "ROOT" }];
+    const data = { summary: "澄清范围", hasConflict: false, changes };
+    if (legacy) updateStagedProposal(project, item.id, { ...data, status: "staged" });
+    else await reorganizeStagedProposal(project, item.id, { runModel: () => JSON.stringify(data) });
+    const expected = [{ op: "question.add", id: "Q-CLEAN", text: "清理哪些内容？", inputId: item.inputId }];
+    if (!legacy) assert.deepEqual(getStagedProposal(project, item.id).changes, expected);
+    const result = applyStagedProposals(project, { id: item.id });
+    assert.deepEqual(result.applied[0].changes, expected);
+    const store = new ProjectStore(project, { readOnly: true });
+    try {
+      assert.equal(store.nextQuestion().inputId, item.inputId);
+      assert.equal(store.nextQuestion().text, expected[0].text);
+    } finally {
+      store.close();
+    }
+  });
+}
+
+test("模型输出不符合批次契约时不进入待生效状态", async () => {
+  const project = createTempProject();
+  for (const change of [
+    { op: "node.add", id: "MISSING-TITLE" },
+    { op: "question.add", id: "Q-X", title: "不应接受额外字段", unknown: 1 },
+    { op: "question.add", id: "Q-Y", text: "不应冒用来源", inputId: "OTHER" },
+  ]) {
+    const item = createStagedProposal(project, { text: "补充细节" });
+    const result = await reorganizeStagedProposal(project, item.id, {
+      runModel: () => JSON.stringify({ summary: "不合规", hasConflict: false, changes: [change] }),
+    });
+    assert.equal(result.status, "failed");
+    assert.ok(result.errorText);
+  }
+  assert.deepEqual(listStagedProposals(project), []);
 });

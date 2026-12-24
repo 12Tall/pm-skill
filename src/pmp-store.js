@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ProjectStore, projectDatabasePath } from "./project-store.js";
+import { validateBatch } from "./project-validation.js";
 
 const ACTIVE_STATUSES = Object.freeze(["analyzing", "staged", "conflict"]);
 const ALL_STATUSES = Object.freeze([
@@ -307,6 +308,30 @@ function claimProposalForApply(projectRoot, id) {
   }
 }
 
+// 老版本模型有时按节点格式生成问题。只兼容这一种形状，不丢弃其它未知字段。
+export function checkedProposalChanges(proposal, changes) {
+  if (!Array.isArray(changes)) throw invalid("changes must be an array");
+  if (!changes.length) return [];
+  const checked = changes.map((change) => {
+    if (change?.op !== "question.add") return change;
+    if (Object.hasOwn(change, "inputId") && change.inputId !== proposal.inputId) {
+      throw invalid("question.add inputId must match the captured input");
+    }
+    if (!Object.hasOwn(change, "text") && Object.hasOwn(change, "title")) {
+      const { title, parentId, ...rest } = change;
+      return { ...rest, text: title, inputId: proposal.inputId };
+    }
+    return { ...change, inputId: proposal.inputId };
+  });
+  validateBatch({
+    expectedRevision: proposal.baseRevision,
+    actor: "pmp",
+    reason: "校验旁路提案",
+    changes: checked,
+  });
+  return checked;
+}
+
 export function applyStagedProposals(
   projectRoot,
   { id, actor = "pmp-apply", confirmConflicts = false } = {},
@@ -347,12 +372,12 @@ export function applyStagedProposals(
       continue;
     }
 
+    const changes = checkedProposalChanges(proposal, proposal.changes ?? []);
     if (!claimProposalForApply(projectRoot, proposal.id)) {
       skipped.push({ id: proposal.id, reason: "concurrent_claim" });
       continue;
     }
 
-    const changes = Array.isArray(proposal.changes) ? proposal.changes : [];
     let appliedRevision;
     try {
       appliedRevision = withProjectStore(
@@ -382,6 +407,8 @@ export function applyStagedProposals(
     const updated = updateStagedProposal(projectRoot, proposal.id, {
       status: "applied",
       appliedRevision,
+      changes,
+      touchesActive: proposal.touchesActive,
     });
     applied.push(updated);
   }
