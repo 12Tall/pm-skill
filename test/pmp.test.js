@@ -292,3 +292,22 @@ describe("/pmp 暂存、梳理与延迟生效", () => {
     assert.equal(r1.applied.length + r2.applied.length, 1);
   });
 });
+
+test("空项目的分析示例本身可应用为根节点，能追溯本次输入", async () => {
+  const project = mkdtempSync(join(tmpdir(), "pmp-empty-plan-"));
+  tempDirs.push(project);
+  ProjectStore.initialize(project, { name: "空项目", objective: "新增根节点" });
+  const item = createStagedProposal(project, { text: "新增搜索框" });
+  const proposal = await reorganizeStagedProposal(project, item.id, {
+    runModel: ({ prompt }) => prompt.split("格式如下：\n")[1].split("\n规则：")[0],
+  });
+  assert.equal(proposal.status, "staged");
+  const result = applyStagedProposals(project, { id: item.id });
+  assert.equal(result.applied.length, 1);
+  const store = new ProjectStore(project, { readOnly: true });
+  try {
+    assert.equal(store.tree()[0].inputId, item.inputId);
+  } finally {
+    store.close();
+  }
+});

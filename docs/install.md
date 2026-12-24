@@ -2,6 +2,15 @@
 
 ## pi 管理与全局共享
 
+| 安装方式 | [旁路需求入口](pmp.md) |
+| --- | --- |
+| `pi install` | 包清单同时加载主技能和 `/pmp` 扩展 |
+| `scripts/global.js install` | `codex`、`claude-code`、`agents`（含 agy）写入主技能链接时自动登记同级 `pmp`，旧链接可重跑补登 |
+| `scripts/install.js` | 安装、更新到下列标准目录时自动登记同级 `pmp`，普通目录仅安装技能包 |
+| ├─ 标准目录 | 用户主目录下的 `.codex/skills`、`.claude/skills`、`.agents/skills`、`.gemini/config/skills`，目标名均为 `pm-skill` |
+| 项目接入 | [按宿主预览](getting-started.md#让被管理的仓库自动加载)，确认 `--write` 后登记。不要手工覆盖已有同名技能 |
+| 冲突与回滚 | 保留用户的同名内容；回滚只撤销受管链接。独立安装的 `rollback` 需要上一版 |
+
 pi 可管理一份真实技能目录，再把它链接到各 CLI 的技能发现目录。
 独立安装仍可使用，但不会随 pi 更新。
 

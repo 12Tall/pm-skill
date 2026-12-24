@@ -19,6 +19,7 @@ import {
 import { HOST_NAMES, hostPaths, samePath } from '../src/global-hosts.js';
 
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const PMP_HOSTS = new Set(['codex', 'claude-code', 'agents']);
 
 class CliError extends Error {
   constructor(code, message) {
@@ -160,7 +161,114 @@ async function sourceInfo() {
   const script = await realpath(fileURLToPath(import.meta.url));
   const root = path.dirname(path.dirname(script));
   const manifest = await validateSkill(root, 'INVALID_SOURCE');
-  return { root, version: manifest.version };
+  const pmpRoot = path.join(root, 'hosts', 'pmp');
+  const pmpSkill = path.join(pmpRoot, 'SKILL.md');
+  const pmpStat = await lstat(pmpRoot).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (pmpStat !== null) {
+    const skillStat = await lstat(pmpSkill).catch(() => null);
+    if (!pmpStat.isDirectory() || pmpStat.isSymbolicLink()
+        || !skillStat?.isFile() || skillStat.isSymbolicLink()) {
+      fail('INVALID_SOURCE', `${pmpRoot} 不是有效的静态 pmp 技能目录`);
+    }
+  }
+  return { root, version: manifest.version, pmpRoot: pmpStat === null ? null : pmpRoot };
+}
+
+function pmpPaths(host, paths, pmpRoot) {
+  if (!pmpRoot || !PMP_HOSTS.has(host)) return null;
+  return {
+    source: pmpRoot,
+    target: path.join(paths.skillsDirectory, 'pmp'),
+    record: `${paths.record}.pmp`,
+  };
+}
+
+async function readPmpRecord(pmp) {
+  const stat = await lstat(pmp.record).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (stat === null) return null;
+  if (!stat.isFile() || stat.isSymbolicLink()) fail('INVALID_STATE', `pmp 管理记录不是普通文件：${pmp.record}`);
+  const record = await loadJson(pmp.record, 'INVALID_STATE');
+  if (record?.format !== 1 || !samePath(record.source ?? '', pmp.source)
+      || !samePath(record.target ?? '', pmp.target)) {
+    fail('INVALID_STATE', `无效的 pmp 管理记录：${pmp.record}`);
+  }
+  return record;
+}
+
+async function pmpLinkState(pmp) {
+  const stat = await lstat(pmp.target).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (stat === null) return 'missing';
+  if (!stat.isSymbolicLink()) return 'conflict';
+  const raw = await readlink(pmp.target);
+  return samePath(path.resolve(path.dirname(pmp.target), raw), pmp.source) ? 'linked' : 'conflict';
+}
+
+async function validatePmp(pmp) {
+  if (!pmp) return { managed: false, manual: false };
+  const [record, state] = await Promise.all([readPmpRecord(pmp), pmpLinkState(pmp)]);
+  if (record) {
+    if (state !== 'linked') fail('PMP_TARGET_CHANGED', `受管 pmp 链接已被修改：${pmp.target}`);
+    return { managed: true, manual: false };
+  }
+  if (state === 'missing') return { managed: false, manual: false };
+  if (state === 'linked') return { managed: false, manual: true };
+  fail('PMP_TARGET_CONFLICT', `pmp 目标已存在且不是所需链接：${pmp.target}`);
+}
+
+async function createPmpLink(pmp) {
+  if (!pmp) return false;
+  const state = await validatePmp(pmp);
+  if (state.managed || state.manual) return false;
+  const directory = path.dirname(pmp.target);
+  await mkdir(directory, { recursive: true });
+  await rejectLinkedParents(path.resolve(homedir()), directory);
+  await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    await writeRecord({ record: pmp.record }, {
+      format: 1,
+      source: pmp.source,
+      target: pmp.target,
+    });
+  } catch (error) {
+    await unlink(pmp.target).catch(() => {});
+    throw error;
+  }
+  return true;
+}
+
+async function removePmpLink(pmp) {
+  if (!pmp) return null;
+  const state = await validatePmp(pmp);
+  if (!state.managed) return null;
+  const record = await readPmpRecord(pmp);
+  await unlink(pmp.target);
+  try {
+    await unlink(pmp.record);
+  } catch (error) {
+    await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
+    throw error;
+  }
+  return record;
+}
+
+async function restorePmpLink(pmp, record) {
+  if (!pmp || !record) return;
+  await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir');
+  try {
+    await writeRecord({ record: pmp.record }, record);
+  } catch (error) {
+    await unlink(pmp.target).catch(() => {});
+    throw error;
+  }
 }
 
 async function rejectLinkedParents(home, parent) {
@@ -419,6 +527,11 @@ async function main() {
     if (isInside(source.root, paths.target) || isInside(paths.target, source.root)) {
       fail('SOURCE_TARGET_CONFLICT', `源与目标不能互相包含：${source.root} / ${paths.target}`);
     }
+    const pmp = pmpPaths(host, paths, source.pmpRoot);
+    if (pmp) {
+      if (!isInside(home, pmp.target)) fail('OUTSIDE_HOME', `pmp 目标越出用户主目录：${pmp.target}`);
+      await rejectLinkedParents(home, path.dirname(pmp.target));
+    }
   }
 
   if (options.command === 'doctor') {
@@ -429,14 +542,23 @@ async function main() {
   }
 
   const paths = hostPaths(home, options.host);
+  const pmp = pmpPaths(options.host, paths, source.pmpRoot);
   const before = await describeHost(options.host, home, source.root);
   let action;
   if (options.command === 'install') {
     await validateInstall(paths, source.root, options.migrate);
-    action = before.status === 'linked' ? 'none' : (before.status === 'missing' ? 'link' : 'migrate-and-link');
+    const pmpState = await validatePmp(pmp);
+    action = before.status === 'linked'
+      ? (pmp && !pmpState.managed && !pmpState.manual ? 'register-pmp' : 'none')
+      : (before.status === 'missing' ? 'link' : 'migrate-and-link');
   } else {
-    await validateRollback(options.host, paths, source.root);
-    action = 'rollback';
+    const pmpState = await validatePmp(pmp);
+    if (before.status === 'linked' && pmpState.managed && !await readRecord(paths)) {
+      action = 'rollback-pmp';
+    } else {
+      await validateRollback(options.host, paths, source.root);
+      action = 'rollback';
+    }
   }
   if (options.write && action !== 'none') {
     // 同一宿主的安装与回滚互斥；取得锁后复核，不能以预览时的状态覆盖现有对象。
@@ -446,8 +568,39 @@ async function main() {
     await mkdir(lock);
     try {
       await rejectLinkedParents(home, paths.skillsDirectory);
-      if (action === 'rollback') await rollbackManaged(options.host, paths, source.root);
-      else await createManagedLink(options.host, paths, source.root, options.migrate);
+      if (action === 'rollback-pmp') {
+        if (await readRecord(paths) || (await targetState(paths.target, source.root)).status !== 'linked') {
+          fail('TARGET_CHANGED', '手工主链接状态已变化，保留现场');
+        }
+        await removePmpLink(pmp);
+      } else if (action === 'rollback') {
+        const pmpRecord = await removePmpLink(pmp);
+        try {
+          await rollbackManaged(options.host, paths, source.root);
+        } catch (error) {
+          try {
+            await restorePmpLink(pmp, pmpRecord);
+          } catch (restoreError) {
+            fail('ROLLBACK_INCOMPLETE', `${error.message}；pmp 链接恢复失败：${restoreError.message}`);
+          }
+          throw error;
+        }
+      } else {
+        const pmpCreated = await createPmpLink(pmp);
+        try {
+          await createManagedLink(options.host, paths, source.root, options.migrate);
+        } catch (error) {
+          if (pmpCreated) {
+            try {
+              await unlink(pmp.record);
+              await unlink(pmp.target);
+            } catch (cleanupError) {
+              fail('INSTALL_INCOMPLETE', `${error.message}；pmp 链接清理失败：${cleanupError.message}`);
+            }
+          }
+          throw error;
+        }
+      }
     } finally {
       await rmdir(lock);
     }

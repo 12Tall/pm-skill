@@ -32,8 +32,10 @@ const hostTargets = {
 async function makeSkill(root, { name = 'pm-skill', version = '9.8.7' } = {}) {
   await mkdir(path.join(root, 'scripts'), { recursive: true });
   await mkdir(path.join(root, 'src'), { recursive: true });
+  await mkdir(path.join(root, 'hosts', 'pmp'), { recursive: true });
   await cp(implementation, path.join(root, 'scripts', 'global.js'));
   await cp(path.join(repoRoot, 'src', 'global-hosts.js'), path.join(root, 'src', 'global-hosts.js'));
+  await cp(path.join(repoRoot, 'hosts', 'pmp', 'SKILL.md'), path.join(root, 'hosts', 'pmp', 'SKILL.md'));
   await writeFile(path.join(root, 'package.json'), `${JSON.stringify({ name, version, type: 'module' }, null, 2)}\n`);
   await writeFile(path.join(root, 'SKILL.md'), '# 测试技能\n');
   await writeFile(path.join(root, 'src', 'project-cli.js'), 'export {};\n');
@@ -414,6 +416,10 @@ test('原有手工同源链接安装幂等，但 rollback 不得接管', async (
 
   assert.equal(hostResult(successJson(run(fx, ['install', '--host', 'agents', '--write'])), 'agents').status, 'linked');
   assert.equal(await realpath(target), await realpath(fx.source));
+  const pmp = path.join(path.dirname(target), "pmp");
+  assert.equal(await exists(pmp), true);
+  successJson(run(fx, ["rollback", "--host", "agents", "--write"]));
+  assert.equal(await exists(pmp), false);
   failureJson(run(fx, ['rollback', '--host', 'agents', '--write']));
   assert.equal(await realpath(target), await realpath(fx.source));
 });

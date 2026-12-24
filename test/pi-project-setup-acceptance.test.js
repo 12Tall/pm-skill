@@ -274,6 +274,7 @@ test("--write 合并三文件、修正旧版倒序区块、保留用户配置并
   mkdirSync(join(project, ".pi"));
   const skillAlias = join(ROOT, "src", "..", "SKILL.md");
   const extensionAlias = join(ROOT, "hosts", "pi", "..", "pi", "compaction-guard.js");
+  const pmpExtension = realpathSync(join(ROOT, "hosts/pi/pmp-extension.js"));
   writeJson(join(project, ".pi/settings.json"), {
     theme: "dark",
     skills: ["keep-skill", skillAlias],
@@ -293,9 +294,19 @@ test("--write 合并三文件、修正旧版倒序区块、保留用户配置并
   });
   const pi = fakePi(t, [model("openai", "model", 1000), model("new", "model", 2000)]);
 
+  const beforePreview = snapshot(project);
+  const preview = await setupProject({ project, pi, write: false });
+  assert.equal(preview.written, false);
+  assert.deepEqual(preview.files.piSettings.content.extensions, [
+    "keep-extension",
+    realpathSync(join(ROOT, "hosts/pi/compaction-guard.js")),
+    pmpExtension,
+  ]);
+  assert.deepEqual(snapshot(project), beforePreview);
+
   const first = await setupProject({ project, pi, write: true });
   assert.equal(first.written, true);
-  assert.deepEqual(first.commands, ["/pm-restore", "/pm-checkpoint"]);
+  assert.deepEqual(first.commands, ["/pm-restore", "/pm-checkpoint", "/pmp"]);
   assert.ok(first.notices.some((notice) => notice.includes(".pi/")));
   assert.ok(first.notices.some((notice) => notice.includes("信任")));
   assert.ok(first.notices.some((notice) => notice.includes("/reload")));
@@ -314,6 +325,7 @@ test("--write 合并三文件、修正旧版倒序区块、保留用户配置并
   assert.deepEqual(settings.extensions, [
     "keep-extension",
     realpathSync(join(ROOT, "hosts/pi/compaction-guard.js")),
+    pmpExtension,
   ]);
   assert.equal(settings.compaction.enabled, true);
   assert.equal(settings.compaction.keepRecentTokens, 12_345);
@@ -359,6 +371,7 @@ test("全新 --skip-models 安全写入且不调用 pi、不伪造 modelOverride
   assert.equal(Object.hasOwn(settings.compaction, "modelOverrides"), false);
   assert.ok(settings.skills.includes(realpathSync(join(ROOT, "SKILL.md"))));
   assert.ok(settings.extensions.includes(realpathSync(join(ROOT, "hosts/pi/compaction-guard.js"))));
+  assert.ok(settings.extensions.includes(realpathSync(join(ROOT, "hosts/pi/pmp-extension.js"))));
   assert.equal(typeof JSON.parse(readFileSync(join(project, ".pi/mcp.json"), "utf8"))
     .mcpServers["pm-skill"], "object");
   assertPosixMode(statSync(join(project, ".pi")).mode, 0o700);

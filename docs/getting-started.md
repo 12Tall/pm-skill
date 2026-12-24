@@ -68,13 +68,14 @@ node "$SKILL_HOME/src/cli.js" --help
 | --- | --- | --- |
 | 通用接入 | `project-setup-cli.js setup`预览规则区块与标准`mcpConfig` | 默认不写；写入须明确同意 |
 | pi | 通用入口转调pi适配，维护技能、扩展、MCP与70%设置 | 保留原字段和用户内容 |
+| Codex | 登记项目级 `$pmp` | 不安装压缩守卫 |
 | Claude Code / Antigravity | 通用入口合并规则区块与项目钩子 | Windows只返回钩子不支持，不影响规则预览 |
 | 每次直接带上全文 | pi启动入口用下方`--append-system-prompt`方式 | 不依赖模型选择技能；每次占用正文上下文 |
 
 ```sh
 SKILL_HOME=/opt/pm-skill
 PROJECT=/home/me/my-app
-# 通用预览，不写文件。按实际宿主选择generic、pi、claude-code或antigravity。
+# 通用预览，不写文件。按实际宿主选择generic、codex、pi、claude-code或antigravity。
 node "$SKILL_HOME/src/project-setup-cli.js" setup --project "$PROJECT" --host pi --skip-models
 # 核对规则区块、mcpConfig与宿主配置，取得明确同意后写入。
 node "$SKILL_HOME/src/project-setup-cli.js" setup --project "$PROJECT" --host pi --skip-models --write
@@ -84,8 +85,9 @@ node "$SKILL_HOME/src/project-setup-cli.js" setup --project "$PROJECT" --host pi
 | --- | --- | --- |
 | `generic` | `AGENTS.md` | 只返回标准`mcpConfig` |
 | `pi` | `AGENTS.md` | `.pi/settings.json`、`.pi/mcp.json`；可省略`--skip-models`查询窗口 |
-| `claude-code` | `CLAUDE.md` | `.claude/settings.local.json` |
-| `antigravity` | `AGENTS.md` | `.agents/hooks.json`；用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
+| `codex` | `AGENTS.md` | `.agents/skills/pmp/SKILL.md` |
+| `claude-code` | `CLAUDE.md` | `.claude/skills/pmp/SKILL.md`、`.claude/settings.local.json` |
+| `antigravity` | `AGENTS.md` | 与 Codex 共用 pmp，另有 `.agents/hooks.json`；用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
 
 配置含本机绝对路径，是否加入`.gitignore`由用户决定。
 

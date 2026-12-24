@@ -28,8 +28,9 @@ import { setupProject as setupPiProject } from "../hosts/pi/project-setup.js";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const SKILL_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const HOSTS = new Set(["generic", "pi", "claude-code", "antigravity"]);
+const HOSTS = new Set(["generic", "codex", "pi", "claude-code", "antigravity"]);
 const FILES = new Set(["AGENTS.md", "CLAUDE.md"]);
+const PMP_SKILL_HOSTS = new Set(["codex", "claude-code", "antigravity"]);
 const SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
 
 function failure(code, message) {
@@ -58,7 +59,7 @@ function helpPayload() {
   return {
     usage: "node src/project-setup-cli.js <setup|checkpoint-latest> --project ROOT [options]",
     commands: {
-      setup: "setup --project ROOT [--host generic|pi|claude-code|antigravity] [--write] [--file AGENTS.md|CLAUDE.md] [--pi COMMAND] [--model PROVIDER/ID]... [--skip-models]",
+      setup: "setup --project ROOT [--host generic|codex|pi|claude-code|antigravity] [--write] [--file AGENTS.md|CLAUDE.md] [--pi COMMAND] [--model PROVIDER/ID]... [--skip-models]",
       "checkpoint-latest": "checkpoint-latest --project ROOT [--exclude SESSION_ID]",
     },
   };
@@ -340,7 +341,8 @@ async function ensureDirectory(path, label, expected) {
     try {
       await mkdir(path, { mode: 0o700 });
     } catch (error) {
-      if (error?.code !== "EEXIST") throw error;
+      if (error?.code === "EEXIST") throw conflict(`${label} changed before writing`);
+      throw error;
     }
   }
   const current = await lstatOrNull(path);
@@ -348,6 +350,21 @@ async function ensureDirectory(path, label, expected) {
     throw unsafe(`${label} must be a real directory`);
   }
   if (expected !== null && !sameStat(expected, current)) throw conflict(`${label} changed before writing`);
+}
+
+async function inspectDirectoryChain(project, segments, directories) {
+  let path = project;
+  for (let index = 0; index < segments.length; index += 1) {
+    path = join(path, segments[index]);
+    if (!directories.has(path)) {
+      directories.set(path, {
+        path,
+        label: segments.slice(0, index + 1).join("/"),
+        stat: await inspectDirectory(path, path),
+      });
+    }
+  }
+  return path;
 }
 
 function fileStatus(record, desired) {
@@ -490,7 +507,16 @@ async function commonPaths() {
     skillRoot,
     node: await realpath(process.execPath),
     mcpServer: await realpath(join(skillRoot, "src/mcp-server.js")),
+    pmpSkill: join(skillRoot, "hosts", "pmp", "SKILL.md"),
   };
+}
+
+async function pmpSkillBytes(paths, project) {
+  const template = await readRegular(paths.pmpSkill, "instructions", 0o644);
+  if (template.bytes === null) throw failure("INTERNAL_ERROR", "hosts/pmp/SKILL.md is missing");
+  if (project === paths.skillRoot) return template.bytes;
+  const suffix = `\n\n## 本项目的 pm-skill 路径\n\n- pm-skill：${JSON.stringify(join(paths.skillRoot, "SKILL.md"))}\n`;
+  return Buffer.concat([template.bytes, Buffer.from(suffix)]);
 }
 
 function standardMcpConfig(paths) {
@@ -502,50 +528,78 @@ function standardMcpConfig(paths) {
 }
 
 async function setupNonPi({ project, host, file, write }, paths) {
+  const directories = new Map();
   const instructionsPath = join(project, file);
   const instructionRecord = await readRegular(instructionsPath, "instructions", 0o644);
   const instructionPlan = mergeInstructions(instructionRecord.bytes ?? Buffer.alloc(0), file);
-  const plans = [{ path: instructionsPath, record: instructionRecord, desired: instructionPlan.desired }];
+  const plans = [{ path: instructionsPath, record: instructionRecord, desired: instructionPlan.desired, directories: [] }];
+  let pmpSkill = { status: "not-applicable" };
   let hooks = { status: "not-applicable" };
-  let hookDirectory = null;
-  let hookDirectoryStat = null;
 
-  if (host !== "generic" && process.platform === "win32") {
+  if (PMP_SKILL_HOSTS.has(host)) {
+    const rootName = host === "claude-code" ? ".claude" : ".agents";
+    const oldCommand = host === "claude-code"
+      ? join(await inspectDirectoryChain(project, [rootName, "commands"], directories), "pmp.md")
+      : null;
+    const hasCommand = oldCommand && await lstatOrNull(oldCommand);
+    if (hasCommand && (project !== paths.skillRoot || !hasCommand.isFile())) {
+      throw conflict(`${oldCommand} already defines /pmp`);
+    }
+    const skillDirectories = [
+      await inspectDirectoryChain(project, [rootName], directories),
+      await inspectDirectoryChain(project, [rootName, "skills"], directories),
+      await inspectDirectoryChain(project, [rootName, "skills", "pmp"], directories),
+    ];
+    const skillPath = hasCommand ? oldCommand : join(skillDirectories.at(-1), "SKILL.md");
+    const record = await readRegular(skillPath, "instructions", 0o644);
+    const desired = hasCommand ? record.bytes : await pmpSkillBytes(paths, project);
+    if (record.bytes !== null && !record.bytes.equals(desired)) {
+      throw conflict(`${skillPath} already contains a different pmp skill`);
+    }
+    plans.push({ path: skillPath, record, desired, directories: skillDirectories });
+    pmpSkill = { path: skillPath, status: fileStatus(record, desired), written: false };
+  }
+
+  if ((host === "claude-code" || host === "antigravity") && process.platform === "win32") {
     hooks = { status: "unsupported", reason: "UNSUPPORTED_PLATFORM" };
   } else if (host === "claude-code") {
-    hookDirectory = join(project, ".claude");
-    hookDirectoryStat = await inspectDirectory(hookDirectory, ".claude");
+    const hookDirectory = await inspectDirectoryChain(project, [".claude"], directories);
     const hookPath = join(hookDirectory, "settings.local.json");
     const record = await readRegular(hookPath, "json", 0o600);
     const current = parseJson(record, ".claude/settings.local.json");
     const desiredValue = mergeClaudeSettings(current, generatedHooks(host, project));
     const desired = jsonBytes(desiredValue);
-    plans.push({ path: hookPath, record, desired, inHookDirectory: true });
+    plans.push({ path: hookPath, record, desired, directories: [hookDirectory] });
     hooks = { path: hookPath, status: fileStatus(record, desired), written: false, content: desiredValue };
   } else if (host === "antigravity") {
-    hookDirectory = join(project, ".agents");
-    hookDirectoryStat = await inspectDirectory(hookDirectory, ".agents");
+    const hookDirectory = await inspectDirectoryChain(project, [".agents"], directories);
     const hookPath = join(hookDirectory, "hooks.json");
     const record = await readRegular(hookPath, "json", 0o600);
     const current = parseJson(record, ".agents/hooks.json");
     const desiredValue = mergeAntigravityHooks(current, generatedHooks(host, project));
     const desired = jsonBytes(desiredValue);
-    plans.push({ path: hookPath, record, desired, inHookDirectory: true });
+    plans.push({ path: hookPath, record, desired, directories: [hookDirectory] });
     hooks = { path: hookPath, status: fileStatus(record, desired), written: false, content: desiredValue };
   }
 
   let written = false;
   const writtenPaths = new Set();
   if (write) {
-    const needsDirectory = plans.some((plan) => plan.inHookDirectory && !plan.record.bytes?.equals(plan.desired));
-    if (needsDirectory) await ensureDirectory(hookDirectory, host === "claude-code" ? ".claude" : ".agents", hookDirectoryStat);
-    for (const plan of plans) {
-      if (plan.record.bytes?.equals(plan.desired)) continue;
+    const changedPlans = plans.filter((plan) => !plan.record.bytes?.equals(plan.desired));
+    for (const plan of changedPlans) await assertUnchanged(plan.path, plan.record);
+    const neededDirectories = new Set(changedPlans.flatMap((plan) => plan.directories));
+    for (const directory of directories.values()) {
+      if (neededDirectories.has(directory.path)) {
+        await ensureDirectory(directory.path, directory.label, directory.stat);
+      }
+    }
+    for (const plan of changedPlans) {
       await atomicWrite(plan.path, plan.desired, plan.record);
       written = true;
       writtenPaths.add(plan.path);
     }
   }
+  if (pmpSkill.path) pmpSkill.written = writtenPaths.has(pmpSkill.path);
   if (hooks.path) hooks.written = writtenPaths.has(hooks.path);
 
   const notices = host === "antigravity"
@@ -565,6 +619,7 @@ async function setupNonPi({ project, host, file, write }, paths) {
         bootstrapStatus: instructionPlan.bootstrapBefore.status,
         mandatoryStatus: instructionPlan.mandatoryBefore.status,
       },
+      pmpSkill,
     },
     mcpConfig: standardMcpConfig(paths),
     hooks,
@@ -591,7 +646,7 @@ export async function latestCheckpoint(options = {}) {
 export async function setupProject(options = {}) {
   const project = await projectDirectory(options.project);
   const host = options.host ?? "generic";
-  if (!HOSTS.has(host)) throw invalid("host must be generic, pi, claude-code, or antigravity");
+  if (!HOSTS.has(host)) throw invalid("host must be generic, codex, pi, claude-code, or antigravity");
   const file = options.file ?? (host === "claude-code" ? "CLAUDE.md" : "AGENTS.md");
   if (!FILES.has(file)) throw invalid("file must be AGENTS.md or CLAUDE.md");
   if (host === "pi" && file === "CLAUDE.md") throw invalid("pi requires AGENTS.md");

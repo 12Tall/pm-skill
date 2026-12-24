@@ -44,7 +44,7 @@ test("帮助与参数错误使用单行JSON合同", () => {
   assert.deepEqual(JSON.parse(help.stdout), {
     usage: "node src/project-setup-cli.js <setup|checkpoint-latest> --project ROOT [options]",
     commands: {
-      setup: "setup --project ROOT [--host generic|pi|claude-code|antigravity] [--write] [--file AGENTS.md|CLAUDE.md] [--pi COMMAND] [--model PROVIDER/ID]... [--skip-models]",
+      setup: "setup --project ROOT [--host generic|codex|pi|claude-code|antigravity] [--write] [--file AGENTS.md|CLAUDE.md] [--pi COMMAND] [--model PROVIDER/ID]... [--skip-models]",
       "checkpoint-latest": "checkpoint-latest --project ROOT [--exclude SESSION_ID]",
     },
   });

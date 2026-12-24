@@ -488,6 +488,7 @@ export async function setupProject(options = {}) {
   const skillRoot = await realpath(SKILL_ROOT);
   const canonicalSkill = await realpath(join(skillRoot, "SKILL.md"));
   const canonicalExtension = await realpath(join(skillRoot, "hosts/pi/compaction-guard.js"));
+  const canonicalPmpExtension = await realpath(join(skillRoot, "hosts/pi/pmp-extension.js"));
   const canonicalMcpServerPath = await realpath(join(skillRoot, "src/mcp-server.js"));
   const canonicalNodePath = await realpath(process.execPath);
   const agentsPath = join(project, "AGENTS.md");
@@ -516,7 +517,13 @@ export async function setupProject(options = {}) {
   }
 
   const skills = await ensurePathEntry(settings.skills ?? [], canonicalSkill, project);
-  const extensions = await ensurePathEntry(settings.extensions ?? [], canonicalExtension, project);
+  let extensions = await ensurePathEntry(settings.extensions ?? [], canonicalExtension, piDirectory);
+  const projectPmpExtension = project === skillRoot
+    ? await lstatOrNull(join(piDirectory, "extensions/pmp.js"))
+    : null;
+  if (!projectPmpExtension?.isFile()) {
+    extensions = await ensurePathEntry(extensions, canonicalPmpExtension, piDirectory);
+  }
   const currentCompaction = settings.compaction ?? {};
   const currentOverrides = currentCompaction.modelOverrides ?? {};
   const modelOverrides = { ...currentOverrides };
@@ -616,7 +623,7 @@ export async function setupProject(options = {}) {
           count: modelPayload.models.length,
           needsWindow: modelPayload.needsWindow,
         },
-    commands: ["/pm-restore", "/pm-checkpoint"],
+    commands: ["/pm-restore", "/pm-checkpoint", "/pmp"],
     notices: [
       ".pi/ 含本机绝对路径，请决定是否加入 .gitignore。",
       "启动 pi 后请信任项目；已打开的 session 使用 /reload。",

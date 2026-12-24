@@ -10,10 +10,12 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readlinkSync,
   readdirSync,
   realpathSync,
   renameSync,
   rmdirSync,
+  symlinkSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
@@ -27,6 +29,7 @@ import {
   sep,
   win32,
 } from "node:path";
+import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { gitEnvironment } from "../src/repo-snapshot.js";
 
@@ -60,6 +63,8 @@ const KNOWN_CODES = new Set([
   "MODIFIED",
   "NO_PREVIOUS",
   "BUSY",
+  "PMP_TARGET_CONFLICT",
+  "PMP_TARGET_CHANGED",
   "INTERNAL_ERROR",
 ]);
 const SCRIPT_REPOSITORY = fileURLToPath(new URL("..", import.meta.url));
@@ -556,6 +561,170 @@ function prepareTarget(value, sourceRoot, command) {
     }
   }
   return { target, parent, previous, lock, sourceRoot };
+}
+
+function samePath(left, right) {
+  const resolvedLeft = resolve(left);
+  const resolvedRight = resolve(right);
+  return process.platform === "win32"
+    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
+    : resolvedLeft === resolvedRight;
+}
+
+function standardPmpContext(context) {
+  let home;
+  try {
+    home = realpathSync(resolve(homedir()));
+  } catch {
+    return null;
+  }
+  const targets = [
+    [".codex", "skills", "pm-skill"],
+    [".claude", "skills", "pm-skill"],
+    [".agents", "skills", "pm-skill"],
+    [".gemini", "config", "skills", "pm-skill"],
+  ].map((parts) => resolve(home, ...parts));
+  if (!targets.some((target) => samePath(target, context.target))) return null;
+  return {
+    source: join(context.target, "hosts", "pmp"),
+    target: join(context.parent, "pmp"),
+    record: `${context.target}.pmp.json`,
+  };
+}
+
+function installationHasPmp(value) {
+  const files = Array.isArray(value) ? value : value?.manifest?.files;
+  return Array.isArray(files)
+    && files.some((file) => file.path === "hosts/pmp/SKILL.md");
+}
+
+function readPmpRecord(pmp) {
+  const stat = lstatOrNull(pmp.record);
+  if (stat === null) return null;
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw codedError("PMP_TARGET_CHANGED", `pmp record is not a regular file at ${pmp.record}`);
+  }
+  let value;
+  try {
+    value = JSON.parse(readFileSync(pmp.record, "utf8"));
+  } catch {
+    throw codedError("PMP_TARGET_CHANGED", `pmp record is invalid at ${pmp.record}`);
+  }
+  if (
+    !exactKeys(value, ["contract", "version", "source", "target"]) ||
+    value.contract !== "pm.pmp-link" ||
+    value.version !== 1 ||
+    !samePath(value.source ?? "", pmp.source) ||
+    !samePath(value.target ?? "", pmp.target)
+  ) {
+    throw codedError("PMP_TARGET_CHANGED", `pmp record is invalid at ${pmp.record}`);
+  }
+  return value;
+}
+
+function pmpLinkState(pmp) {
+  const stat = lstatOrNull(pmp.target);
+  if (stat === null) return "missing";
+  if (!stat.isSymbolicLink()) return "conflict";
+  let raw;
+  try {
+    raw = readlinkSync(pmp.target);
+  } catch {
+    return "conflict";
+  }
+  return samePath(resolve(dirname(pmp.target), raw), pmp.source)
+    ? "linked"
+    : "conflict";
+}
+
+function writePmpRecord(pmp, value) {
+  const descriptor = openSync(pmp.record, "wx", 0o600);
+  let owned;
+  try {
+    try {
+      owned = identity(fstatSync(descriptor));
+      const data = Buffer.from(JSON.stringify(value), "utf8");
+      let offset = 0;
+      while (offset < data.length) {
+        const written = writeSync(descriptor, data, offset, data.length - offset, null);
+        if (written <= 0) throw new Error("record write made no progress");
+        offset += written;
+      }
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch (error) {
+    const current = owned && lstatOrNull(pmp.record);
+    if (current?.isFile() && sameIdentity(current, owned)) unlinkSync(pmp.record);
+    throw error;
+  }
+}
+
+function preparePmpTransition(context, currentHasPmp, nextHasPmp) {
+  const pmp = standardPmpContext(context);
+  if (pmp === null) return null;
+  const record = readPmpRecord(pmp);
+  const state = pmpLinkState(pmp);
+  if (record !== null && state !== "linked") {
+    throw codedError("PMP_TARGET_CHANGED", `managed pmp link changed at ${pmp.target}`);
+  }
+  const managed = record !== null;
+  const manual = record === null && state === "linked";
+  if (nextHasPmp && !managed && !manual && state !== "missing") {
+    throw codedError("PMP_TARGET_CONFLICT", `pmp target already exists at ${pmp.target}`);
+  }
+  return { pmp, currentHasPmp, nextHasPmp, managed, manual, state, change: null };
+}
+
+function beginPmpTransition(transition) {
+  if (transition === null || transition.manual) return;
+  const { pmp } = transition;
+  if (transition.nextHasPmp && !transition.managed) {
+    symlinkSync(pmp.source, pmp.target, process.platform === "win32" ? "junction" : "dir");
+    try {
+      writePmpRecord(pmp, {
+        contract: "pm.pmp-link",
+        version: 1,
+        source: pmp.source,
+        target: pmp.target,
+      });
+    } catch (error) {
+      unlinkSync(pmp.target);
+      throw error;
+    }
+    transition.change = "created";
+  } else if (!transition.nextHasPmp && transition.managed) {
+    const record = readPmpRecord(pmp);
+    unlinkSync(pmp.target);
+    try {
+      unlinkSync(pmp.record);
+    } catch (error) {
+      symlinkSync(pmp.source, pmp.target, process.platform === "win32" ? "junction" : "dir");
+      throw error;
+    }
+    transition.record = record;
+    transition.change = "removed";
+  }
+}
+
+function revertPmpTransition(transition) {
+  if (transition?.change === "created") {
+    if (readPmpRecord(transition.pmp) !== null) unlinkSync(transition.pmp.record);
+    if (pmpLinkState(transition.pmp) === "linked") unlinkSync(transition.pmp.target);
+  } else if (transition?.change === "removed") {
+    symlinkSync(
+      transition.pmp.source,
+      transition.pmp.target,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    try {
+      writePmpRecord(transition.pmp, transition.record);
+    } catch (error) {
+      unlinkSync(transition.pmp.target);
+      throw error;
+    }
+  }
 }
 
 function identity(stat) {
@@ -1353,16 +1522,27 @@ function installCommand(context, sourceRoot, commit) {
   }
 
   const entries = readSourceTree(sourceRoot, commit);
-  const built = buildInstallation(context, sourceRoot, commit, entries);
+  const transition = preparePmpTransition(context, false, installationHasPmp(entries));
+  beginPmpTransition(transition);
+  let built = null;
   try {
+    built = buildInstallation(context, sourceRoot, commit, entries);
     moveToAbsent(
       built.tree.root,
       context.target,
       "TARGET_EXISTS",
       "install target already exists",
     );
-  } catch (error) {
-    throw cleanupOwnedAfterFailure(built.tree, error);
+  } catch (rawError) {
+    let error = built === null
+      ? normalizeError(rawError)
+      : cleanupOwnedAfterFailure(built.tree, rawError);
+    try {
+      revertPmpTransition(transition);
+    } catch (revertError) {
+      error = annotateError(error, normalizeError(revertError).message);
+    }
+    throw error;
   }
   return {
     dir: context.target,
@@ -1389,6 +1569,12 @@ function updateRestored(context, currentCommit, oldPreviousCommit, oldTemporary)
 function updateCommand(context, sourceRoot, commit) {
   const current = requireInstalled(context.target);
   if (current.public.commit === commit) {
+    const transition = preparePmpTransition(
+      context,
+      installationHasPmp(current),
+      installationHasPmp(current),
+    );
+    beginPmpTransition(transition);
     return {
       dir: context.target,
       commit,
@@ -1402,12 +1588,27 @@ function updateCommand(context, sourceRoot, commit) {
   if (previousStat !== null) oldPrevious = requireInstalled(context.previous);
 
   const entries = readSourceTree(sourceRoot, commit);
-  const built = buildInstallation(context, sourceRoot, commit, entries);
+  const transition = preparePmpTransition(
+    context,
+    installationHasPmp(current),
+    installationHasPmp(entries),
+  );
+  beginPmpTransition(transition);
+  let built = null;
   let oldTemporaryTree;
   try {
+    built = buildInstallation(context, sourceRoot, commit, entries);
     oldTemporaryTree = createTemporaryTree(context, "previous-tmp");
-  } catch (error) {
-    throw cleanupOwnedAfterFailure(built.tree, error);
+  } catch (rawError) {
+    let error = built === null
+      ? normalizeError(rawError)
+      : cleanupOwnedAfterFailure(built.tree, rawError);
+    try {
+      revertPmpTransition(transition);
+    } catch (revertError) {
+      error = annotateError(error, normalizeError(revertError).message);
+    }
+    throw error;
   }
   const oldTemporary = oldTemporaryTree.root;
   let oldTemporaryReserved = true;
@@ -1545,6 +1746,11 @@ function updateCommand(context, sourceRoot, commit) {
       );
     if (restored) {
       error = cleanupOwnedAfterFailure(built.tree, error);
+      try {
+        revertPmpTransition(transition);
+      } catch (revertError) {
+        error = annotateError(error, normalizeError(revertError).message);
+      }
     } else {
       error = annotateError(
         error,
@@ -1574,7 +1780,23 @@ function rollbackCommand(context) {
     throw codedError("NO_PREVIOUS", "no previous installation exists");
   }
   const previous = requireInstalled(context.previous);
-  const temporaryTree = createTemporaryTree(context, "rollback-tmp");
+  const transition = preparePmpTransition(
+    context,
+    installationHasPmp(current),
+    installationHasPmp(previous),
+  );
+  beginPmpTransition(transition);
+  let temporaryTree;
+  try {
+    temporaryTree = createTemporaryTree(context, "rollback-tmp");
+  } catch (error) {
+    try {
+      revertPmpTransition(transition);
+    } catch (revertError) {
+      throw annotateError(error, normalizeError(revertError).message);
+    }
+    throw error;
+  }
   const temporary = temporaryTree.root;
   let temporaryReserved = true;
   let currentAtTemporary = false;
@@ -1671,6 +1893,12 @@ function rollbackCommand(context) {
         error,
         `recovery incomplete: ${pathLocations(context, [["temporary", temporary]])}`,
       );
+    } else {
+      try {
+        revertPmpTransition(transition);
+      } catch (revertError) {
+        error = annotateError(error, normalizeError(revertError).message);
+      }
     }
     throw error;
   }

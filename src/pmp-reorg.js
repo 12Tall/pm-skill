@@ -61,9 +61,9 @@ export function buildReorgPrompt(projectRoot, proposal) {
         changes: [
           {
             op: "node.add",
-            id: "NODE-ID",
+            id: `N-${proposal.inputId}`,
             title: "中文节点标题",
-            parentId: "ROOT-ID",
+            inputId: proposal.inputId,
           },
         ],
       },
@@ -74,6 +74,7 @@ export function buildReorgPrompt(projectRoot, proposal) {
     "1. changes 仅可使用 node.add、node.update、fact.set、question.add、question.answer、dependency.add、dependency.remove。",
     "2. 若新需求与进行中（in_progress）或已计划（planned）节点目标冲突，hasConflict 设为 true，并在 changes 中给出整改方案（例如调整/取消/拆分冲突节点）。",
     "3. 若无需修改计划树，changes 可为空数组 []。",
+    "4. 根节点省略 parentId，子节点的 parentId 必须引用现有或本批已创建的节点。新增节点用本次原话 inputId，节点 ID 不得重复。",
   ].join("\n");
 }
 
