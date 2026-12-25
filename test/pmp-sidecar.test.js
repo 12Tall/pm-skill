@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -22,7 +23,9 @@ const SUBMIT_CLI = join(ROOT, "src/pmp-submit.js");
 
 function temporary(t, prefix = "pmp-sidecar-") {
   const path = mkdtempSync(join(tmpdir(), prefix));
-  t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
+  // 后台整理进程以项目目录为 cwd，退出前 Windows 删目录报 EBUSY。
+  // Node 22 的 rmSync 首次 rmdir 遇 EBUSY 不重试，异步 rm 才按 maxRetries 等待。
+  t.after(() => rm(path, { recursive: true, force: true, maxRetries: 10 }));
   return path;
 }
 
