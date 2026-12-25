@@ -162,25 +162,41 @@ async function sourceInfo() {
   const root = path.dirname(path.dirname(script));
   const manifest = await validateSkill(root, 'INVALID_SOURCE');
   const pmpRoot = path.join(root, 'hosts', 'pmp');
-  const pmpSkill = path.join(pmpRoot, 'SKILL.md');
+  const claudePmpRoot = path.join(root, 'hosts', 'claude-code', 'pmp');
   const pmpStat = await lstat(pmpRoot).catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
   });
   if (pmpStat !== null) {
-    const skillStat = await lstat(pmpSkill).catch(() => null);
+    const skillStat = await lstat(path.join(pmpRoot, 'SKILL.md')).catch(() => null);
     if (!pmpStat.isDirectory() || pmpStat.isSymbolicLink()
         || !skillStat?.isFile() || skillStat.isSymbolicLink()) {
       fail('INVALID_SOURCE', `${pmpRoot} 不是有效的静态 pmp 技能目录`);
     }
   }
-  return { root, version: manifest.version, pmpRoot: pmpStat === null ? null : pmpRoot };
+  const claudePmpStat = await lstat(claudePmpRoot).catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (claudePmpStat !== null && (!claudePmpStat.isDirectory() || claudePmpStat.isSymbolicLink())) {
+    fail('INVALID_SOURCE', `${claudePmpRoot} 不是有效的 Claude Code pmp mod`);
+  }
+  return {
+    root,
+    version: manifest.version,
+    pmpRoot: pmpStat === null ? null : pmpRoot,
+    claudePmpRoot: claudePmpStat === null ? null : claudePmpRoot,
+  };
 }
 
-function pmpPaths(host, paths, pmpRoot) {
-  if (!pmpRoot || !PMP_HOSTS.has(host)) return null;
+function pmpPaths(host, paths, source) {
+  const desired = host === 'claude-code' && source.claudePmpRoot
+    ? source.claudePmpRoot
+    : source.pmpRoot;
+  if (!desired || !PMP_HOSTS.has(host)) return null;
   return {
-    source: pmpRoot,
+    source: desired,
+    legacySource: host === 'claude-code' ? source.pmpRoot : null,
     target: path.join(paths.skillsDirectory, 'pmp'),
     record: `${paths.record}.pmp`,
   };
@@ -194,8 +210,9 @@ async function readPmpRecord(pmp) {
   if (stat === null) return null;
   if (!stat.isFile() || stat.isSymbolicLink()) fail('INVALID_STATE', `pmp 管理记录不是普通文件：${pmp.record}`);
   const record = await loadJson(pmp.record, 'INVALID_STATE');
-  if (record?.format !== 1 || !samePath(record.source ?? '', pmp.source)
-      || !samePath(record.target ?? '', pmp.target)) {
+  const validSource = samePath(record?.source ?? '', pmp.source)
+    || (pmp.legacySource && samePath(record?.source ?? '', pmp.legacySource));
+  if (record?.format !== 1 || !validSource || !samePath(record.target ?? '', pmp.target)) {
     fail('INVALID_STATE', `无效的 pmp 管理记录：${pmp.record}`);
   }
   return record;
@@ -209,25 +226,52 @@ async function pmpLinkState(pmp) {
   if (stat === null) return 'missing';
   if (!stat.isSymbolicLink()) return 'conflict';
   const raw = await readlink(pmp.target);
-  return samePath(path.resolve(path.dirname(pmp.target), raw), pmp.source) ? 'linked' : 'conflict';
+  const resolved = path.resolve(path.dirname(pmp.target), raw);
+  if (samePath(resolved, pmp.source)) return 'linked';
+  if (pmp.legacySource && samePath(resolved, pmp.legacySource)) return 'legacy';
+  return 'conflict';
 }
 
 async function validatePmp(pmp) {
   if (!pmp) return { managed: false, manual: false };
   const [record, state] = await Promise.all([readPmpRecord(pmp), pmpLinkState(pmp)]);
   if (record) {
-    if (state !== 'linked') fail('PMP_TARGET_CHANGED', `受管 pmp 链接已被修改：${pmp.target}`);
-    return { managed: true, manual: false };
+    const expected = samePath(record.source, pmp.source) ? 'linked' : 'legacy';
+    if (state !== expected) fail('PMP_TARGET_CHANGED', `受管 pmp 链接已被修改：${pmp.target}`);
+    return { managed: true, manual: false, legacy: state === 'legacy' };
   }
-  if (state === 'missing') return { managed: false, manual: false };
-  if (state === 'linked') return { managed: false, manual: true };
+  if (state === 'missing') return { managed: false, manual: false, legacy: false };
+  if (state === 'legacy') {
+    fail('PMP_TARGET_CONFLICT', `手工 pmp 链接仍指向旧入口，未自动改动：${pmp.target}`);
+  }
+  if (state === 'linked') return { managed: false, manual: true, legacy: false };
   fail('PMP_TARGET_CONFLICT', `pmp 目标已存在且不是所需链接：${pmp.target}`);
 }
 
 async function createPmpLink(pmp) {
   if (!pmp) return false;
   const state = await validatePmp(pmp);
-  if (state.managed || state.manual) return false;
+  if (state.manual) return false;
+  if (state.managed && !state.legacy) return false;
+  if (state.managed && state.legacy) {
+    const previous = await readPmpRecord(pmp);
+    await unlink(pmp.target);
+    try {
+      await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir');
+      await unlink(pmp.record);
+      await writeRecord({ record: pmp.record }, {
+        format: 1,
+        source: pmp.source,
+        target: pmp.target,
+      });
+    } catch (error) {
+      await unlink(pmp.target).catch(() => {});
+      await symlink(previous.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
+      if (!await exists(pmp.record)) await writeRecord({ record: pmp.record }, previous).catch(() => {});
+      throw error;
+    }
+    return true;
+  }
   const directory = path.dirname(pmp.target);
   await mkdir(directory, { recursive: true });
   await rejectLinkedParents(path.resolve(homedir()), directory);
@@ -254,7 +298,7 @@ async function removePmpLink(pmp) {
   try {
     await unlink(pmp.record);
   } catch (error) {
-    await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
+    await symlink(record.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {});
     throw error;
   }
   return record;
@@ -262,7 +306,7 @@ async function removePmpLink(pmp) {
 
 async function restorePmpLink(pmp, record) {
   if (!pmp || !record) return;
-  await symlink(pmp.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir');
+  await symlink(record.source, pmp.target, process.platform === 'win32' ? 'junction' : 'dir');
   try {
     await writeRecord({ record: pmp.record }, record);
   } catch (error) {
@@ -527,7 +571,7 @@ async function main() {
     if (isInside(source.root, paths.target) || isInside(paths.target, source.root)) {
       fail('SOURCE_TARGET_CONFLICT', `源与目标不能互相包含：${source.root} / ${paths.target}`);
     }
-    const pmp = pmpPaths(host, paths, source.pmpRoot);
+    const pmp = pmpPaths(host, paths, source);
     if (pmp) {
       if (!isInside(home, pmp.target)) fail('OUTSIDE_HOME', `pmp 目标越出用户主目录：${pmp.target}`);
       await rejectLinkedParents(home, path.dirname(pmp.target));
@@ -542,14 +586,14 @@ async function main() {
   }
 
   const paths = hostPaths(home, options.host);
-  const pmp = pmpPaths(options.host, paths, source.pmpRoot);
+  const pmp = pmpPaths(options.host, paths, source);
   const before = await describeHost(options.host, home, source.root);
   let action;
   if (options.command === 'install') {
     await validateInstall(paths, source.root, options.migrate);
     const pmpState = await validatePmp(pmp);
     action = before.status === 'linked'
-      ? (pmp && !pmpState.managed && !pmpState.manual ? 'register-pmp' : 'none')
+      ? (pmp && ((!pmpState.managed && !pmpState.manual) || pmpState.legacy) ? 'register-pmp' : 'none')
       : (before.status === 'missing' ? 'link' : 'migrate-and-link');
   } else {
     const pmpState = await validatePmp(pmp);

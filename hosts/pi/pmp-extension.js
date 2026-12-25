@@ -21,7 +21,7 @@ export default function registerPmpExtension(pi) {
   });
 
   pi.registerCommand("pmp", {
-    description: "旁路记录需求并由独立模型后台梳理，任务结束后生效",
+    description: "旁路记录需求并由独立模型后台整理待办，完成后自动更新",
     handler: async (args, ctx) => {
       const text = typeof args === "string" ? args.trim() : "";
       if (text.length === 0) {
@@ -43,7 +43,7 @@ export default function registerPmpExtension(pi) {
         child.unref();
         report(
           ctx,
-          `已旁路录入 ${created.id}（原话 ${created.inputId}），独立模型正在后台梳理，当前任务结束后生效。`,
+          `已旁路录入 ${created.id}（原话 ${created.inputId}），后台整理待办，完成后自动更新。`,
           "info",
         );
       } catch (error) {

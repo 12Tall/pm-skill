@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync,
+  existsSync, mkdirSync, mkdtempSync, realpathSync,
   rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,15 +26,8 @@ function temporary(t, prefix = "pmp-pi-", base = tmpdir()) {
   return path;
 }
 
-function project(t, { entry = false, initialized = false, nearRepo = false } = {}) {
+function project(t, { initialized = false, nearRepo = false } = {}) {
   const path = temporary(t, nearRepo ? ".pmp-pi-project-" : "pmp-pi-project-", nearRepo ? dirname(ROOT) : tmpdir());
-  if (entry) {
-    for (const directory of [".pi/extensions", "hosts/pi"]) mkdirSync(join(path, directory), { recursive: true });
-    cpSync(join(ROOT, ".pi/extensions/pmp.js"), join(path, ".pi/extensions/pmp.js"));
-    cpSync(PMP_EXTENSION, join(path, "hosts/pi/pmp-extension.js"));
-    cpSync(join(ROOT, "src"), join(path, "src"), { recursive: true });
-    cpSync(join(ROOT, "package.json"), join(path, "package.json"));
-  }
   if (initialized) ProjectStore.initialize(path, { name: "合成测试", objective: "离线验证 /pmp" });
   return path;
 }
@@ -124,18 +117,6 @@ test("安装器保留误相对项目根的旧路径，并追加 pi 可解析的�
     expected.push(PMP_EXTENSION);
   }
   assert.deepEqual(preview.files.piSettings.content.extensions, expected);
-});
-
-test("仓库项目入口与安装器加载同一扩展", async () => {
-  const entry = await import("../.pi/extensions/pmp.js");
-  assert.equal(entry.default, registerPmpExtension);
-});
-
-test("真实 pi 在合成项目自动发现仓库 .pi/extensions/pmp.js 入口", { skip: PI_SKIP }, (t) => {
-  const root = project(t, { entry: true });
-  const command = pmpCommand(rpc(t, root, { type: "get_commands" }));
-  assert.ok(command, "真实 pi 未发现 /pmp；禁止继续发送命令以免落到模型");
-  assert.equal(realpathSync(command.sourceInfo.path), realpathSync(join(root, ".pi/extensions/pmp.js")));
 });
 
 test("安装项目由真实 pi 自动发现 /pmp，并离线旁路写入合成计划库", { skip: PI_SKIP }, async (t) => {

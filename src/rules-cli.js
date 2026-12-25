@@ -11,7 +11,6 @@ import {
   unlink,
 } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   MANDATORY_BEGIN,
@@ -27,6 +26,7 @@ import {
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
+import { isMainModule } from "./is-main.js";
 
 const COMMANDS = ["agents-block", "project-block"];
 const FILES = new Set(["AGENTS.md", "CLAUDE.md"]);
@@ -374,7 +374,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

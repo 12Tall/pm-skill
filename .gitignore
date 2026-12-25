@@ -23,4 +23,6 @@ dist/
 !.env.example
 .pi/sessions/
 .pi/auth.json
+.codex/hooks.json
+.agents/plugins/
 .DS_Store

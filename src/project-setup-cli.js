@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import {
   lstat,
@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   inspectBootstrapBlock,
@@ -24,7 +25,13 @@ import {
   renderMandatoryBlock,
 } from "./mandatory-rules.js";
 import { latestSessionCheckpoint } from "./session-checkpoint.js";
+import {
+  isPmpSubmitArgs,
+  mergeCodexHooks,
+  pmpSubmitCommand,
+} from "./pmp-hosts.js";
 import { setupProject as setupPiProject } from "../hosts/pi/project-setup.js";
+import { isMainModule } from "./is-main.js";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const SKILL_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -32,6 +39,7 @@ const HOSTS = new Set(["generic", "codex", "pi", "claude-code", "antigravity"]);
 const FILES = new Set(["AGENTS.md", "CLAUDE.md"]);
 const PMP_SKILL_HOSTS = new Set(["codex", "claude-code", "antigravity"]);
 const SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
+const LEGACY_PMP_SKILL_SHA256 = "e4cd5e9b8875715164a0249f18ec39772f9ebfd58f7738f08c09b8a28ddc53cd";
 
 function failure(code, message) {
   const error = new Error(message);
@@ -507,7 +515,9 @@ async function commonPaths() {
     skillRoot,
     node: await realpath(process.execPath),
     mcpServer: await realpath(join(skillRoot, "src/mcp-server.js")),
+    pmpSubmit: await realpath(join(skillRoot, "src/pmp-submit.js")),
     pmpSkill: join(skillRoot, "hosts", "pmp", "SKILL.md"),
+    claudePmp: join(skillRoot, "hosts", "claude-code", "pmp"),
   };
 }
 
@@ -527,6 +537,17 @@ function standardMcpConfig(paths) {
   };
 }
 
+
+// 识别由本工具写入的技能：内容等于当前或 v0.12.0 模板，末尾可带安装器追加的路径说明。
+async function isManagedPmpSkill(bytes, paths) {
+  const template = await readRegular(paths.pmpSkill, "instructions", 0o644);
+  const text = bytes.toString("utf8");
+  const suffix = /\n\n## 本项目的 pm-skill 路径\n\n- pm-skill："[^\n]*"\n$/u.exec(text);
+  const body = Buffer.from(suffix ? text.slice(0, suffix.index) : text);
+  return body.equals(template.bytes) ||
+    createHash("sha256").update(body).digest("hex") === LEGACY_PMP_SKILL_SHA256;
+}
+
 async function setupNonPi({ project, host, file, write }, paths) {
   const directories = new Map();
   const instructionsPath = join(project, file);
@@ -535,29 +556,66 @@ async function setupNonPi({ project, host, file, write }, paths) {
   const plans = [{ path: instructionsPath, record: instructionRecord, desired: instructionPlan.desired, directories: [] }];
   let pmpSkill = { status: "not-applicable" };
   let hooks = { status: "not-applicable" };
+  let pmpHooks = { status: "not-applicable" };
 
-  if (PMP_SKILL_HOSTS.has(host)) {
-    const rootName = host === "claude-code" ? ".claude" : ".agents";
-    const oldCommand = host === "claude-code"
-      ? join(await inspectDirectoryChain(project, [rootName, "commands"], directories), "pmp.md")
-      : null;
-    const hasCommand = oldCommand && await lstatOrNull(oldCommand);
-    if (hasCommand && (project !== paths.skillRoot || !hasCommand.isFile())) {
-      throw conflict(`${oldCommand} already defines /pmp`);
+  const addPlan = async (path, desired, planDirectories, { kind = "instructions", mode = 0o644, managed = () => false } = {}) => {
+    const record = await readRegular(path, kind, mode);
+    if (record.bytes !== null && !record.bytes.equals(desired) && !await managed(record.bytes)) {
+      throw conflict(`${path} already contains different content`);
     }
-    const skillDirectories = [
-      await inspectDirectoryChain(project, [rootName], directories),
-      await inspectDirectoryChain(project, [rootName, "skills"], directories),
-      await inspectDirectoryChain(project, [rootName, "skills", "pmp"], directories),
-    ];
-    const skillPath = hasCommand ? oldCommand : join(skillDirectories.at(-1), "SKILL.md");
-    const record = await readRegular(skillPath, "instructions", 0o644);
-    const desired = hasCommand ? record.bytes : await pmpSkillBytes(paths, project);
-    if (record.bytes !== null && !record.bytes.equals(desired)) {
-      throw conflict(`${skillPath} already contains a different pmp skill`);
+    plans.push({ path, record, desired, directories: planDirectories });
+    return record;
+  };
+
+  // 技能仓库自身只用全局正式版 /pmp，避免开发中的代码写入真实计划库。
+  const installsPmp = PMP_SKILL_HOSTS.has(host) && project !== paths.skillRoot;
+  if (installsPmp) {
+    if (host === "claude-code") {
+      const commandDirectory = await inspectDirectoryChain(project, [".claude", "commands"], directories);
+      const commandPath = join(commandDirectory, "pmp.md");
+      if (await lstatOrNull(commandPath)) throw conflict(`${commandPath} already defines /pmp`);
+      const skillDirectories = [
+        await inspectDirectoryChain(project, [".claude"], directories),
+        await inspectDirectoryChain(project, [".claude", "skills"], directories),
+        await inspectDirectoryChain(project, [".claude", "skills", "pmp"], directories),
+        await inspectDirectoryChain(project, [".claude", "skills", "pmp", ".claude-plugin"], directories),
+        await inspectDirectoryChain(project, [".claude", "skills", "pmp", "hooks"], directories),
+      ];
+      const root = join(project, ".claude", "skills", "pmp");
+      const oldSkill = join(root, "SKILL.md");
+      const oldRecord = await readRegular(oldSkill, "instructions", 0o644);
+      if (oldRecord.bytes !== null) {
+        if (!await isManagedPmpSkill(oldRecord.bytes, paths)) {
+          throw conflict(`${oldSkill} already contains a different pmp skill`);
+        }
+        plans.push({ path: oldSkill, record: oldRecord, desired: null, directories: skillDirectories });
+      }
+      // skill-root.json 是安装器写入的受管标记；有它时允许升级 mod 文件。
+      const rootRecord = await readRegular(join(root, "skill-root.json"), "json", 0o644);
+      const managed = () => rootRecord.bytes !== null &&
+        typeof parseJson(rootRecord, ".claude/skills/pmp/skill-root.json").root === "string";
+      for (const relative of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js"]) {
+        const source = await readRegular(join(paths.claudePmp, ...relative.split("/")), "instructions", 0o644);
+        if (source.bytes === null) throw failure("INTERNAL_ERROR", `Claude Code pmp template is missing: ${relative}`);
+        await addPlan(join(root, ...relative.split("/")), source.bytes, skillDirectories, { managed });
+      }
+      if (project !== paths.skillRoot) {
+        await addPlan(join(root, "skill-root.json"), jsonBytes({ root: paths.skillRoot }), skillDirectories, { kind: "json", managed });
+      }
+      pmpSkill = { path: root, status: "mod", written: false };
+    } else {
+      const skillDirectories = [
+        await inspectDirectoryChain(project, [".agents"], directories),
+        await inspectDirectoryChain(project, [".agents", "skills"], directories),
+        await inspectDirectoryChain(project, [".agents", "skills", "pmp"], directories),
+      ];
+      const skillPath = join(skillDirectories.at(-1), "SKILL.md");
+      const desired = await pmpSkillBytes(paths, project);
+      const record = await addPlan(skillPath, desired, skillDirectories, {
+        managed: (bytes) => isManagedPmpSkill(bytes, paths),
+      });
+      pmpSkill = { path: skillPath, status: fileStatus(record, desired), written: false };
     }
-    plans.push({ path: skillPath, record, desired, directories: skillDirectories });
-    pmpSkill = { path: skillPath, status: fileStatus(record, desired), written: false };
   }
 
   if ((host === "claude-code" || host === "antigravity") && process.platform === "win32") {
@@ -582,29 +640,97 @@ async function setupNonPi({ project, host, file, write }, paths) {
     hooks = { path: hookPath, status: fileStatus(record, desired), written: false, content: desiredValue };
   }
 
+  if (installsPmp && host === "codex") {
+    if (process.platform === "win32") {
+      pmpHooks = { status: "unsupported", reason: "UNSUPPORTED_PLATFORM" };
+    } else {
+      const hookDirectory = await inspectDirectoryChain(project, [".codex"], directories);
+      const hookPath = join(hookDirectory, "hooks.json");
+      const record = await readRegular(hookPath, "json", 0o600);
+      const current = parseJson(record, ".codex/hooks.json");
+      const desiredValue = mergeCodexHooks(current, pmpSubmitCommand({
+        node: paths.node,
+        script: paths.pmpSubmit,
+        host: "codex",
+        project,
+      }));
+      const desired = jsonBytes(desiredValue);
+      plans.push({ path: hookPath, record, desired, directories: [hookDirectory] });
+      pmpHooks = { path: hookPath, status: fileStatus(record, desired), written: false, content: desiredValue };
+    }
+  } else if (installsPmp && host === "antigravity") {
+    const agentDirectory = await inspectDirectoryChain(project, [".agents"], directories);
+    const pluginDirectories = [
+      agentDirectory,
+      await inspectDirectoryChain(project, [".agents", "plugins"], directories),
+      await inspectDirectoryChain(project, [".agents", "plugins", "pmp"], directories),
+    ];
+    const pluginRoot = pluginDirectories.at(-1);
+    const pluginValue = {
+      $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+      name: "pmp",
+      version: "1.0.0",
+      description: "不经过主模型的旁路需求录入钩子",
+    };
+    const hookValue = {
+      $schema: "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+      hooks: {
+        UserPromptSubmit: [{
+          // agy 只接受 PATH 上的命令名；绝对路径会使整个钩子不加载。
+          command: "node",
+          args: [paths.pmpSubmit, "--host", "antigravity", "--project", project],
+        }],
+      },
+    };
+    const pluginDesired = jsonBytes(pluginValue);
+    const submitDesired = jsonBytes(hookValue);
+    const pluginRecord = await addPlan(join(pluginRoot, "plugin.json"), pluginDesired, pluginDirectories, { kind: "json", mode: 0o600 });
+    const submitPath = join(pluginRoot, "hooks.json");
+    const submitRecord = await readRegular(submitPath, "json", 0o600);
+    if (submitRecord.bytes !== null && !submitRecord.bytes.equals(submitDesired)) {
+      const existing = parseJson(submitRecord, ".agents/plugins/pmp/hooks.json");
+      const oldHook = existing.hooks?.UserPromptSubmit?.[0];
+      // 除技能与项目路径外须与模板完全一致，用户追加过内容就报冲突。
+      const managedOld = isPmpSubmitArgs(oldHook?.args, "antigravity") &&
+        isDeepStrictEqual(existing, {
+          ...hookValue,
+          hooks: { UserPromptSubmit: [{ command: "node", args: oldHook.args }] },
+        });
+      if (!managedOld) throw conflict(`${submitPath} already contains different content`);
+    }
+    plans.push({ path: submitPath, record: submitRecord, desired: submitDesired, directories: pluginDirectories });
+    pmpHooks = {
+      path: submitPath,
+      status: fileStatus(submitRecord, submitDesired),
+      written: false,
+      content: hookValue,
+      pluginStatus: fileStatus(pluginRecord, pluginDesired),
+    };
+  }
+
   let written = false;
   const writtenPaths = new Set();
   if (write) {
-    const changedPlans = plans.filter((plan) => !plan.record.bytes?.equals(plan.desired));
+    const changedPlans = plans.filter((plan) => plan.desired === null || !plan.record.bytes?.equals(plan.desired));
     for (const plan of changedPlans) await assertUnchanged(plan.path, plan.record);
-    const neededDirectories = new Set(changedPlans.flatMap((plan) => plan.directories));
+    const neededDirectories = new Set(changedPlans.filter((plan) => plan.desired !== null).flatMap((plan) => plan.directories));
     for (const directory of directories.values()) {
-      if (neededDirectories.has(directory.path)) {
-        await ensureDirectory(directory.path, directory.label, directory.stat);
-      }
+      if (neededDirectories.has(directory.path)) await ensureDirectory(directory.path, directory.label, directory.stat);
     }
     for (const plan of changedPlans) {
-      await atomicWrite(plan.path, plan.desired, plan.record);
+      if (plan.desired === null) await rm(plan.path);
+      else await atomicWrite(plan.path, plan.desired, plan.record);
       written = true;
       writtenPaths.add(plan.path);
     }
   }
-  if (pmpSkill.path) pmpSkill.written = writtenPaths.has(pmpSkill.path);
+  if (pmpSkill.path) pmpSkill.written = [...writtenPaths].some((path) => path.startsWith(pmpSkill.path));
   if (hooks.path) hooks.written = writtenPaths.has(hooks.path);
+  if (pmpHooks.path) pmpHooks.written = writtenPaths.has(pmpHooks.path);
 
-  const notices = host === "antigravity"
-    ? ["请使用 AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy 启用70%触发。"]
-    : [];
+  const notices = [];
+  if (host === "antigravity") notices.push("请使用 AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy 启用70%触发。");
+  if (pmpHooks.path && host === "codex") notices.push("请在 Codex 的 /hooks 中信任 pmp 提交钩子。");
   return {
     project,
     skillRoot: paths.skillRoot,
@@ -623,6 +749,7 @@ async function setupNonPi({ project, host, file, write }, paths) {
     },
     mcpConfig: standardMcpConfig(paths),
     hooks,
+    pmpHooks,
     notices,
   };
 }
@@ -690,7 +817,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH)) {
+if (isMainModule(import.meta.url)) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);
   } catch (error) {

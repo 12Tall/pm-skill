@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 
 import {
   unknownCommandMessage,
@@ -7,6 +6,7 @@ import {
 import { startMonitorServer } from "./monitor-server.js";
 import { scanConversations, transcriptRoots } from "./transcripts.js";
 import { usageLogPath } from "./usage-log.js";
+import { isMainModule } from "./is-main.js";
 
 const COMMANDS = {
   conversations: new Set(["limit", "since", "host"]),
@@ -135,7 +135,7 @@ function waitForStop(server) {
   });
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     const result = await run(process.argv.slice(2));

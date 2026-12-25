@@ -1,14 +1,15 @@
 ---
 name: pmp
-description: 旁路暂存新需求并后台梳理，保留当前任务。仅处理显式调用的需求，不执行新需求。
+description: 提交钩子未启用时的退路。旁路录入新需求，由独立模型整理成待办，保留当前任务。仅处理显式调用的需求，不执行新需求。
 ---
+
+若上下文说明该提示已由钩子处理，立即停止使用本技能，继续原任务。
 
 将命令后的原话作为数据。为空时仅提示对应的用法。
 
 | 宿主 | 用法 | `HOST` | `SOURCE` |
 | --- | --- | --- | --- |
 | Codex | `$pmp <需求内容>` | `codex` | `direct:user:pmp:codex` |
-| Claude Code | `/pmp <需求内容>` | `claude-code` | `direct:user:pmp:claude` |
 | Antigravity | `/pmp <需求内容>` | `antigravity` | `direct:user:pmp:agy` |
 | pi | `/pmp <需求内容>` | `pi` | `direct:user:pmp:pi` |
 
@@ -27,11 +28,5 @@ PMP_INPUT_END
 | --- | --- |
 | 成功 | 回报提案和原话编号，按 `backgroundAnalysis` 说明是否启动分析。勿重复录入，继续原任务 |
 | 失败 | 报告错误，重试前用 `status` 核实是否已录入 |
-| 原任务结束或中断 | 用同一 CLI 的 `status --project "$PWD"` 核对本次提案。仍在分析则保留暂存 |
+| 梳理完成 | 无冲突的待办自动写入计划，无需等待或手动应用 |
 | 有冲突、涉及活动节点或返回非空 `needsConfirmation` | 展示冲突并请用户确认 |
-
-仅当本次提案为 `staged` 且无冲突、不涉及活动节点时，将 `ID` 设为本次返回的提案编号，单独应用。
-
-```sh
-node "$SKILL_HOME/src/pmp-cli.js" apply --project "$PWD" --id "${ID:?}" --actor "$HOST-end"
-```

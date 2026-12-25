@@ -24,6 +24,7 @@ import {
 import { renderSessionInjection } from "../../src/project-rules.js";
 import { pendingStagedNotice } from "../../src/pmp-hook-helper.js";
 import { ensurePrivateDirectoryTree, stateRoot } from "../../src/state-dir.js";
+import { isMainModule } from "../../src/is-main.js";
 
 const HOOK_NAME = "pm-compaction-limit";
 const SESSION_ID_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
@@ -514,7 +515,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

@@ -1,6 +1,5 @@
 import { lstatSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -21,6 +20,7 @@ import {
   writePlanPageFile,
 } from "./html-cli.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { isMainModule } from "./is-main.js";
 
 const COMMANDS = {
   write: {
@@ -296,7 +296,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   const args = process.argv.slice(2);
   try {

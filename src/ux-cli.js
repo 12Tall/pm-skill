@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import { checkUxResult, prepareUxTask, uxCatalog } from './ux-task.js';
 import { sameFileIdentity } from "./file-identity.js";
+import { isMainModule } from "./is-main.js";
 
 const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 const COMMANDS = Object.freeze({
@@ -216,7 +217,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({error: payload})}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)))}\n`);

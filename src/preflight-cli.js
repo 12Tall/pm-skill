@@ -16,6 +16,7 @@ import {
   validateTaskEnvelope,
 } from './host-protocol.js';
 import {assessExpertModules, evaluateExpertUse, expertRequestDigest, validateExpertRequest} from './expert-use.js';
+import { isMainModule } from "./is-main.js";
 
 const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 const ERROR_MESSAGES = Object.freeze({
@@ -208,5 +209,5 @@ function main(argv) {
   process.exitCode = outcome.exitCode;
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+const isMain = isMainModule(import.meta.url);
 if (isMain) main(process.argv.slice(2));

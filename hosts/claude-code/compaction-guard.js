@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   MAX_COMPACTIONS,
@@ -25,6 +24,7 @@ import {
   shellCommand,
   validSessionId,
 } from "../../src/host-hook.js";
+import { isMainModule } from "../../src/is-main.js";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const RECENT_CHECKPOINT_MS = 60_000;
@@ -459,7 +459,7 @@ export async function run(argv, options = {}) {
   }
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     const outcome = await run(process.argv.slice(2));

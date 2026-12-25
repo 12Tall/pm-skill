@@ -26,6 +26,7 @@ import {
   MANDATORY_END,
   renderMandatoryBlock,
 } from "../../src/mandatory-rules.js";
+import { isMainModule } from "../../src/is-main.js";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const COMPACTION_SETTINGS_PATH = fileURLToPath(new URL("./compaction-settings.js", import.meta.url));
@@ -518,10 +519,9 @@ export async function setupProject(options = {}) {
 
   const skills = await ensurePathEntry(settings.skills ?? [], canonicalSkill, project);
   let extensions = await ensurePathEntry(settings.extensions ?? [], canonicalExtension, piDirectory);
-  const projectPmpExtension = project === skillRoot
-    ? await lstatOrNull(join(piDirectory, "extensions/pmp.js"))
-    : null;
-  if (!projectPmpExtension?.isFile()) {
+  // 技能仓库自身只用全局正式版 /pmp，避免开发中的代码写入真实计划库。
+  const ownRepository = project === skillRoot;
+  if (!ownRepository) {
     extensions = await ensurePathEntry(extensions, canonicalPmpExtension, piDirectory);
   }
   const currentCompaction = settings.compaction ?? {};
@@ -623,7 +623,7 @@ export async function setupProject(options = {}) {
           count: modelPayload.models.length,
           needsWindow: modelPayload.needsWindow,
         },
-    commands: ["/pm-restore", "/pm-checkpoint", "/pmp"],
+    commands: ["/pm-restore", "/pm-checkpoint", ...(ownRepository ? [] : ["/pmp"])],
     notices: [
       ".pi/ 含本机绝对路径，请决定是否加入 .gitignore。",
       "启动 pi 后请信任项目；已打开的 session 使用 /reload。",
@@ -645,7 +645,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH)) {
+if (isMainModule(import.meta.url)) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);
   } catch (error) {

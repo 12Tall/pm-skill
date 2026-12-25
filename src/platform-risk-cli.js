@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
   analyzePlatformRisk,
   parsePlatforms,
   readPlatformRiskConfig,
 } from "./platform-risk.js";
+import { isMainModule } from "./is-main.js";
 
 const USAGE = {
   usage: "node src/platform-risk-cli.js --project ROOT --base REF [--platforms linux,windows,macos[,android]] [--config FILE]",
@@ -74,7 +74,7 @@ function main() {
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   try {
     process.exitCode = main();
   } catch (error) {

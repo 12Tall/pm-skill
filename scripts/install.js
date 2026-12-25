@@ -578,6 +578,7 @@ function standardPmpContext(context) {
   } catch {
     return null;
   }
+  const claudeTarget = resolve(home, ".claude", "skills", "pm-skill");
   const targets = [
     [".codex", "skills", "pm-skill"],
     [".claude", "skills", "pm-skill"],
@@ -586,16 +587,28 @@ function standardPmpContext(context) {
   ].map((parts) => resolve(home, ...parts));
   if (!targets.some((target) => samePath(target, context.target))) return null;
   return {
-    source: join(context.target, "hosts", "pmp"),
+    claude: samePath(claudeTarget, context.target),
     target: join(context.parent, "pmp"),
     record: `${context.target}.pmp.json`,
   };
 }
 
+function installationFiles(value) {
+  return Array.isArray(value) ? value : value?.manifest?.files;
+}
+
 function installationHasPmp(value) {
-  const files = Array.isArray(value) ? value : value?.manifest?.files;
-  return Array.isArray(files)
-    && files.some((file) => file.path === "hosts/pmp/SKILL.md");
+  const files = installationFiles(value);
+  return Array.isArray(files) && files.some((file) => file.path === "hosts/pmp/SKILL.md"
+    || file.path === "hosts/claude-code/pmp/.claude-plugin/plugin.json");
+}
+
+function installationPmpSource(value, context, pmp) {
+  if (!installationHasPmp(value)) return null;
+  const files = installationFiles(value);
+  const hasClaudeMod = Array.isArray(files)
+    && files.some((file) => file.path === "hosts/claude-code/pmp/.claude-plugin/plugin.json");
+  return join(context.target, "hosts", pmp.claude && hasClaudeMod ? "claude-code/pmp" : "pmp");
 }
 
 function readPmpRecord(pmp) {
@@ -614,7 +627,7 @@ function readPmpRecord(pmp) {
     !exactKeys(value, ["contract", "version", "source", "target"]) ||
     value.contract !== "pm.pmp-link" ||
     value.version !== 1 ||
-    !samePath(value.source ?? "", pmp.source) ||
+    !pmp.sources.some((source) => samePath(value.source ?? "", source)) ||
     !samePath(value.target ?? "", pmp.target)
   ) {
     throw codedError("PMP_TARGET_CHANGED", `pmp record is invalid at ${pmp.record}`);
@@ -632,9 +645,10 @@ function pmpLinkState(pmp) {
   } catch {
     return "conflict";
   }
-  return samePath(resolve(dirname(pmp.target), raw), pmp.source)
-    ? "linked"
-    : "conflict";
+  const resolved = resolve(dirname(pmp.target), raw);
+  if (pmp.source && samePath(resolved, pmp.source)) return "linked";
+  if (pmp.sources.some((source) => samePath(resolved, source))) return "legacy";
+  return "conflict";
 }
 
 function writePmpRecord(pmp, value) {
@@ -661,26 +675,64 @@ function writePmpRecord(pmp, value) {
   }
 }
 
-function preparePmpTransition(context, currentHasPmp, nextHasPmp) {
-  const pmp = standardPmpContext(context);
-  if (pmp === null) return null;
+function preparePmpTransition(context, currentValue, nextValue) {
+  const base = standardPmpContext(context);
+  if (base === null) return null;
+  const currentSource = installationPmpSource(currentValue, context, base);
+  const nextSource = installationPmpSource(nextValue, context, base);
+  const sources = [...new Set([currentSource, nextSource].filter(Boolean))];
+  const pmp = { ...base, source: nextSource ?? currentSource, sources };
   const record = readPmpRecord(pmp);
   const state = pmpLinkState(pmp);
-  if (record !== null && state !== "linked") {
-    throw codedError("PMP_TARGET_CHANGED", `managed pmp link changed at ${pmp.target}`);
+  if (record !== null) {
+    const expected = samePath(record.source, pmp.source) ? "linked" : "legacy";
+    if (state !== expected) {
+      throw codedError("PMP_TARGET_CHANGED", `managed pmp link changed at ${pmp.target}`);
+    }
   }
   const managed = record !== null;
-  const manual = record === null && state === "linked";
-  if (nextHasPmp && !managed && !manual && state !== "missing") {
+  const manual = record === null && (state === "linked" || state === "legacy");
+  // 手工链接仍指向旧技能时会挡住 mod，须由用户先移除，不能静默更新。
+  const blocksMod = manual && state === "legacy" && base.claude &&
+    samePath(nextSource ?? "", join(context.target, "hosts", "claude-code/pmp"));
+  if (blocksMod || (nextSource && !managed && !manual && state !== "missing")) {
     throw codedError("PMP_TARGET_CONFLICT", `pmp target already exists at ${pmp.target}`);
   }
-  return { pmp, currentHasPmp, nextHasPmp, managed, manual, state, change: null };
+  return {
+    pmp,
+    currentHasPmp: currentSource !== null,
+    nextHasPmp: nextSource !== null,
+    managed,
+    manual,
+    state,
+    change: null,
+  };
 }
 
 function beginPmpTransition(transition) {
   if (transition === null || transition.manual) return;
   const { pmp } = transition;
-  if (transition.nextHasPmp && !transition.managed) {
+  if (transition.nextHasPmp && transition.managed && transition.state === "legacy") {
+    const record = readPmpRecord(pmp);
+    unlinkSync(pmp.target);
+    unlinkSync(pmp.record);
+    try {
+      symlinkSync(pmp.source, pmp.target, process.platform === "win32" ? "junction" : "dir");
+      writePmpRecord(pmp, {
+        contract: "pm.pmp-link",
+        version: 1,
+        source: pmp.source,
+        target: pmp.target,
+      });
+    } catch (error) {
+      if (pmpLinkState(pmp) === "linked") unlinkSync(pmp.target);
+      symlinkSync(record.source, pmp.target, process.platform === "win32" ? "junction" : "dir");
+      writePmpRecord({ ...pmp, source: record.source, sources: [record.source] }, record);
+      throw error;
+    }
+    transition.record = record;
+    transition.change = "migrated";
+  } else if (transition.nextHasPmp && !transition.managed) {
     symlinkSync(pmp.source, pmp.target, process.platform === "win32" ? "junction" : "dir");
     try {
       writePmpRecord(pmp, {
@@ -712,6 +764,18 @@ function revertPmpTransition(transition) {
   if (transition?.change === "created") {
     if (readPmpRecord(transition.pmp) !== null) unlinkSync(transition.pmp.record);
     if (pmpLinkState(transition.pmp) === "linked") unlinkSync(transition.pmp.target);
+  } else if (transition?.change === "migrated") {
+    if (readPmpRecord(transition.pmp) !== null) unlinkSync(transition.pmp.record);
+    if (pmpLinkState(transition.pmp) === "linked") unlinkSync(transition.pmp.target);
+    symlinkSync(
+      transition.record.source,
+      transition.pmp.target,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    writePmpRecord(
+      { ...transition.pmp, source: transition.record.source, sources: [transition.record.source] },
+      transition.record,
+    );
   } else if (transition?.change === "removed") {
     symlinkSync(
       transition.pmp.source,
@@ -1522,7 +1586,7 @@ function installCommand(context, sourceRoot, commit) {
   }
 
   const entries = readSourceTree(sourceRoot, commit);
-  const transition = preparePmpTransition(context, false, installationHasPmp(entries));
+  const transition = preparePmpTransition(context, [], entries);
   beginPmpTransition(transition);
   let built = null;
   try {
@@ -1569,11 +1633,7 @@ function updateRestored(context, currentCommit, oldPreviousCommit, oldTemporary)
 function updateCommand(context, sourceRoot, commit) {
   const current = requireInstalled(context.target);
   if (current.public.commit === commit) {
-    const transition = preparePmpTransition(
-      context,
-      installationHasPmp(current),
-      installationHasPmp(current),
-    );
+    const transition = preparePmpTransition(context, current, current);
     beginPmpTransition(transition);
     return {
       dir: context.target,
@@ -1588,11 +1648,7 @@ function updateCommand(context, sourceRoot, commit) {
   if (previousStat !== null) oldPrevious = requireInstalled(context.previous);
 
   const entries = readSourceTree(sourceRoot, commit);
-  const transition = preparePmpTransition(
-    context,
-    installationHasPmp(current),
-    installationHasPmp(entries),
-  );
+  const transition = preparePmpTransition(context, current, entries);
   beginPmpTransition(transition);
   let built = null;
   let oldTemporaryTree;
@@ -1780,11 +1836,7 @@ function rollbackCommand(context) {
     throw codedError("NO_PREVIOUS", "no previous installation exists");
   }
   const previous = requireInstalled(context.previous);
-  const transition = preparePmpTransition(
-    context,
-    installationHasPmp(current),
-    installationHasPmp(previous),
-  );
+  const transition = preparePmpTransition(context, current, previous);
   beginPmpTransition(transition);
   let temporaryTree;
   try {

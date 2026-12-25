@@ -22,6 +22,7 @@ const ROOT = resolve(import.meta.dirname, "..");
 const GLOBAL_CLI = join(ROOT, "scripts/global.js");
 const INSTALL_CLI = join(ROOT, "scripts/install.js");
 const PMP_TEMPLATE = join(ROOT, "hosts/pmp/SKILL.md");
+const CLAUDE_PMP_TEMPLATE = join(ROOT, "hosts/claude-code/pmp");
 
 function temporaryDirectory(t, prefix) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
@@ -76,13 +77,18 @@ function commit(repository, env) {
   return git(repository, ["rev-parse", "HEAD"], env);
 }
 
-function assertPmpLink(path, expectedTarget) {
+function assertPmpLink(path, expectedTarget, { skill = true } = {}) {
   assert.equal(lstatSync(path).isSymbolicLink(), true);
   assert.equal(realpathSync.native(path), realpathSync.native(expectedTarget));
-  assert.equal(
-    readFileSync(join(path, "SKILL.md"), "utf8"),
-    readFileSync(PMP_TEMPLATE, "utf8"),
-  );
+  if (skill) {
+    assert.equal(
+      readFileSync(join(path, "SKILL.md"), "utf8"),
+      readFileSync(PMP_TEMPLATE, "utf8"),
+    );
+  } else {
+    assert.equal(existsSync(join(path, "SKILL.md")), false);
+    assert.equal(existsSync(join(path, "hooks/register.js")), true);
+  }
 }
 
 function makeSyntheticRepository(t) {
@@ -149,6 +155,7 @@ test("全局安装拒绝覆盖 pmp 冲突，回滚只撤销受管登记", (t) =>
 
   rmSync(pmp);
   assert.equal(run(GLOBAL_CLI, ["install", "--host", "claude-code", "--write"], { env }).status, 0);
+  assertPmpLink(pmp, CLAUDE_PMP_TEMPLATE, { skill: false });
   assert.equal(run(GLOBAL_CLI, ["rollback", "--host", "claude-code"], { env }).status, 0);
   assert.equal(existsSync(skill), true);
   assert.equal(existsSync(pmp), true);
@@ -210,10 +217,12 @@ test("四个宿主接入同一项目可重复执行且共享入口", async (t) =
       if (!write) assert.equal(result.written, false, host);
     }
   }
-  for (const dir of [".agents", ".claude"]) {
-    const path = join(project, dir, "skills", "pmp", "SKILL.md");
-    assert.ok(readFileSync(path, "utf8").startsWith(readFileSync(PMP_TEMPLATE, "utf8")));
-  }
+  const agentsSkill = join(project, ".agents/skills/pmp/SKILL.md");
+  assert.ok(readFileSync(agentsSkill, "utf8").startsWith(readFileSync(PMP_TEMPLATE, "utf8")));
+  const claudeMod = join(project, ".claude/skills/pmp");
+  assert.equal(existsSync(join(claudeMod, "SKILL.md")), false);
+  assert.equal(existsSync(join(claudeMod, ".claude-plugin/plugin.json")), true);
+  assert.equal(existsSync(join(claudeMod, "hooks/register.js")), true);
 });
 
 test("项目安装按宿主写入真实 PMP 模板，预览零写入且重复执行幂等", async (t) => {
@@ -221,7 +230,6 @@ test("项目安装按宿主写入真实 PMP 模板，预览零写入且重复执
   for (const [host, relative] of [
     ["codex", ".agents/skills/pmp/SKILL.md"],
     ["antigravity", ".agents/skills/pmp/SKILL.md"],
-    ["claude-code", ".claude/skills/pmp/SKILL.md"],
   ]) {
     const project = temporaryDirectory(t, `pm-pmp-project-${host}-`);
     const target = join(project, ...relative.split("/"));
@@ -238,6 +246,17 @@ test("项目安装按宿主写入真实 PMP 模板，预览零写入且重复执
     assert.equal(readFileSync(target, "utf8"), content);
     assert.equal(again.written, false);
   }
+
+  const project = temporaryDirectory(t, "pm-pmp-project-claude-code-");
+  const target = join(project, ".claude/skills/pmp");
+  const preview = await setupProject({ project, host: "claude-code" });
+  assert.equal(preview.write, false);
+  assert.equal(existsSync(target), false);
+  const written = await setupProject({ project, host: "claude-code", write: true });
+  assert.equal(written.written, true);
+  assert.equal(existsSync(join(target, "SKILL.md")), false);
+  assert.equal(existsSync(join(target, "hooks/register.js")), true);
+  assert.equal((await setupProject({ project, host: "claude-code", write: true })).written, false);
 });
 
 test("项目安装拒绝覆盖已有不同 PMP 技能", async (t) => {
@@ -306,10 +325,4 @@ for (const method of ["fsyncSync", "closeSync"]) test(`管理记录 ${method} �
   assert.equal(existsSync(destination + ".pmp.json"), false);
   const retry = run(INSTALL_CLI, args, { env: fx.env });
   assert.equal(retry.status, 0, retry.stderr);
-});
-
-test("仓库 Claude 命令委托通用技能，原话不嵌入 shell 命令", () => {
-  const command = readFileSync(join(ROOT, ".claude/commands/pmp.md"), "utf8");
-  assert.doesNotMatch(command, /<<|node .*--text/);
-  assert.ok(command.includes("hosts/pmp/SKILL.md"));
 });

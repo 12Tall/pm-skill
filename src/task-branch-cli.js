@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { fileURLToPath } from "node:url";
 
 import {
   missingOptionMessage,
@@ -13,6 +12,7 @@ import {
   removeTaskBranches,
   statusTaskBranches,
 } from "./task-branch.js";
+import { isMainModule } from "./is-main.js";
 
 const COMMANDS = ["create", "status", "merge", "remove"];
 const HELP = {
@@ -99,7 +99,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(run(process.argv.slice(2)))}\n`);

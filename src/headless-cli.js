@@ -10,7 +10,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -46,6 +45,7 @@ import { appendSecuritySection, globalSecuritySection } from "./node-dispatch.js
 import { prepareSqliteCli } from "./sqlite-cli.js";
 import { TASK_KINDS, resolveTaskModel } from "./task-models.js";
 import { openUsageLog } from "./usage-log.js";
+import { isMainModule } from "./is-main.js";
 
 const PI_RUN_OPTIONS = new Set([
   "model",
@@ -1028,7 +1028,7 @@ function createQueueLineWriter(stream) {
   };
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   const argv = process.argv.slice(2);
   const queueWriter =

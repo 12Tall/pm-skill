@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -24,6 +23,7 @@ import {
   DOCUMENT_KIND_VALUES,
 } from "./document-store.js";
 import { TASK_KINDS } from "./task-models.js";
+import { isMainModule } from "./is-main.js";
 
 const COMMANDS = {
   init: {
@@ -770,7 +770,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

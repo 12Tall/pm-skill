@@ -57,6 +57,8 @@ const K = "src/hacker-cli.js";
 const PMP = "src/pmp-cli.js";
 const I = "scripts/install.js";
 const G = "scripts/global.js";
+const SETUP = "scripts/setup.js";
+const INJECT = "src/host-inject-cli.js";
 
 function cap(id, role, summary, effect, consent, path, command, args, mcp, doc) {
   return Object.freeze({
@@ -106,17 +108,17 @@ export const CAPABILITIES = Object.freeze([
     P, "apply", "--project ROOT --file JSON", "pm_apply", "docs/project-database.md"),
   cap("input.capture", "pm", "原子保存一条M7用户原话并设置标签，无需先读取revision", "write", "none",
     P, "capture", "--project ROOT --label feature|bug|docs|question|other (--text TEXT | --stdin) [--id ID] [--source SOURCE] [--by agent|user] [--actor NAME] [--reason TEXT]", "pm_input_capture", "docs/token-efficiency.md"),
-  cap("pmp.capture", "pm", "旁路录入/pmp原话并后台调用独立模型梳理计划，不打断当前任务", "write", "none",
+  cap("pmp.capture", "pm", "旁路录入/pmp原话，独立模型后台整理待办并自动更新计划，不打断当前任务", "write", "none",
     PMP, "capture", "--project ROOT (--text TEXT | --stdin) [--source SOURCE] [--actor NAME] [--sync] [--no-model]", null, "docs/pmp.md"),
-  cap("pmp.analyze", "pm", "调用独立模型梳理指定/pmp暂存提案并检测计划冲突", "model", "policy",
+  cap("pmp.analyze", "pm", "独立模型梳理指定/pmp提案，安全待办立即更新，其余改动等待确认", "model", "policy",
     PMP, "analyze", "--project ROOT --id ID", null, "docs/pmp.md"),
-  cap("pmp.status", "pm", "查看/pmp待梳理或待生效的暂存提案状态", "read", "none",
+  cap("pmp.status", "pm", "查看/pmp待梳理、待确认或已自动更新的暂存提案状态", "read", "none",
     PMP, "status", "--project ROOT [--all]", null, "docs/pmp.md"),
-  cap("pmp.apply", "pm", "任务结束或中断后应用/pmp暂存提案（冲突或涉及活动节点须确认）", "write", "policy",
+  cap("pmp.apply", "pm", "应用待确认或漏网的/pmp提案；冲突、活动节点与不安全改动须确认", "write", "policy",
     PMP, "apply", "--project ROOT [--id ID] [--confirm-conflicts] [--actor NAME]", null, "docs/pmp.md"),
   cap("pmp.discard", "pm", "丢弃一条/pmp暂存提案", "write", "none",
     PMP, "discard", "--project ROOT --id ID [--reason TEXT]", null, "docs/pmp.md"),
-  cap("pmp.pi-extension", "pm", "pi宿主/pmp旁路命令与agent_end自动生效扩展", "write", "none",
+  cap("pmp.pi-extension", "pm", "pi宿主/pmp旁路命令；后台整理待办后自动更新，agent_end负责兜底", "write", "none",
     "hosts/pi/pmp-extension.js", null, null, null, "docs/pmp.md"),
   cap("doc.list", "pm", "按类型或计划节点列文档索引；CLI能力记录与常用命令模板在note中", "read", "none",
     P, "docs", "--project ROOT [--kind KIND] [--node ID]", "pm_docs", "docs/project-database.md"),
@@ -354,6 +356,20 @@ export const CAPABILITIES = Object.freeze([
     "src/schema-upgrade-cli.js", "status", "--project ROOT", null, "docs/schema-upgrade.md"),
   cap("schema.upgrade", "admin", "升级计划库结构；先关闭其它使用者", "destructive", "user",
     "src/schema-upgrade-cli.js", "upgrade", "--project ROOT [--out FILE]", null, "docs/schema-upgrade.md"),
+  cap("skill.setup-install", "admin", "独立安装最高正式版或指定ref，并自动检测和注入本机CLI", "external", "user",
+    SETUP, "install", "install [--ref REF] [--from REPO] [--home DIR] [--only HOST[,HOST]] [--migrate] [--dry-run]", null, "docs/install.md"),
+  cap("skill.setup-update", "admin", "更新独立受管app并用新版本重新注入CLI；失败自动回到旧提交", "external", "user",
+    SETUP, "update", "update [--ref REF] [--from REPO] [--home DIR] [--only HOST[,HOST]] [--migrate] [--dry-run]", null, "docs/install.md"),
+  cap("skill.setup-status", "admin", "只读检查独立受管app版本、提交与四个宿主注入状态", "read", "none",
+    SETUP, "status", "status [--home DIR] [--only HOST[,HOST]]", null, "docs/install.md"),
+  cap("skill.setup-uninstall", "admin", "撤销未变的受管CLI注入并删除干净app；备份保留", "destructive", "user",
+    SETUP, "uninstall", "uninstall [--home DIR] [--only HOST[,HOST]] [--dry-run]", null, "docs/install.md"),
+  cap("host.inject", "admin", "检测并注入Claude Code、Codex、Antigravity和pi的全局入口", "destructive", "user",
+    INJECT, "inject", "inject --home DIR --skill DIR [--only claude-code|codex|antigravity|pi] [--migrate] [--dry-run]", null, "docs/install.md"),
+  cap("host.inject-status", "admin", "只读核对四宿主的全局受管链接、钩子与pi包状态", "read", "none",
+    INJECT, "status", "status --home DIR --skill DIR [--only claude-code|codex|antigravity|pi]", null, "docs/install.md"),
+  cap("host.eject", "admin", "只撤销内容未变的受管全局入口和钩子，永久保留迁移备份", "destructive", "user",
+    INJECT, "eject", "eject --home DIR --skill DIR [--only claude-code|codex|antigravity|pi] [--dry-run]", null, "docs/install.md"),
   cap("skill.install", "admin", "从用户选定的提交安装技能目录", "file", "user",
     I, "install", "--ref REF --to DIR [--from REPO]", null, "docs/install.md"),
   cap("skill.update", "admin", "更新到用户选定的提交，保留上一版", "file", "user",

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import piPmpExtension from "../hosts/pi/pmp-extension.js";
 import { run as runAntigravityGuard } from "../hosts/antigravity/compaction-guard.js";
-import { resolvePmpHeadlessModel } from "../src/pmp-reorg.js";
+import { analyzeAndApply, resolvePmpHeadlessModel } from "../src/pmp-reorg.js";
 import { run as runPmpCli } from "../src/pmp-cli.js";
 import {
   flushStagedProposalsSafe,
@@ -84,8 +84,8 @@ afterEach(() => {
   }
 });
 
-describe("/pmp 暂存、梳理与延迟生效", () => {
-  test("capture 立即存原话且不改动现有计划树，无冲突提案在结束后自动生效", async () => {
+describe("/pmp 暂存、梳理与立即生效", () => {
+  test("capture 立即存原话且不改动现有计划树，安全提案梳理后立即生效", async () => {
     const project = createTempProject();
     const beforeRev = readInfo(project).revision;
 
@@ -98,7 +98,8 @@ describe("/pmp 暂存、梳理与延迟生效", () => {
     const treeBefore = readTree(project);
     assert.equal(treeBefore[0].children.length, 1);
 
-    const analyzed = await reorganizeStagedProposal(project, created.id, {
+    const analyzed = await analyzeAndApply(project, created.id, {
+      actor: "旁路自动整理",
       runModel: async () => ({
         modelUsed: "mock:test-model",
         text: JSON.stringify({
@@ -117,16 +118,9 @@ describe("/pmp 暂存、梳理与延迟生效", () => {
         }),
       }),
     });
-    assert.equal(analyzed.status, "staged");
+    assert.equal(analyzed.status, "applied");
     assert.equal(analyzed.hasConflict, false);
     assert.equal(analyzed.touchesActive, false);
-
-    // 生效前仍未改动节点树。
-    assert.equal(readTree(project)[0].children.length, 1);
-
-    const outcome = applyStagedProposals(project, { actor: "task-end" });
-    assert.equal(outcome.applied.length, 1);
-    assert.equal(outcome.needsConfirmation.length, 0);
     assert.equal(getStagedProposal(project, created.id).status, "applied");
 
     const treeAfter = readTree(project);

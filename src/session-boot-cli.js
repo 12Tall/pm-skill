@@ -14,6 +14,7 @@ import { validateIssueIntakeConfig } from "./issue-intake.js";
 import { readProgressSnapshot, renderProgressSummary } from "./progress-file.js";
 import { checkRelease } from "./release-check.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { isMainModule } from "./is-main.js";
 
 const HOSTS = ["claude-code", "pi", "antigravity"];
 const ALLOWED_OPTIONS = ["project", "host", "skill", "skip-update-check", "timeout"];
@@ -312,7 +313,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: errorObject(error) })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

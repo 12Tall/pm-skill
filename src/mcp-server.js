@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline";
 
 import { CAPABILITIES } from "./capabilities.js";
@@ -20,6 +19,7 @@ import { renderMandatoryLines } from "./mandatory-rules.js";
 import { check as checkHost } from "./host-check-cli.js";
 import { latestCheckpoint } from "./project-setup-cli.js";
 import { openUsageLog } from "./usage-log.js";
+import { isMainModule } from "./is-main.js";
 
 const PROTOCOL_VERSIONS = [
   "2025-11-25",
@@ -742,7 +742,7 @@ function helpPayload() {
   return { usage: "node src/mcp-server.js [--expose meta|all]" };
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   const argv = process.argv.slice(2);
   if (argv.length === 1 && argv[0] === "--help") {

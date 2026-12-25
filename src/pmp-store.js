@@ -332,6 +332,28 @@ export function checkedProposalChanges(proposal, changes) {
   return checked;
 }
 
+export function proposalNeedsConfirmation(proposal) {
+  if (!proposal || typeof proposal !== "object") return true;
+  if (proposal.hasConflict || proposal.touchesActive) return true;
+  if (!Array.isArray(proposal.changes)) return true;
+
+  return proposal.changes.some((change) => {
+    if (!change || typeof change !== "object") return true;
+    if (change.op === "node.add") {
+      return Object.hasOwn(change, "state") && change.state !== "planned";
+    }
+    if (change.op === "node.update") {
+      return (
+        !change.patch ||
+        typeof change.patch !== "object" ||
+        Array.isArray(change.patch) ||
+        Object.hasOwn(change.patch, "state")
+      );
+    }
+    return change.op !== "question.add" && change.op !== "dependency.add";
+  });
+}
+
 export function applyStagedProposals(
   projectRoot,
   { id, actor = "pmp-apply", confirmConflicts = false } = {},
@@ -358,8 +380,7 @@ export function applyStagedProposals(
       continue;
     }
 
-    const requiresConfirm = proposal.hasConflict || proposal.touchesActive;
-    if (requiresConfirm && !confirmConflicts) {
+    if (proposalNeedsConfirmation(proposal) && !confirmConflicts) {
       needsConfirmation.push({
         id: proposal.id,
         inputId: proposal.inputId,

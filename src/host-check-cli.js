@@ -9,6 +9,7 @@ import {
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
+import { isMainModule } from "./is-main.js";
 
 const HOSTS = new Set(["claude-code", "pi", "antigravity"]);
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -643,7 +644,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

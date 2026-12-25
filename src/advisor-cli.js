@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -24,6 +23,7 @@ import {
   requestDigest,
   runAdvisor as defaultRunAdvisor,
 } from "./advisor.js";
+import { isMainModule } from "./is-main.js";
 
 const PREVIEW_OPTIONS = new Set(["request"]);
 const RUN_OPTIONS = new Set([
@@ -299,7 +299,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

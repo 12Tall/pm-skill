@@ -10,7 +10,7 @@ function hasProjectDatabase(projectRoot) {
 }
 
 /**
- * 在任务结束或中断时安全尝试生效 /pmp 暂存提案；
+ * 在任务结束或中断时兜底尝试生效漏网的 /pmp 暂存提案；
  * 未建档或无待处理提案时静默返回 null。
  */
 export async function flushStagedProposalsSafe(projectRoot, actor = "host-hook") {
@@ -47,13 +47,15 @@ export async function flushStagedProposalsSafe(projectRoot, actor = "host-hook")
 export async function pendingStagedNotice(projectRoot) {
   if (!hasProjectDatabase(projectRoot)) return null;
   try {
-    const { listStagedProposals } = await import("./pmp-store.js");
+    const { listStagedProposals, proposalNeedsConfirmation } = await import(
+      "./pmp-store.js"
+    );
     const pending = listStagedProposals(projectRoot, { all: false });
     if (pending.length === 0) return null;
     const conflictCount = pending.filter(
-      (item) => item.hasConflict || item.touchesActive,
+      (item) => item.status !== "analyzing" && proposalNeedsConfirmation(item),
     ).length;
-    return `检测到 ${pending.length} 项待生效 /pmp 提案（其中 ${conflictCount} 项含冲突/活动节点待确认）；当前任务结束后可执行 pmp-cli.js apply。`;
+    return `检测到 ${pending.length} 项待生效 /pmp 提案（其中 ${conflictCount} 项含冲突、活动节点或不安全改动待确认）；后台整理完成后会自动更新安全待办。`;
   } catch {
     return null;
   }

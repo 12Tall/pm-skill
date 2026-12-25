@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
   attributePlatformFailure,
@@ -12,6 +11,7 @@ import {
 } from "./platform-check.js";
 import { listTargets, requestTargets, resultTarget } from "./platform-target.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { isMainModule } from "./is-main.js";
 
 const USAGE = {
   usage: "node src/platform-check-cli.js plan|request|result|attribute|close|targets|target-request|target-result [参数]",
@@ -203,7 +203,7 @@ async function main() {
   process.stdout.write(`${JSON.stringify(output)}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   try {
     await main();
   } catch (error) {

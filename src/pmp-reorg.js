@@ -1,9 +1,10 @@
-import { join } from "node:path";
 import { resolveKindTask, runWorker } from "./headless.js";
 import {
+  applyStagedProposals,
   checkedProposalChanges,
   changesTouchActiveNodes,
   getStagedProposal,
+  proposalNeedsConfirmation,
   updateStagedProposal,
 } from "./pmp-store.js";
 import { ProjectStore } from "./project-store.js";
@@ -40,7 +41,7 @@ export function buildReorgPrompt(projectRoot, proposal) {
 
   return [
     "你是项目管理规划梳理助手，只读分析现有计划树与用户新需求，不得执行写操作或修改文件。",
-    "请判断该旁路需求（/pmp）与现有计划、进行中任务是否存在冲突，并给出梳理/整改提案。",
+    "请把该旁路需求（/pmp）总结成一句摘要，拆成一条或多条待办，并判断它与现有计划、进行中任务是否冲突。",
     "",
     `项目：${info.name}（revision: ${info.revision}）`,
     `原话输入ID：${proposal.inputId}`,
@@ -62,8 +63,14 @@ export function buildReorgPrompt(projectRoot, proposal) {
         changes: [
           {
             op: "node.add",
-            id: `N-${proposal.inputId}`,
-            title: "中文节点标题",
+            id: `N-${proposal.inputId}-1`,
+            title: "第一条中文待办",
+            inputId: proposal.inputId,
+          },
+          {
+            op: "node.add",
+            id: `N-${proposal.inputId}-2`,
+            title: "第二条中文待办",
             inputId: proposal.inputId,
           },
         ],
@@ -72,11 +79,12 @@ export function buildReorgPrompt(projectRoot, proposal) {
       2,
     ),
     "规则：",
-    "1. changes 仅可使用 node.add、node.update、fact.set、question.add、question.answer、dependency.add、dependency.remove。",
-    "2. 若新需求与进行中（in_progress）或已计划（planned）节点目标冲突，hasConflict 设为 true，并在 changes 中给出整改方案（例如调整/取消/拆分冲突节点）。",
-    "3. 若无需修改计划树，changes 可为空数组 []。",
-    "4. 根节点省略 parentId，子节点的 parentId 必须引用现有或本批已创建的节点。新增节点用本次原话 inputId，节点 ID 不得重复。",
-    `5. 范围未明时仅提问。question.add 示例：${JSON.stringify({ op: "question.add", id: `Q-${proposal.inputId}`, text: "具体范围是什么？", inputId: proposal.inputId })}。`,
+    "1. summary 必须是一句中文需求摘要，不超过60字。",
+    "2. 把需求拆成一条或多条 node.add 待办，每条只描述一个可执行事项；已被现有节点覆盖时 changes 可为空数组。",
+    "3. 新待办不得写 state；默认作为 planned 节点处理。新增节点都使用本次原话 inputId，节点 ID 不得重复。",
+    "4. 各待办默认作为根节点并省略 parentId；确有层级时，parentId 只能引用现有或本批已创建的节点。",
+    "5. 若新需求与进行中（in_progress）或已计划（planned）节点目标冲突，hasConflict 设为 true，并在 conflictReport 中说明冲突与建议，不直接修改现有节点。",
+    `6. 范围未明时仅提问，不猜测待办。question.add 示例：${JSON.stringify({ op: "question.add", id: `Q-${proposal.inputId}`, text: "具体范围是什么？", inputId: proposal.inputId })}。`,
   ].join("\n");
 }
 
@@ -214,4 +222,26 @@ export async function reorganizeStagedProposal(
       errorText: message,
     });
   }
+}
+
+export async function analyzeAndApply(
+  projectRoot,
+  id,
+  { runModel, actor = "pmp-apply" } = {},
+) {
+  const analyzed = await reorganizeStagedProposal(projectRoot, id, { runModel });
+  if (analyzed?.status !== "staged" || proposalNeedsConfirmation(analyzed)) {
+    return analyzed;
+  }
+
+  for (let retry = 0; retry <= 3; retry += 1) {
+    try {
+      applyStagedProposals(projectRoot, { id, actor });
+      return getStagedProposal(projectRoot, id);
+    } catch (error) {
+      if (error?.code === "STALE_REVISION" && retry < 3) continue;
+      return getStagedProposal(projectRoot, id);
+    }
+  }
+  return getStagedProposal(projectRoot, id);
 }

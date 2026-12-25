@@ -15,7 +15,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
@@ -27,6 +26,7 @@ import { renderPlanHtml } from "./html-view.js";
 import { createWorkCalendar, systemTimeZone } from "./work-calendar.js";
 import { gitEnvironment, readRepoSnapshot } from "./repo-snapshot.js";
 import { renderRepoHtml } from "./repo-view.js";
+import { isMainModule } from "./is-main.js";
 
 const PLAN_MARKER = "<!-- pm-skill:plan-html v1 -->";
 const REPO_MARKER = "<!-- pm-skill:repo-html v1 -->";
@@ -797,7 +797,7 @@ function printFailure(error) {
   process.stderr.write(`${JSON.stringify({ error: { code, message } })}\n`);
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   try {
     process.stdout.write(`${JSON.stringify(await run(process.argv.slice(2)))}\n`);

@@ -1,14 +1,63 @@
 # 安装、更新与回滚
 
-## pi 管理与全局共享
+## 首选：独立安装脚本
+
+脚本把受管工作树放在`<home>/.pm-skill/app`，并自动检测与注入已安装的 CLI。
+
+| 场景 | 命令 |
+| --- | --- |
+| 下载后运行 | `node setup.js install` |
+| 从克隆运行 | `node scripts/setup.js install` |
+| 指定来源或版本 | `node scripts/setup.js install --from REPO --ref REF` |
+| 更新最高正式版 | `node ~/.pm-skill/app/scripts/setup.js update` |
+| 查看状态 | `node ~/.pm-skill/app/scripts/setup.js status` |
+| 迁移已有副本 | `node scripts/setup.js install --migrate` |
+| 卸载 | `node ~/.pm-skill/app/scripts/setup.js uninstall` |
+| 仅预览 | 在安装、更新或卸载命令后加`--dry-run` |
+
+下载单文件后可直接运行：
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/12Tall/pm-skill/main/scripts/setup.js
+node setup.js install
+```
+
+Windows PowerShell 可先下载，再用 Node 运行：
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/12Tall/pm-skill/main/scripts/setup.js -OutFile setup.js
+node setup.js install
+```
+
+| 选项 | 说明 |
+| --- | --- |
+| `--home DIR` | 使用隔离主目录；默认是当前用户主目录 |
+| `--only HOST[,HOST]` | 只处理`claude-code`、`codex`、`antigravity`或`pi` |
+| `--ref REF` | 检出指定标签或提交；默认取最高正式`vX.Y.Z`标签 |
+| `--from REPO` | Git来源；默认是项目官方仓库 |
+| `--migrate` | 备份并接管可确认属于pm-skill的旧副本 |
+| `--dry-run` | 零写入，只显示计划 |
+
+| 安全规则 | 行为 |
+| --- | --- |
+| 工作树有改动 | 更新或卸载报`DIRTY`，不删除app |
+| 来源变化 | 更新报`SOURCE_MISMATCH` |
+| 版本缺注入器（v0.12.0 及更早） | 报`INJECTOR_MISSING`；更新回到旧提交，新装清除本次克隆 |
+| 同名非受管内容 | 单宿主报`conflict`，其它宿主继续 |
+| 迁移备份 | 保存在`<home>/.pm-skill/backup/`，卸载不删除 |
+| Codex钩子 | 保留用户钩子；安装后到`/hooks`确认信任 |
+
+不便联网时，可在已有克隆中把`--from`指向本地仓库。测试时必须使用临时`--home`。
+
+## 旧方式：pi 管理与全局共享
 
 | 安装方式 | [旁路需求入口](pmp.md) |
 | --- | --- |
 | `pi install` | 包清单同时加载主技能和 `/pmp` 扩展 |
-| `scripts/global.js install` | `codex`、`claude-code`、`agents`（含 agy）写入主技能链接时自动登记同级 `pmp`，旧链接可重跑补登 |
-| `scripts/install.js` | 安装、更新到下列标准目录时自动登记同级 `pmp`，普通目录仅安装技能包 |
+| `scripts/global.js install` | 主技能链接写入时登记同级 `pmp`；Claude Code 使用专用 mod，其它宿主使用技能退路 |
+| `scripts/install.js` | 标准目录自动登记同级 `pmp`；更新 Claude Code 时会把受管旧技能链接升级为 mod |
 | ├─ 标准目录 | 用户主目录下的 `.codex/skills`、`.claude/skills`、`.agents/skills`、`.gemini/config/skills`，目标名均为 `pm-skill` |
-| 项目接入 | [按宿主预览](getting-started.md#让被管理的仓库自动加载)，确认 `--write` 后登记。不要手工覆盖已有同名技能 |
+| 项目接入 | [按宿主预览](getting-started.md#让被管理的仓库自动加载)，确认 `--write` 后登记宿主钩子 |
 | 冲突与回滚 | 保留用户的同名内容；回滚只撤销受管链接。独立安装的 `rollback` 需要上一版 |
 
 pi 可管理一份真实技能目录，再把它链接到各 CLI 的技能发现目录。
@@ -41,7 +90,16 @@ node scripts/global.js rollback --host claude-code
 | `pi update --all` | 更新 pi 本身及其管理的包；固定标签或提交不会自动切换到新版本 |
 | `pi update https://github.com/12Tall/pm-skill` | 只更新该来源 |
 
-只要安装路径不变，各链接就能看到新文件。更新后重载相应 CLI 或新开会话，检查实际加载路径。卸载源之前先撤销接入。
+只要安装路径不变，各链接就能看到新文件。更新后重载相应 CLI 或新开会话，检查实际加载路径。
+
+| 宿主 | `/pmp` 额外要求 |
+| --- | --- |
+| Claude Code | 需支持 mod；旧版没有 mod 时不存在 `/pmp` |
+| Codex | 项目 `.codex/hooks.json` 已写入，并在 `/hooks` 中信任钩子 |
+| Antigravity | 项目 `.agents/plugins/pmp/` 已加载 |
+| pi | 扩展已加载；项目会话可用 `/reload` |
+
+卸载源之前先撤销接入。
 
 ### 命令
 

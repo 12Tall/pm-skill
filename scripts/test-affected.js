@@ -108,6 +108,11 @@ function ruleTests(path, status) {
     "test/ci-triage-acceptance.test.js",
   );
   if (path === "scripts/test-portability.js") rows.push("test/test-portability.test.js");
+  if (path === "scripts/setup.js") rows.push("test/setup.test.js");
+  if (["src/host-inject.js", "src/host-inject-cli.js"].includes(path)) {
+    rows.push("test/host-inject.test.js");
+  }
+  if (path === "src/pmp-submit.js") rows.push("test/pmp-dedupe.test.js");
   if (path === "scripts/test-affected.js") rows.push("test/test-affected.test.js");
   return [...new Set(rows)];
 }

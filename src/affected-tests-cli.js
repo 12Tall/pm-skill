@@ -4,10 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { dependencyClosure, planAffectedTests } from "./affected-tests.js";
 import { cacheDirectory, cacheKey, clear, lookup, recordPass } from "./test-cache.js";
+import { isMainModule } from "./is-main.js";
 
 const REPORTER = new URL("./test-cache-reporter.js", import.meta.url).href;
 const USAGE = {
@@ -189,7 +189,7 @@ function main() {
   return runTests(options.root, plan.tests);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   try {
     process.exitCode = main();
   } catch (error) {

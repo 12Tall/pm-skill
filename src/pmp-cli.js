@@ -1,13 +1,12 @@
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   missingOptionMessage,
   unknownCommandMessage,
   unknownOptionMessage,
 } from "./cli-errors.js";
-import { reorganizeStagedProposal } from "./pmp-reorg.js";
+import { analyzeAndApply } from "./pmp-reorg.js";
 import {
   applyStagedProposals,
   createStagedProposal,
@@ -15,6 +14,7 @@ import {
   listStagedProposals,
 } from "./pmp-store.js";
 import { prepareSqliteCli } from "./sqlite-cli.js";
+import { isMainModule } from "./is-main.js";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 
@@ -148,8 +148,9 @@ export async function run(argv, deps = {}) {
       actor: options.actor ?? "pmp",
     });
     if (options.sync) {
-      return reorganizeStagedProposal(options.project, created.id, {
+      return analyzeAndApply(options.project, created.id, {
         runModel: deps.runModel,
+        actor: options.actor ?? "pmp-apply",
       });
     }
     if (!options["no-model"]) {
@@ -161,7 +162,7 @@ export async function run(argv, deps = {}) {
   }
 
   if (command === "analyze") {
-    return reorganizeStagedProposal(options.project, options.id, {
+    return analyzeAndApply(options.project, options.id, {
       runModel: deps.runModel,
     });
   }
@@ -201,7 +202,7 @@ export async function run(argv, deps = {}) {
   throw invalid("unknown command");
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === resolve(SCRIPT_PATH);
+const isMain = isMainModule(import.meta.url);
 if (isMain) {
   prepareSqliteCli();
   try {

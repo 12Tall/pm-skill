@@ -85,9 +85,9 @@ node "$SKILL_HOME/src/project-setup-cli.js" setup --project "$PROJECT" --host pi
 | --- | --- | --- |
 | `generic` | `AGENTS.md` | 只返回标准`mcpConfig` |
 | `pi` | `AGENTS.md` | `.pi/settings.json`、`.pi/mcp.json`；可省略`--skip-models`查询窗口 |
-| `codex` | `AGENTS.md` | `.agents/skills/pmp/SKILL.md` |
-| `claude-code` | `CLAUDE.md` | `.claude/skills/pmp/SKILL.md`、`.claude/settings.local.json` |
-| `antigravity` | `AGENTS.md` | 与 Codex 共用 pmp，另有 `.agents/hooks.json`；用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
+| `codex` | `AGENTS.md` | `.agents/skills/pmp/SKILL.md`、`.codex/hooks.json` |
+| `claude-code` | `CLAUDE.md` | `.claude/skills/pmp/`（mod）、`.claude/settings.local.json` |
+| `antigravity` | `AGENTS.md` | 与 Codex 共用 pmp，另有 `.agents/hooks.json`、`.agents/plugins/pmp/`；用`AGY_CLI_AUTO_COMPACT_OVERRIDE=70% agy`启动 |
 
 配置含本机绝对路径，是否加入`.gitignore`由用户决定。
 
