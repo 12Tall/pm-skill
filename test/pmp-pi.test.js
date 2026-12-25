@@ -4,6 +4,7 @@ import {
   existsSync, mkdirSync, mkdtempSync, realpathSync,
   rmSync, writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import test from "node:test";
@@ -22,7 +23,9 @@ const PI_ARGS = process.env.PI_TEST_ENTRY ? [process.env.PI_TEST_ENTRY] : [];
 
 function temporary(t, prefix = "pmp-pi-", base = tmpdir()) {
   const path = realpathSync(mkdtempSync(join(base, prefix)));
-  t.after(() => rmSync(path, { recursive: true, force: true, maxRetries: 5 }));
+  // 后台整理进程以项目目录为 cwd，退出前 Windows 删目录报 EBUSY。
+  // Node 22 的 rmSync 首次 rmdir 遇 EBUSY 不重试，异步 rm 才按 maxRetries 等待。
+  t.after(() => rm(path, { recursive: true, force: true, maxRetries: 10 }));
   return path;
 }
 
